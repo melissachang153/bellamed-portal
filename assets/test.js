@@ -38,6 +38,7 @@
   function today() { return BM.today(); }
   function sess(s) { return s === 'AM' ? '上午' : '下午'; }
 
+  function attHire(en) { var p = ((DATA.att || {}).people || []).filter(function (x) { return x.en === en; })[0]; return p ? p.hireDate || '' : ''; }
   function staffByEn(en) {
     en = String(en || '').trim().toLowerCase();
     return DATA.staff.filter(function (s) { return s.en.toLowerCase() === en; })[0];
@@ -50,7 +51,11 @@
   function meView(s) {
     var pages = {};
     ['events', 'records', 'corrections'].forEach(function (k) { pages[k] = canSee(s, k); });
-    return { name: s.en, region: s.region, admin: false, role: s.role, counted: s.counted, pages: pages, avatar: s.avatar || '' };
+    return { name: s.en, region: s.region, admin: false, role: s.role, counted: s.counted, pages: pages, avatar: s.avatar || '', hireDate: s.hireDate || attHire(s.en) };
+  }
+  function remindOf(s) {
+    var all = BM.store('test.remind') || {};
+    return all[s.en] || { inOn: false, inTime: '08:50', outOn: false, outTime: '18:00', devices: 0 };
   }
   function userFrom(token) {
     var m = String(token || '').match(/^t:(.+)$/);
@@ -229,6 +234,17 @@
     },
     me: function (d) { var s = userFrom(d.token); return s ? meView(s) : authFail(); },
     setAvatar: function (d) { var s = userFrom(d.token); if (!s) return authFail(); s.avatar = String(d.avatar || ''); return meView(s); },
+    // 打卡提醒（測試：只存在這台電腦）
+    remindGet: function (d) { var s = userFrom(d.token); if (!s) return authFail(); return remindOf(s); },
+    remindSave: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      var r = remindOf(s);
+      ['inOn', 'outOn'].forEach(function (k) { r[k] = !!d[k]; });
+      ['inTime', 'outTime'].forEach(function (k) { if (!/^\d\d:\d\d$/.test(d[k] || '')) throw new Error('時間格式不正確'); r[k] = d[k]; });
+      var all = BM.store('test.remind') || {}; all[s.en] = r; BM.store('test.remind', all);
+      return r;
+    },
+    remindToken: function (d) { var s = userFrom(d.token); if (!s) return authFail(); var r = remindOf(s); r.devices = 1; return r; },
     // 入口網站：選單用預設分組（測試模式不讀正式的選單設定）
     portal: function (d) {
       var s = userFrom(d.token);

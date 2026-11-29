@@ -1,0 +1,119 @@
+/* 寶漾行政系統：打卡提醒（我的 → 打卡提醒）
+   每個人設定上班／下班提醒時間；手機要先按「開啟通知」。
+   後端每 5 分鐘檢查一次：放假、整段請假、已經打過卡就不提醒。通知內容只有「8:50 請記得打卡」。 */
+(function () {
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var TK = 'pushToken';
+  function token() { return BM.store('staffToken'); }
+  function cfg() { return self.BELLAMED_PUSH || {}; }
+  function configured() { var c = cfg(); return !!(c.apiKey && c.projectId && c.messagingSenderId && c.appId && c.vapidKey); }
+  function supported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function isIos() { return /iPhone|iPad|iPod/.test(navigator.userAgent); }
+  // off＝尚未開放、ios＝iPhone 要先加到主畫面、denied＝被封鎖、on＝已開啟、none＝還沒開
+  function devState() {
+    if (BM.mock) return BM.store(TK) ? 'on' : 'none'; // 測試頁：模擬
+    if (!configured()) return 'off';
+    if (!supported()) return isIos() ? 'ios' : 'unsupported';
+    if (Notification.permission === 'denied') return 'denied';
+    if (Notification.permission === 'granted' && BM.store(TK)) return 'on';
+    return 'none';
+  }
+  function times(sel) {
+    var out = '';
+    for (var m = 6 * 60; m <= 22 * 60 + 55; m += 5) {
+      var v = ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2);
+      out += '<option' + (v === sel ? ' selected' : '') + '>' + v + '</option>';
+    }
+    return out;
+  }
+  function device() { var u = navigator.userAgent; return (/Android/.test(u) ? 'Android' : isIos() ? 'iPhone' : /Windows/.test(u) ? 'Windows' : /Mac/.test(u) ? 'Mac' : '其他') + (/EdgA?\//.test(u) ? ' Edge' : /Chrome\//.test(u) ? ' Chrome' : /Safari\//.test(u) ? ' Safari' : ''); }
+
+  async function fcmToken() {
+    var c = cfg();
+    var reg = await navigator.serviceWorker.register('firebase-messaging-sw.js?v=2.7.0');
+    if (!window.firebase) throw new Error('通知元件沒有載入');
+    if (!firebase.apps.length) firebase.initializeApp({ apiKey: c.apiKey, projectId: c.projectId, messagingSenderId: c.messagingSenderId, appId: c.appId });
+    return firebase.messaging().getToken({ vapidKey: c.vapidKey, serviceWorkerRegistration: reg });
+  }
+  async function loadSdk() {
+    if (window.firebase && firebase.messaging) return;
+    var add = function (src) {
+      return new Promise(function (ok, bad) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { bad(new Error('通知元件沒有載入')); }; document.head.appendChild(s); });
+    };
+    await add('assets/fb/firebase-app-compat.js');
+    await add('assets/fb/firebase-messaging-compat.js');
+  }
+  // 開啟這支手機的通知
+  async function enable() {
+    if (BM.mock) { BM.store(TK, 'test-' + Date.now()); await BM.api('remindToken', { token: token(), fcmToken: BM.store(TK), device: device() }); return; }
+    var p = await Notification.requestPermission();
+    if (p !== 'granted') throw new Error(p === 'denied' ? '通知被封鎖了，請到手機設定允許通知' : '沒有允許通知');
+    await loadSdk();
+    var t = await fcmToken();
+    if (!t) throw new Error('無法開啟通知');
+    await BM.api('remindToken', { token: token(), fcmToken: t, device: device() });
+    BM.store(TK, t);
+  }
+
+  function summary(r) {
+    if (!r) return '';
+    var a = [];
+    if (r.inOn) a.push('上班 ' + r.inTime);
+    if (r.outOn) a.push('下班 ' + r.outTime);
+    return a.length ? a.join('・') : '未開啟';
+  }
+  async function get() {
+    var r = await BM.run(function () { return BM.api('remindGet', { token: token() }); }, { silent: true });
+    BM.store('remind', r);
+    return r;
+  }
+
+  function open(after) {
+    var r = BM.store('remind') || { inOn: false, inTime: '08:50', outOn: false, outTime: '18:00' };
+    var m = BM.modal('<h2>打卡提醒</h2><div class="rm-dev" id="rmDev"></div>' +
+      row('in', '上班', r.inOn, r.inTime) + row('out', '下班', r.outOn, r.outTime) +
+      '<div class="btn-row"><button class="btn block" id="rmSave">儲存</button></div>');
+    var el = m.el;
+    function row(k, label, on, t) {
+      return '<div class="rm-row"><span class="lb">' + label + '</span><select class="input" id="rmT_' + k + '" aria-label="' + label + '提醒時間">' + times(t) + '</select>' +
+        '<button type="button" class="sw' + (on ? ' on' : '') + '" id="rmS_' + k + '" role="switch" aria-checked="' + !!on + '" aria-label="' + label + '提醒"></button></div>';
+    }
+    function drawDev() {
+      var s = devState();
+      var html = '<span class="t">這支手機</span>';
+      if (s === 'on') html += '<span class="ok">✓ 已開啟通知</span>';
+      else if (s === 'none') html += '<button type="button" class="btn small" id="rmOn">開啟通知</button>';
+      else html += '<span class="no">' + ({ off: '尚未開放', ios: '請先加到主畫面', denied: '通知被封鎖', unsupported: '這個瀏覽器不支援' })[s] + '</span>';
+      $('#rmDev', el).innerHTML = html;
+      var b = $('#rmOn', el);
+      if (b) b.onclick = async function () {
+        b.disabled = true;
+        try { await BM.run(enable); BM.toast('已開啟通知'); } catch (e) { BM.toast(e.message || '無法開啟通知', true); }
+        drawDev();
+      };
+    }
+    drawDev();
+    ['in', 'out'].forEach(function (k) {
+      var b = $('#rmS_' + k, el);
+      b.onclick = function () { var on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); };
+    });
+    get().then(function (x) {
+      if (!x || !el.isConnected) return;
+      ['in', 'out'].forEach(function (k) {
+        $('#rmT_' + k, el).value = x[k + 'Time'];
+        $('#rmS_' + k, el).classList.toggle('on', !!x[k + 'On']);
+      });
+    }).catch(function () { });
+    $('#rmSave', el).onclick = async function () {
+      var d = { inOn: $('#rmS_in', el).classList.contains('on'), inTime: $('#rmT_in', el).value, outOn: $('#rmS_out', el).classList.contains('on'), outTime: $('#rmT_out', el).value };
+      var x = await BM.run(function () { return BM.api('remindSave', Object.assign({ token: token() }, d)); });
+      BM.store('remind', x);
+      BM.toast((d.inOn || d.outOn) && devState() !== 'on' ? '已儲存，請按「開啟通知」' : '已儲存');
+      if ((d.inOn || d.outOn) && devState() !== 'on') return;
+      m.close();
+      if (after) after(x);
+    };
+  }
+
+  BM.remind = { open: open, get: get, summary: summary };
+})();

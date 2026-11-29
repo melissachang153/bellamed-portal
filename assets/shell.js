@@ -71,7 +71,14 @@
     BM.store('adminToken', r.staff && r.staff.admin ? r.token : null);
   }
 
-  function hideSplash() { var s = document.getElementById("splash"); if (s && !s.classList.contains("gone")) { s.classList.add("gone"); setTimeout(function () { s.remove(); }, 300); } }
+  // 載入畫面至少顯示 0.8 秒（有存好的資料時也不會一閃就不見）
+  function hideSplash() {
+    var s = document.getElementById("splash");
+    if (!s || s.dataset.hiding) return;
+    s.dataset.hiding = '1';
+    var wait = Math.max(0, 800 - (window.performance ? performance.now() : 800));
+    setTimeout(function () { s.classList.add("gone"); setTimeout(function () { s.remove(); }, 300); }, wait);
+  }
   function showOnly(id) {
     if (id !== "appView") hideSplash();
     ['loginView', 'pwView', 'appView'].forEach(function (v) { $('#' + v).hidden = v !== id; });
@@ -160,7 +167,7 @@
       drawFrame();
       hideSplash();
       // 第一次（或資料有變）才重畫內容；正在看的功能不要被打斷
-      if (first || currentRoute() === 'home') route();
+      if (first || currentRoute() === 'home' || currentRoute() === 'me') route();
       first = false;
     });
     hideSplash();
@@ -458,57 +465,64 @@
   }
 
   // ---------------- 我的 ----------------
+  var PEN = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
+  function meAvatar(me, size) {
+    return me.avatar && BM.avatars.has(me.avatar) ? BM.avatars.svg(me.avatar, size) : '<span class="ava-def">' + icon('me') + '</span>';
+  }
   function renderMe(box) {
     var me = P.me;
-    var canCor = me.pages && me.pages.corrections;
+    var hire = /^\d{4}-\d{2}-\d{2}$/.test(me.hireDate || '') ? me.hireDate.replace(/-/g, '/') : '';
+    var canRemind = moduleOf('attendance') && BM.remind;
     box.innerHTML = '<div class="page-head"><h2>我的</h2></div>' +
-      '<div class="card"><div class="rec-head"><b style="font-size:18px">' + esc(me.name) + '</b>' +
+      '<div class="card me-card"><button type="button" class="me-ava" id="meAva" aria-label="換頭像">' + meAvatar(me, 64) + '<span class="pen">' + PEN + '</span></button>' +
+      '<div><div class="me-name"><b>' + esc(me.name) + '</b>' + (me.region ? '<span class="rg">' + esc(me.region) + '區</span>' : '') +
       (roleLabel(me) ? '<span class="badge gray">' + roleLabel(me) + '</span>' : '') + '</div>' +
-      '<div class="small muted">' + esc(me.region || '') + '區</div></div>' +
-      '<div class="section-title">頭像</div><div class="card"><div class="ava-grid" id="avaGrid">' +
-      '<button type="button" class="ava-pick' + (!me.avatar ? ' on' : '') + '" data-ava="" title="預設"><span class="ava-def">' + icon('me') + '</span><span>預設</span></button>' +
-      BM.avatars.list.map(function (a) {
-        return '<button type="button" class="ava-pick' + (me.avatar === a.key ? ' on' : '') + '" data-ava="' + a.key + '" title="' + a.name + '">' + BM.avatars.svg(a.key, 52) + '<span>' + a.name + '</span></button>';
-      }).join('') + '</div></div>' +
-      (moduleOf('attendance') ? '<div class="section-title">假勤餘額</div><div class="card" id="meBal"><div class="muted small">讀取中…</div></div>' : '') +
-      '<div class="section-title">我的申請</div><div class="card">' +
-      (moduleOf('attendance') ? '<a class="menu-row" href="#/attendance/apply">' + icon('apply') + '休假申請</a>' : '') +
-      (canCor ? '<a class="menu-row" href="#/events/corrections">' + icon('events') + '醫學會修正申請</a>' : '') + '</div>' +
-      '<div class="section-title">修改密碼</div><div class="card">' +
-      '<label class="f" for="mOld">目前的密碼</label><input class="input" id="mOld" type="password" autocomplete="current-password" maxlength="20">' +
-      '<label class="f" for="mNew">新密碼</label><input class="input" id="mNew" type="password" autocomplete="new-password" maxlength="20">' +
-      '<label class="f" for="mNew2">再輸入一次</label><input class="input" id="mNew2" type="password" autocomplete="new-password" maxlength="20">' +
-      '<div class="btn-row"><button class="btn" id="mPwBtn">修改密碼</button></div></div>' +
+      (hire ? '<div class="me-hire">' + hire + '</div>' : '') + '</div></div>' +
+      '<div class="card me-rows"><button type="button" class="menu-row" id="mePw">修改密碼<span class="r">›</span></button>' +
+      (canRemind ? '<button type="button" class="menu-row" id="meRemind">打卡提醒<span class="r"><span id="meRemindSum">' + esc(BM.remind.summary(BM.store('remind'))) + '</span> ›</span></button>' : '') + '</div>' +
       '<div class="btn-row"><button class="btn danger block" id="mOut">登出</button></div>';
-    $('#mPwBtn').onclick = async function () {
-      var a = $('#mNew').value, b = $('#mNew2').value;
-      if (!$('#mOld').value) return BM.toast('請輸入目前的密碼', true);
-      if (!pwOk(a, b, me.admin)) return;
-      var r = await BM.run(function () { return BM.api('changePassword', { token: token(), oldPassword: $('#mOld').value, newPassword: a }); });
-      saveAuth(r);
-      ['#mOld', '#mNew', '#mNew2'].forEach(function (s) { $(s).value = ''; });
-      BM.toast('密碼已修改' + (me.admin ? '。LINE 綁定也請改用新密碼' : ''));
-    };
+    $('#meAva').onclick = function () { openAvatar(box); };
+    $('#mePw').onclick = openPassword;
+    if (canRemind) {
+      var sum = function (r) { var e = $('#meRemindSum'); if (e) e.textContent = BM.remind.summary(r); };
+      $('#meRemind').onclick = function () { BM.remind.open(sum); };
+      BM.remind.get().then(sum).catch(function () { });
+    }
     $('#mOut').onclick = async function () { if (await BM.ask('確定要登出？', { ok: '登出' })) BM.logout(); };
-    $$('#avaGrid [data-ava]').forEach(function (b) {
+  }
+  function openAvatar(box) {
+    var me = P.me;
+    var m = BM.modal('<h2>頭像</h2><div class="ava25" id="avaGrid">' + BM.avatars.list.map(function (a) {
+      return '<button type="button" class="ava-pick' + (me.avatar === a.key ? ' on' : '') + '" data-ava="' + a.key + '" title="' + a.name + '">' + BM.avatars.svg(a.key, 48) + '<span>' + a.name + '</span></button>';
+    }).join('') + '</div>');
+    $$('[data-ava]', m.el).forEach(function (b) {
       b.onclick = async function () {
         var me2 = await BM.run(function () { return BM.api('setAvatar', { token: token(), avatar: b.dataset.ava }); });
         P.me = me2; BM.store('staff', me2); BM.cache('portal', P);
         drawFrame();
-        $$('#avaGrid [data-ava]').forEach(function (x) { x.classList.toggle('on', x === b); });
+        m.close();
+        renderMe(box);
         BM.toast('頭像已更新');
       };
     });
-    if ($('#meBal')) {
-      BM.run(function () { return BM.api('attBalances', { token: token() }); }, { silent: true }).then(function (r) {
-        var el = $('#meBal');
-        if (!el) return;
-        var show = r.balances.filter(function (x) { return x.remaining !== null && (['annual', 'comp', 'personal', 'sick'].indexOf(x.key) >= 0 || x.used); });
-        el.innerHTML = '<div class="bal-grid">' + show.map(function (x) {
-          return '<div><span>' + esc(x.name) + '</span><b>' + esc(ATT.fmtDays(x.remaining)) + '</b></div>';
-        }).join('') + '</div>';
-      }).catch(function () { });
-    }
+  }
+  function openPassword() {
+    var me = P.me;
+    var m = BM.modal('<h2>修改密碼</h2>' +
+      '<label class="f" for="mOld">目前的密碼</label><input class="input" id="mOld" type="password" autocomplete="current-password" maxlength="20">' +
+      '<label class="f" for="mNew">新密碼</label><input class="input" id="mNew" type="password" autocomplete="new-password" maxlength="20">' +
+      '<label class="f" for="mNew2">再輸入一次</label><input class="input" id="mNew2" type="password" autocomplete="new-password" maxlength="20">' +
+      '<div class="btn-row"><button class="btn block" id="mPwBtn">確定</button></div>');
+    var el = m.el;
+    $('#mPwBtn', el).onclick = async function () {
+      var a = $('#mNew', el).value, b = $('#mNew2', el).value;
+      if (!$('#mOld', el).value) return BM.toast('請輸入目前的密碼', true);
+      if (!pwOk(a, b, me.admin)) return;
+      var r = await BM.run(function () { return BM.api('changePassword', { token: token(), oldPassword: $('#mOld', el).value, newPassword: a }); });
+      saveAuth(r);
+      m.close();
+      BM.toast('密碼已修改' + (me.admin ? '。LINE 綁定也請改用新密碼' : ''));
+    };
   }
 
   // ---------------- 系統設定（只有管理員） ----------------

@@ -342,7 +342,7 @@
       '<div id="lvRelWrap" hidden><label class="f" for="lvRel">親屬</label><select class="input" id="lvRel"><option value="">請選擇</option>' + b.types.funeral.map(function (f) {
         return '<option value="' + f.key + '"' + (f.key === d.relation ? ' selected' : '') + '>' + esc(f.name) + '（' + f.days + ' 天）</option>';
       }).join('') + '</select></div></div>' +
-      '<div class="row2"><div><label class="f" for="lvFromD">開始</label><div class="att-dt"><input class="input" type="date" id="lvFromD" value="' + esc(d.fromDate) + '"><select class="input" id="lvFromT">' + timeOptions(d.fromTime) + '</select></div></div>' +
+      '<div class="lv-when"><div><label class="f" for="lvFromD">開始</label><div class="att-dt"><input class="input" type="date" id="lvFromD" value="' + esc(d.fromDate) + '"><select class="input" id="lvFromT">' + timeOptions(d.fromTime) + '</select></div></div>' +
       '<div><label class="f" for="lvToD">結束</label><div class="att-dt"><input class="input" type="date" id="lvToD" value="' + esc(d.toDate) + '"><select class="input" id="lvToT">' + timeOptions(d.toTime) + '</select></div></div></div>' +
       '<label class="f">共</label><div class="att-total" id="lvTotal"></div>' +
       '<label class="f" for="lvReason">原因</label><input class="input" id="lvReason" maxlength="200" value="' + esc(d.reason || '') + '">' +

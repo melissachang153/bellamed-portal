@@ -532,6 +532,16 @@ var ATT = (function () {
         var d = dayOf(me, now.date, now);
         return { now: now.time.slice(0, 5), day: d, next: d.inTime ? 'out' : 'in' };
       },
+      // 打卡提醒：今天要不要提醒（放假、到職前、已經打過這張卡、那段時間在請假 → 不提醒）
+      shouldRemind: function (p, kind, now) {
+        var d = dayOf(p, now.date, now);
+        if (!d.workday || d.status === 'before') return false;
+        if (kind === 'in' ? d.inTime : d.outTime) return false;
+        var lv = leavesOn(p.id, now.date).map(function (l) { return [toMin(l.from), toMin(l.to)]; });
+        // 上班看 9:30 那一刻、下班看應下班前一分鐘，有請假就不提醒
+        var at = kind === 'in' ? RULE.coreFrom : (toMin(d.expectedOut) || RULE.coreTo) - 1;
+        return gapsOf(at, at + 1, lv).length > 0;
+      },
       // 打卡：今天已經有同一種卡時，先回傳 needConfirm，使用者確認後帶 overwrite 再送一次（舊的作廢）
       punch: function (me, kind, overwrite) {
         var now = env.now();

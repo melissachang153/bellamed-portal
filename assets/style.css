@@ -815,3 +815,43 @@ table.q-t tr.na td { color: var(--muted); }
   .st::before { top: 43px; }
   .steps.mini .st::before { top: 39px; }
 }
+
+/* ===== v2.7：手機寬度（一般手機 360–430、摺疊機展開） ===== */
+.row2 > *, .att-dt > *, .lv-when > * { min-width: 0; }
+.input { min-width: 0; max-width: 100%; }
+input[type="date"].input, input[type="time"].input { -webkit-appearance: none; appearance: none; }
+.att-types { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.att-dt { grid-template-columns: minmax(0, 1fr) 104px; }
+.lv-when { display: grid; grid-template-columns: 1fr; }
+@media (min-width: 600px) { .lv-when { grid-template-columns: 1fr 1fr; gap: 12px; } }
+.att-prow { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.att-prow .chk { white-space: nowrap; flex: none; }
+.att-prow .input { width: 130px; flex: none; }
+/* 我的 */
+.me-card { display: flex; align-items: center; gap: 14px; }
+.me-ava { border: 0; background: none; padding: 0; position: relative; cursor: pointer; flex: none; border-radius: 50%; }
+.me-ava .ava, .me-ava .ava-def { display: block; }
+.me-ava .ava-def { width: 64px; height: 64px; border-radius: 50%; background: var(--brand-2); color: var(--brand); display: flex; align-items: center; justify-content: center; }
+.me-ava .pen { position: absolute; right: -2px; bottom: -2px; width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--ink); }
+.me-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; }
+.me-name b { font-size: 18px; }
+.me-name .rg { font-size: 13px; color: var(--muted); }
+.me-hire { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.me-rows { padding: 6px; }
+.me-rows .menu-row { width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.me-rows .menu-row .r { margin-left: auto; color: var(--muted); font-size: 13px; }
+.ava25 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.ava25 .ava-pick { padding: 6px 0; font-size: 12px; }
+/* 打卡提醒 */
+.rm-dev { display: flex; align-items: center; gap: 10px; background: #f5f8f8; border-radius: 12px; padding: 10px 12px; margin: 4px 0 6px; min-height: 52px; }
+.rm-dev .t { flex: 1; }
+.rm-dev .ok { color: #2f7d3a; font-weight: 600; font-size: 14px; }
+.rm-dev .no { color: var(--muted); font-size: 14px; }
+.rm-row { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px dashed var(--line); }
+.rm-row .lb { flex: 1; font-weight: 600; }
+.rm-row .input { width: 110px; flex: none; }
+.sw { width: 46px; height: 26px; border-radius: 99px; background: #cfd7d3; position: relative; flex: none; border: 0; cursor: pointer; padding: 0; transition: background .15s; }
+.sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .15s; }
+.sw.on { background: var(--brand); }
+.sw.on::after { left: 23px; }
+.att-sum { grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); }
