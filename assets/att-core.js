@@ -232,6 +232,12 @@ var ATT = (function () {
     return [d ? d + ' 天' : '', h ? h + ' 小時' : '', mm ? mm + ' 分' : ''].filter(Boolean).join(' ') || '0';
   }
   function md(date) { return date.slice(5).replace('-', '/'); }
+  // 標題用的短時數：1天、3小時、1天4小時、1小時30分（加班不換算天數）
+  function shortDur(m, noDay) {
+    m = Math.max(0, Math.round(m || 0));
+    var d = noDay ? 0 : Math.floor(m / DAY), rest = noDay ? m : m % DAY, h = Math.floor(rest / 60), mm = rest % 60;
+    return (d ? d + '天' : '') + (h ? h + '小時' : '') + (mm ? mm + '分' : '') || '0';
+  }
 
   // ---------------- 服務：store 和 env 由呼叫端提供 ----------------
   // store：all(table) 回傳物件陣列（複本）；insert(table, obj)；update(table, obj)（以 id 對應）
@@ -295,6 +301,17 @@ var ATT = (function () {
       if (r.type === 'ot') return md(d.date) + ' ' + d.from + '–' + d.to + '（' + fmtDur(d.minutes) + '，' + (d.comp ? '補休' : '加班費') + '）';
       return '';
     }
+    // 清單標題：11/30 事假 1天、11/27 加班換補休 2小時、11/26 補登 上班 09:00
+    function head(r) {
+      var d = dataOf(r);
+      if (r.type === 'fix') {
+        var f = fixParts(d);
+        return md(d.date) + ' 補登 ' + [f.inTime ? '上班 ' + f.inTime : '', f.outTime ? '下班 ' + f.outTime : ''].filter(Boolean).join('、');
+      }
+      if (r.type === 'leave') return md(d.fromDate) + ' ' + title(r) + ' ' + shortDur(d.minutes);
+      if (r.type === 'ot') return md(d.date) + ' ' + (d.comp ? '加班換補休' : '加班費') + ' ' + shortDur(d.minutes, true);
+      return title(r);
+    }
     // 流程圖：每一關「日期＋人名＋動作」，例如 11/27 Justine申請 → Melissa簽核 → Andy簽核
     function stepsOf(r, p) {
       var hist = r.history || [], start = 0;
@@ -324,7 +341,7 @@ var ATT = (function () {
         mine: !!(viewer && viewer.id === r.staffId), data: r.data, pendingData: r.pendingData || null, mode: r.mode || '',
         status: r.status, hrOk: !!r.hrOk, stageLabel: r.status === 'pending' ? STAGE_LABEL[r.stages[r.stage]] : '',
         waitingFor: who ? en(who) : '', canDecide: !!(viewer && who && who === viewer.id), history: r.history || [],
-        createdAt: r.createdAt, summary: summary(r), label: title(r) + ((r.pendingData || r.data || {}).date || (r.pendingData || r.data || {}).fromDate ? '・' + md((r.pendingData || r.data).date || (r.pendingData || r.data).fromDate) : '')
+        createdAt: r.createdAt, summary: summary(r), head: head(r), label: head(r)
       };
     }
 

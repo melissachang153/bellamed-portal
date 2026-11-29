@@ -1,5 +1,5 @@
 /* 頭像：自己畫的 Q 版動物、人像、機器人（沒有版權問題）。key 存在人員主檔的 avatar 欄位。
-   動物 12 個＋人像 9 個＋機器人 4 個＝25 個（後端 Portal.gs 的 AVATAR_KEYS 要一起改） */
+   男 10 個＋女 10 個＋動物 12 個＋機器人 4 個＝36 個（後端 Portal.gs 的 AVATAR_KEYS 要一起改） */
 (function () {
   var EYES = '<circle cx="25" cy="35" r="2.6" fill="#3a2e2a"/><circle cx="39" cy="35" r="2.6" fill="#3a2e2a"/>' +
     '<circle cx="25.9" cy="34.1" r=".8" fill="#fff"/><circle cx="39.9" cy="34.1" r=".8" fill="#fff"/>';
@@ -68,50 +68,64 @@
       '<path d="M29.5 41h5L32 45z" fill="#f5b041"/><path d="M22 48q2.5 2 5 0 2.5 2 5 0 2.5 2 5 0 2.5 2 5 0" fill="none" stroke="#c8b6df" stroke-width="1.5" stroke-linecap="round"/>']
   ];
   // 人像與機器人：畫到圓外的身體要裁成圓形
-  LIST = LIST.concat((function () {
+  // 人像（10 男、10 女）和機器人：畫到圓外的身體要裁成圓形；順序：男 → 女 → 動物 → 機器人
+  var EXTRA = (function () {
+
   var INK = '#2d2a2a';
-  function base(skin, shirt) {
+  function base(skin, shirt, collar) {
     return '<path d="M8 66C8 52 19 45.5 32 45.5S56 52 56 66z" fill="' + shirt + '"/>' +
-      '<path d="M28 39h8v8q-4 3-8 0z" fill="' + skin + '"/><path d="M27 45.5l5 5 5-5" fill="none" stroke="#fff" stroke-width="1.6" opacity=".7"/>' +
+      '<path d="M28 39h8v8q-4 3-8 0z" fill="' + skin + '"/>' + (collar === false ? '' : '<path d="M27 45.5l5 5 5-5" fill="none" stroke="#fff" stroke-width="1.6" opacity=".7"/>') +
       '<circle cx="20.8" cy="30" r="2.6" fill="' + skin + '"/><circle cx="43.2" cy="30" r="2.6" fill="' + skin + '"/>' +
       '<ellipse cx="32" cy="29" rx="11.2" ry="12.6" fill="' + skin + '"/>';
   }
-  function face(opt) {
-    opt = opt || {};
-    return '<path d="M25.5 26.2h4M34.5 26.2h4" stroke="' + (opt.brow || '#5a4636') + '" stroke-width="1.3" stroke-linecap="round"/>' +
+  function face(o) {
+    o = o || {};
+    var bw = o.f ? 1.1 : 1.5;
+    return '<path d="M25.5 26.2h4M34.5 26.2h4" stroke="' + (o.brow || '#5a4636') + '" stroke-width="' + bw + '" stroke-linecap="round"/>' +
       '<circle cx="27.6" cy="30" r="1.5" fill="' + INK + '"/><circle cx="36.4" cy="30" r="1.5" fill="' + INK + '"/>' +
-      '<ellipse cx="24.6" cy="34" rx="2.4" ry="1.4" fill="#f08a8a" opacity=".28"/><ellipse cx="39.4" cy="34" rx="2.4" ry="1.4" fill="#f08a8a" opacity=".28"/>' +
-      '<path d="M29.6 35.2q2.4 1.9 4.8 0" fill="none" stroke="' + (opt.mouth || '#8a4b3c') + '" stroke-width="1.3" stroke-linecap="round"/>';
+      (o.f ? '<path d="M25.6 28.9l-1-.8M38.4 28.9l1-.8" stroke="' + INK + '" stroke-width=".9" stroke-linecap="round"/>' : '') +
+      '<ellipse cx="24.6" cy="34" rx="2.4" ry="1.4" fill="#f08a8a" opacity="' + (o.f ? .38 : .22) + '"/><ellipse cx="39.4" cy="34" rx="2.4" ry="1.4" fill="#f08a8a" opacity="' + (o.f ? .38 : .22) + '"/>' +
+      '<path d="M29.6 35.2q2.4 1.9 4.8 0" fill="none" stroke="' + (o.mouth || (o.f ? '#c4505a' : '#8a4b3c')) + '" stroke-width="1.3" stroke-linecap="round"/>';
   }
-  var glasses = '<g fill="none" stroke="#3b3b44" stroke-width="1.2"><circle cx="27.6" cy="30" r="3.6"/><circle cx="36.4" cy="30" r="3.6"/><path d="M31.2 30h1.6M24 29.5l-3-.8M40 29.5l3-.8"/></g>';
-  function person(skin, shirt, back, front, extra, opt) {
-    return (back || '') + base(skin, shirt) + face(opt) + (front || '') + (extra || '');
-  }
-  var P = [
-    ['p1', '短髮', '#dfe8f1', person('#f3cdb0', '#4a6c8c', '',
-      '<path d="M20.6 28C19.8 18 25.5 15 32 15s12.4 3 11.6 13c-1.6-4.2-4-6.6-8-7.2-4.6 2-10.6 1.8-12.6.2-1.4 1.6-2.2 4-2.4 7z" fill="#3b2a22"/>')],
-    ['p2', '長髮', '#f4e3e6', person('#f5d3bc', '#c9757d',
-      '<path d="M19.4 30C18 16 25 13 32.2 13S46.4 16 44.8 30l1.6 18H17.6z" fill="#4a2f25"/>',
-      '<path d="M20.8 29c.4-9 6-13 12.4-13 6.4 0 10.4 4.4 10.4 12.6C39 26 34.6 22.4 31.6 19c-2.8 4.4-6.4 7.8-10.8 10z" fill="#4a2f25"/>', '<circle cx="20.4" cy="34" r="1.1" fill="#e8c46a"/><circle cx="43.6" cy="34" r="1.1" fill="#e8c46a"/>')],
-    ['p3', '鮑伯頭', '#e6eedf', person('#eec3a1', '#6f8f5e',
-      '<path d="M18.6 36C17 18 24 14.2 32 14.2S47 18 45.4 36l-3.6 2.4V27H22.2v11.4z" fill="#1f1d22"/>',
-      '<path d="M20.6 27.4C21 19 26 15.4 32 15.4s11 3.6 11.4 12z" fill="#1f1d22"/>')],
-    ['p4', '眼鏡', '#e3e6f2', person('#e9bf9b', '#3f4a66', '',
-      '<path d="M20.6 27.6C20 18 25.4 14.6 32.4 14.6c6.6 0 11.4 3.4 11 13-2.6-3.6-6.6-5.6-11.6-5.6-3 0-6 .6-8 2.2-1.4.8-2.4 2-3.2 3.4z" fill="#6b5446"/>', glasses)],
-    ['p5', '包包頭', '#f3e7dc', person('#f2cfb3', '#b98b5e',
-      '<circle cx="32" cy="12.4" r="5.6" fill="#2e2420"/>',
-      '<path d="M20.6 28.4C20.4 19 25.6 15.6 32 15.6s11.6 3.4 11.4 12.8c-2.4-4.8-6.4-7.2-11.4-7.2s-9 2.4-11.4 7.2z" fill="#2e2420"/>', '<circle cx="20.4" cy="34" r="1.2" fill="#d9d9e3"/><circle cx="43.6" cy="34" r="1.2" fill="#d9d9e3"/>')],
-    ['p6', '鬍子', '#e9e4dc', person('#d9a37c', '#5a5f52', '',
-      '<path d="M20.6 27.4C20 18 25.4 15 32 15s12 3 11.4 12.4c-1.8-3.6-5.4-5.6-11.4-5.6s-9.6 2-11.4 5.6z" fill="#3a2b24"/>' +
-      '<path d="M21.4 31c.6 8 5 13.6 10.6 13.6S42 39 42.6 31c-1.4 3.2-3.6 4.4-5.4 4.6-1.6-1.2-3.2-1.6-5.2-1.6s-3.6.4-5.2 1.6c-1.8-.2-4-1.4-5.4-4.6z" fill="#3a2b24"/>' +
-      '<path d="M29.8 37.4q2.2 1.4 4.4 0" fill="none" stroke="#e9c0a4" stroke-width="1.2" stroke-linecap="round"/>', '', { mouth: '#3a2b24' })],
-    ['p7', '捲髮', '#f2ece0', person('#b07a55', '#d8a641', '',
-      '<g fill="#2b211d"><circle cx="22" cy="24" r="4.2"/><circle cx="25.6" cy="18.6" r="4.4"/><circle cx="31.4" cy="16" r="4.6"/><circle cx="37.6" cy="17.6" r="4.4"/><circle cx="42" cy="22.6" r="4.2"/><circle cx="43.2" cy="28" r="3"/><circle cx="20.8" cy="28.6" r="3"/><circle cx="28.6" cy="21" r="3.6"/><circle cx="34.8" cy="21" r="3.6"/></g>', '', { brow: '#2b211d' })],
-    ['p8', '馬尾', '#e4eef1', person('#f4d6c0', '#3f8a8f',
-      '<path d="M41 18c8 2 10 10 6.6 20-1.2-6-3.6-9.4-7.4-11z" fill="#8a5a3a"/>',
-      '<path d="M20.6 28C20.6 19 25.6 15.4 32 15.4c6.6 0 11.6 3.8 11.4 12.6-3.6-3.6-8.6-6-14.6-6.2-3.4 1.4-6.4 3.6-8.2 6.2z" fill="#8a5a3a"/><circle cx="42.6" cy="19.6" r="1.8" fill="#e46f6f"/>')],
-    ['p9', '銀髮', '#e7e9ec', person('#efc7a8', '#7c6a8f', '',
-      '<path d="M20.4 29C19.4 19 24.6 14.8 32 14.8S44.6 19 43.6 29c-.8-3.2-2-5.2-3.6-6.4-2.6 1.4-5 1.8-8 1.8s-5.4-.4-8-1.8c-1.6 1.2-2.8 3.2-3.6 6.4z" fill="#c9cdd3"/>', glasses, { brow: '#9aa0a8' })]
+  var GLASS = '<g fill="none" stroke="#3b3b44" stroke-width="1.2"><circle cx="27.6" cy="30" r="3.6"/><circle cx="36.4" cy="30" r="3.6"/><path d="M31.2 30h1.6M24 29.5l-3-.8M40 29.5l3-.8"/></g>';
+  var EAR = function (c) { return '<circle cx="20.4" cy="34" r="1.2" fill="' + c + '"/><circle cx="43.6" cy="34" r="1.2" fill="' + c + '"/>'; };
+  function P(skin, shirt, back, front, extra, o, collar) { return (back || '') + base(skin, shirt, collar) + face(o) + (front || '') + (extra || ''); }
+  var M = [
+    ['p1', '短髮', '#dfe8f1', P('#f3cdb0', '#4a6c8c', '', '<path d="M20.6 28C19.8 18 25.5 15 32 15s12.4 3 11.6 13c-1.6-4.2-4-6.6-8-7.2-4.6 2-10.6 1.8-12.6.2-1.4 1.6-2.2 4-2.4 7z" fill="#3b2a22"/>')],
+    ['p4', '眼鏡', '#e3e6f2', P('#e9bf9b', '#3f4a66', '', '<path d="M20.6 27.6C20 18 25.4 14.6 32.4 14.6c6.6 0 11.4 3.4 11 13-2.6-3.6-6.6-5.6-11.6-5.6-3 0-6 .6-8 2.2-1.4.8-2.4 2-3.2 3.4z" fill="#6b5446"/>', GLASS)],
+    ['p6', '鬍子', '#e9e4dc', P('#d9a37c', '#5a5f52', '', '<path d="M20.6 27.4C20 18 25.4 15 32 15s12 3 11.4 12.4c-1.8-3.6-5.4-5.6-11.4-5.6s-9.6 2-11.4 5.6z" fill="#3a2b24"/>' +
+      '<path d="M21.4 31c.6 8 5 13.6 10.6 13.6S42 39 42.6 31c-1.4 3.2-3.6 4.4-5.4 4.6-1.6-1.2-3.2-1.6-5.2-1.6s-3.6.4-5.2 1.6c-1.8-.2-4-1.4-5.4-4.6z" fill="#3a2b24"/><path d="M29.8 37.4q2.2 1.4 4.4 0" fill="none" stroke="#e9c0a4" stroke-width="1.2" stroke-linecap="round"/>', '', { mouth: '#3a2b24' })],
+    ['p7', '捲髮', '#f2ece0', P('#b07a55', '#d8a641', '', '<g fill="#2b211d"><circle cx="22" cy="24" r="4.2"/><circle cx="25.6" cy="18.6" r="4.4"/><circle cx="31.4" cy="16" r="4.6"/><circle cx="37.6" cy="17.6" r="4.4"/><circle cx="42" cy="22.6" r="4.2"/><circle cx="43.2" cy="28" r="3"/><circle cx="20.8" cy="28.6" r="3"/><circle cx="28.6" cy="21" r="3.6"/><circle cx="34.8" cy="21" r="3.6"/></g>', '', { brow: '#2b211d' })],
+    ['p9', '銀髮', '#e7e9ec', P('#efc7a8', '#7c6a8f', '', '<path d="M20.4 29C19.4 19 24.6 14.8 32 14.8S44.6 19 43.6 29c-.8-3.2-2-5.2-3.6-6.4-2.6 1.4-5 1.8-8 1.8s-5.4-.4-8-1.8c-1.6 1.2-2.8 3.2-3.6 6.4z" fill="#c9cdd3"/>', GLASS, { brow: '#9aa0a8' })],
+    ['m1', '西裝', '#e2e6ee', P('#f0c8a6', '#2f3a52', '', '<path d="M20.8 27C20.4 18.4 25.6 15.2 32 15.2s11.6 3.2 11.2 11.8c-1.2-3.4-3.8-5.6-6.6-6.2-3 1.6-7.6 1.6-10 .2-2.8.8-4.6 3-5.8 6z" fill="#1f1b1c"/>',
+      '<path d="M26.4 46.6 32 52l5.6-5.4L40 66H24z" fill="#fff"/><path d="M30.6 49h2.8l-.6 3 1.2 9-2 3-2-3 1.2-9z" fill="#b4343a"/>', null, false)],
+    ['m2', '油頭', '#e4eef5', P('#e8b996', '#8fb2d4', '', '<path d="M20.6 26.6C20 17 26.6 14 33 14.4c6.2.4 10.8 4 10.4 12.6-1.2-3.4-3.4-6-6.8-6.8-4.6-.4-9.4.6-12.6 2.4-1.6 1-2.8 2.4-3.4 4z" fill="#5a3b28"/><path d="M27 16.6q5-1.6 10 .6" fill="none" stroke="#7a5640" stroke-width="1"/>')],
+    ['m3', '平頭', '#e6ece2', P('#c99470', '#6f7d4e', '', '<path d="M21 25.6C21.4 18.6 26 16 32 16s10.6 2.6 11 9.6c-2.6-2.6-6.6-3.6-11-3.6s-8.4 1-11 3.6z" fill="#2c2624" opacity=".85"/>')],
+    ['m4', '鴨舌帽', '#f3e4e1', P('#f1caa8', '#c4524b', '', '<path d="M20.4 25.4C20.6 17 25.6 13.2 32 13.2s11.4 3.8 11.6 12.2z" fill="#2f4b6e"/><path d="M20 25.4h28.4q-1 2.2-4 2.2H20z" fill="#24405f"/><circle cx="32" cy="13.6" r="1.4" fill="#24405f"/>')],
+    ['m5', '中長髮', '#ece8e3', P('#e4b48c', '#8d8d8d',
+      '<path d="M19.2 34C18 18 24.6 13.6 32 13.6S46 18 44.8 34l-2.4 2.4V27H21.6v9.4z" fill="#4b3427"/>',
+      '<path d="M20.6 28c.2-8.6 5.4-12.8 11.6-12.8 6.4 0 11.2 4 11.2 12.4-2.6-4-5.4-5.4-9.6-6-2.6 2.6-8.6 3.6-13.2 6.4z" fill="#4b3427"/><path d="M24.4 36.6q7.6 4 15.2 0" fill="none" stroke="#4b3427" stroke-width=".9" opacity=".45"/>')]
+  ];
+  var F = [
+    ['p2', '長髮', '#f4e3e6', P('#f5d3bc', '#c9757d', '<path d="M19.4 30C18 16 25 13 32.2 13S46.4 16 44.8 30l1.6 18H17.6z" fill="#4a2f25"/>',
+      '<path d="M20.8 29c.4-9 6-13 12.4-13 6.4 0 10.4 4.4 10.4 12.6C39 26 34.6 22.4 31.6 19c-2.8 4.4-6.4 7.8-10.8 10z" fill="#4a2f25"/>', EAR('#e8c46a'), { f: 1 })],
+    ['p3', '鮑伯頭', '#e6eedf', P('#eec3a1', '#6f8f5e', '<path d="M18.6 36C17 18 24 14.2 32 14.2S47 18 45.4 36l-3.6 2.4V27H22.2v11.4z" fill="#1f1d22"/>',
+      '<path d="M20.6 27.4C21 19 26 15.4 32 15.4s11 3.6 11.4 12z" fill="#1f1d22"/>', '', { f: 1 })],
+    ['p5', '包包頭', '#f3e7dc', P('#f2cfb3', '#b98b5e', '<circle cx="32" cy="12.4" r="5.6" fill="#2e2420"/>',
+      '<path d="M20.6 28.4C20.4 19 25.6 15.6 32 15.6s11.6 3.4 11.4 12.8c-2.4-4.8-6.4-7.2-11.4-7.2s-9 2.4-11.4 7.2z" fill="#2e2420"/>', EAR('#d9d9e3'), { f: 1 })],
+    ['p8', '馬尾', '#e4eef1', P('#f4d6c0', '#3f8a8f', '<path d="M41 18c8 2 10 10 6.6 20-1.2-6-3.6-9.4-7.4-11z" fill="#8a5a3a"/>',
+      '<path d="M20.6 28C20.6 19 25.6 15.4 32 15.4c6.6 0 11.6 3.8 11.4 12.6-3.6-3.6-8.6-6-14.6-6.2-3.4 1.4-6.4 3.6-8.2 6.2z" fill="#8a5a3a"/><circle cx="42.6" cy="19.6" r="1.8" fill="#e46f6f"/>', '', { f: 1 })],
+    ['f1', '俏麗短髮', '#fbe6df', P('#f3cfb5', '#e0806a', '', '<path d="M20.4 31C19 19 24.8 14.6 32 14.6c7.4 0 12.6 4.4 11.6 14-1.4-3.8-3.4-5.8-6.4-6.6-3.4 2.2-9.6 2.2-12.6 4.2-1.8 1.2-3.2 2.6-4.2 4.8z" fill="#3a2a2a"/>', EAR('#f0c64e'), { f: 1 })],
+    ['f2', '長捲髮', '#ede4f5', P('#f0cbb0', '#8a6bb0', '<path d="M19 30c-2-14 5-17 13-17s15 3 13 17c2 4 1 9 3 12-2 3-4 5-6 6H22c-2-1-4-3-6-6 2-3 1-8 3-12z" fill="#6b3f2a"/>',
+      '<path d="M20.8 29.4C21 19.6 26.4 15.6 32.6 15.6c6 0 10.8 4.2 10.6 13-2.6-3.4-6.6-5.4-10-8.4-2.6 4-7.4 7.2-12.4 9.2z" fill="#6b3f2a"/>', '', { f: 1 })],
+    ['f3', '齊瀏海', '#e6f1ea', P('#f4d2b8', '#5d9a73', '<path d="M19 30C18 17 25 13.6 32 13.6S46 17 45 30l1.4 18H17.6z" fill="#231d1f"/>',
+      '<path d="M20.6 27.2C20.8 19 25.8 15.2 32 15.2s11.2 3.8 11.4 12z" fill="#231d1f"/>', '', { f: 1 })],
+    ['f4', '眼鏡女', '#f2ede4', P('#efc6a6', '#c9b28e', '<path d="M19.4 38C17.6 19 24.6 14.2 32 14.2S46.4 19 44.6 38l-3 1.2V27H22.4v12.2z" fill="#5c4033"/>',
+      '<path d="M20.8 28c.6-8.4 5.4-12.4 11.6-12.4 6 0 10.6 3.8 11 12.2-3.4-2.8-7.6-4.6-12.4-5.2-3.6 1.4-7.2 3.2-10.2 5.4z" fill="#5c4033"/>', GLASS, { f: 1 })],
+    ['f5', '半紮髮', '#e3ecf6', P('#f5d6c2', '#4f7fb5', '<path d="M19.4 30C18 17 25 13.4 32 13.4S46 17 44.6 30l1.4 16H18z" fill="#3d2b25"/><ellipse cx="32" cy="13.6" rx="4.6" ry="3" fill="#3d2b25"/>',
+      '<path d="M20.8 28.4C20.6 19.6 25.8 15.8 32 15.8s11.4 3.8 11.2 12.6c-2.6-4.4-6.4-6.6-11.2-6.6s-8.6 2.2-11.2 6.6z" fill="#3d2b25"/><path d="M29.4 13.4h5.2" stroke="#e9a3b3" stroke-width="1.6" stroke-linecap="round"/>', '', { f: 1 })],
+    ['f6', '低馬尾', '#f4e8ec', P('#ebbd9c', '#b97a8c', '<path d="M40.6 34c4 3 5.4 8 4.4 13-2.4-3-4.6-5.6-6.6-8z" fill="#2a2226"/>',
+      '<path d="M20.6 28.2C20.4 19.2 25.6 15.4 32 15.4s11.6 3.8 11.4 12.8c-1.6-3.6-4.6-6.2-8.4-7-3.2 1-8.6 1.2-11.4 2.4-1.6.8-2.6 2.6-3 4.6z" fill="#2a2226"/>', EAR('#f4f1ea'), { f: 1 })]
   ];
   function robot(main, dark, eye, kind) {
     var s = '<path d="M10 66C10 54 20 48 32 48S54 54 54 66z" fill="' + dark + '"/><rect x="28" y="40" width="8" height="9" fill="#8d97a3"/>' +
@@ -133,8 +147,10 @@
     ['r3', '機器人', '#e5f1e6', robot('#9fd09a', '#4c7a4a', '#7fe3c4', 'eye')],
     ['r4', '機器人', '#f3e6ef', robot('#e6a9c4', '#8a4f6b', '#9ff0ff', 'tv')]
   ];
-  return P.concat(R).map(function (a) { a.push(true); return a; });
-  })());
+  var flag = function (a) { a.push(true); return a; };
+  return { people: M.concat(F).map(flag), robots: R.map(flag) };
+  })();
+  LIST = EXTRA.people.concat(LIST, EXTRA.robots);
   var MAP = {};
   LIST.forEach(function (a) { MAP[a[0]] = a; });
   var seq = 0;

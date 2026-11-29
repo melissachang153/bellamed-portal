@@ -291,7 +291,6 @@
   function openUserMenu() {
     var me = P.me;
     var items = [['me', 'me', '我的']];
-    if (isAdmin()) items.push(['settings', 'admin', '後台設定']);
     var m = BM.modal('<h2>' + esc(me.name) + (roleLabel(me) ? ' <span class="badge gray">' + roleLabel(me) + '</span>' : '') + '</h2>' +
       '<div class="menu-list">' + items.map(function (i) {
         return '<button class="menu-row" data-go="' + i[0] + '">' + icon(i[1]) + esc(i[2]) + '</button>';
@@ -444,7 +443,7 @@
     var draw = function (r) {
       var root = $('#revRoot');
       if (!root) return;
-      var row = function (x) { return '<a href="#" class="hl-row" data-r="' + esc(x.id) + '"><span class="grow">' + esc(x.staff + '・' + x.title) + '</span>' + chip(x) + '<span class="go">›</span></a>'; };
+      var row = function (x) { return '<a href="#" class="hl-row" data-r="' + esc(x.id) + '"><span class="grow">' + esc(x.staff + '・' + (x.head || x.title)) + '</span>' + chip(x) + '<span class="go">›</span></a>'; };
       root.innerHTML =
         (isAdmin() && h.pendingEvents ? '<div class="card"><a href="#/review/events" class="hl-row"><span class="grow">醫學會修正申請</span><span class="cnt">' + h.pendingEvents + '</span><span class="go">›</span></a></div>' : '') +
         (r.todo.length ? '<div class="card">' + r.todo.map(row).join('') + '</div>' : '<div class="card empty">—</div>') +

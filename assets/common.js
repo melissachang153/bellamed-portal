@@ -201,8 +201,8 @@ var BM = (function () {
   }
 
   // ---- 版本與問題回報 ----
-  var VERSION = '2.7.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
-  var UPDATED = '2026/11/29';
+  var VERSION = '2.7.1'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
+  var UPDATED = '2026/11/30';
 
   function footer(pageName, whoFn) {
     var f = document.createElement('footer');
@@ -318,8 +318,72 @@ var BM = (function () {
     }).join('') + '</div>';
   }
 
+  // ---------------- 附件（休假申請、公告、申請與通報共用） ----------------
+  // 照片：網頁裡直接看；PDF、Word、Excel：「用 App 開啟」（手機的分享選單）或「下載」；電腦上 PDF 直接在網頁裡看
+  var FILE_ACCEPT = 'image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx';
+  var EXT_MIME = {
+    pdf: 'application/pdf', doc: 'application/msword', xls: 'application/vnd.ms-excel',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  };
+  function mimeOf(file) {
+    var ext = String(file.name || '').split('.').pop().toLowerCase();
+    return file.type || EXT_MIME[ext] || 'application/octet-stream';
+  }
+  function fileKind(f) {
+    var m = String(f.mime || ''), n = String(f.name || '').toLowerCase();
+    if (/^image\//.test(m)) return { k: 'img', tag: '', name: '照片' };
+    if (/pdf/.test(m) || /\.pdf$/.test(n)) return { k: 'pdf', tag: 'PDF', name: 'PDF' };
+    if (/word|msword/.test(m) || /\.docx?$/.test(n)) return { k: 'word', tag: 'W', name: 'Word' };
+    if (/excel|spreadsheet/.test(m) || /\.xlsx?$/.test(n)) return { k: 'excel', tag: 'X', name: 'Excel' };
+    return { k: 'file', tag: '檔案', name: '檔案' };
+  }
+  // 縮圖按鈕（attr 例如 'data-fid="..."'）
+  function fileThumb(f, attr) {
+    var t = fileKind(f);
+    return '<button type="button" class="att-th k-' + t.k + (t.k === 'img' ? ' img' : '') + '" ' + attr + '>' +
+      (t.tag ? '<i>' + t.tag + '</i>' : '') + '<small>' + esc(f.name) + '</small></button>';
+  }
+  function b64Blob(x) {
+    var bin = atob(x.base64), arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: x.mime });
+  }
+  function fmtSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function isPhone() { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)); }
+  function saveBlob(blob, name) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name || 'file';
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  // load()：回傳 Promise<{ name, mime, base64 }>（從後端讀，不公開）
+  async function openFile(f, load) {
+    var x = await run(load);
+    var blob = b64Blob(x), name = x.name || f.name, t = fileKind({ mime: x.mime || f.mime, name: name });
+    var file = null;
+    try { file = new File([blob], name, { type: blob.type }); } catch (e) { }
+    var canShare = !!(file && navigator.canShare && navigator.canShare({ files: [file] }) && isPhone());
+    var url = URL.createObjectURL(blob);
+    var dl = '<button class="btn ghost block" data-dl>下載</button>';
+    var html;
+    if (t.k === 'img') {
+      html = '<h2 class="pv-name">' + esc(name) + '</h2><div class="pv-body"><img src="' + url + '" alt=""></div><div class="btn-row pv-btns">' + dl + '</div>';
+    } else if (t.k === 'pdf' && !isPhone()) {
+      html = '<h2 class="pv-name">' + esc(name) + '</h2><div class="pv-body pdf"><iframe src="' + url + '" title="' + esc(name) + '"></iframe></div><div class="btn-row pv-btns">' + dl + '</div>';
+    } else {
+      html = '<div class="fsheet"><div class="ic k-' + t.k + '">' + esc(t.tag) + '</div><div class="nm">' + esc(name) + '</div><div class="sz">' + t.name + '・' + fmtSize(blob.size) + '</div>' +
+        '<div class="btn-row pv-btns">' + (canShare ? '<button class="btn block" data-share>用 App 開啟</button>' : '') + dl.replace('btn ghost', canShare ? 'btn ghost' : 'btn') + '</div></div>';
+    }
+    var m = modal(html, { wide: t.k === 'img' || t.k === 'pdf', onClose: function () { URL.revokeObjectURL(url); } });
+    var d = m.el.querySelector('[data-dl]');
+    if (d) d.onclick = function () { saveBlob(blob, name); };
+    var s = m.el.querySelector('[data-share]');
+    if (s) s.onclick = function () { navigator.share({ files: [file], title: name }).catch(function () { }); };
+  }
+
   return {
-    steps: steps,
+    steps: steps, FILE_ACCEPT: FILE_ACCEPT, mimeOf: mimeOf, fileKind: fileKind, fileThumb: fileThumb, openFile: openFile, b64Blob: b64Blob,
     VERSION: VERSION, UPDATED: UPDATED, footer: footer, cache: cache, cached: cached, clearCache: clearCache, swr: swr,
     recordsTable: recordsTable, yearChips: yearChips, yearSelect: yearSelect, recordsHead: recordsHead, realApi: realApi, mock: null,
     store: store, api: api, fmtDate: fmtDate, fmtRange: fmtRange, today: today, esc: esc, sess: sess,

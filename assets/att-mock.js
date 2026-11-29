@@ -119,7 +119,7 @@ var ATT_MOCK = function (opts) {
       var rv = svc.review(m).todo;
       return {
         att: svc.today(m), pendingAtt: rv.length,
-        review: rv.map(function (r) { return { kind: 'att', id: r.id, title: r.staff + '・' + r.title }; }),
+        review: rv.map(function (r) { return { kind: 'att', id: r.id, title: r.staff + '・' + (r.head || r.title) }; }),
         todos: svc.todos(m),
         mine: svc.myRequests(m).slice(0, 5).map(function (r) { return { id: r.id, title: r.label || r.title, status: r.status, mode: r.mode }; })
       };

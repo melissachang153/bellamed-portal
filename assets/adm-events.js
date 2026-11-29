@@ -87,7 +87,7 @@
       if (e.status !== 'published' || ended(e)) return '';
       var m = mineOf(e);
       if (!m.length) return '<button class="btn small go" data-act="reg" data-id="' + e.id + '">報名</button>';
-      return '<span class="mine">✓ 我已報名 ' + esc(m.map(function (k) { var p = k.split('|'); return p[0].slice(5).replace('-', '/') + ' ' + BM.sess(p[1]); }).join('、')) + '</span>' +
+      return '<span class="mine mine-line">✓ 我已報名 ' + esc(m.map(function (k) { var p = k.split('|'); return p[0].slice(5).replace('-', '/') + ' ' + BM.sess(p[1]); }).join('、')) + '</span>' +
         '<button class="btn small ghost" data-act="reg" data-id="' + e.id + '">修改報名</button>';
     };
     var meta = function (e) {
@@ -109,13 +109,13 @@
     };
     var box = $('#tab-events');
     box.innerHTML =
-      '<div class="adm-bar"><button class="btn" id="newEv">＋ 新增活動</button><button class="btn ghost" id="pushBtn">推播活動更新</button>' +
-      '<span class="small muted" style="margin-left:auto">推播到：<b>' + (D.settings.pushTarget === 'main' ? '正式群組' : '測試群組') + '</b></span></div>' +
+      '<div class="adm-bar"><button class="btn" id="newEv">＋ 新增活動</button><button class="btn ghost" id="pushTest">推播測試</button><button class="btn ghost" id="pushMain">正式推播</button></div>' +
       '<div class="section-title">即將舉行</div>' + (upcoming.length ? upcoming.map(card).join('') : '<div class="card empty">尚無活動</div>') +
       (drafts.length ? '<div class="section-title">草稿</div>' + drafts.map(card).join('') : '') +
       (past.length ? '<details><summary class="section-title" style="cursor:pointer">' + thisYear + ' 已結束（' + past.length + '）</summary>' + past.map(card).join('') + '</details>' : '');
     $('#newEv').onclick = function () { openEditor(null); };
-    $('#pushBtn').onclick = openPush;
+    $('#pushTest').onclick = function () { openPush('test'); };
+    $('#pushMain').onclick = function () { openPush('main'); };
     $$('[data-act]', box).forEach(function (b) {
       b.onclick = function () { $$('.more-pop', box).forEach(function (p) { p.hidden = true; }); eventAction(b.dataset.act, b.dataset.id); };
     });
@@ -360,8 +360,10 @@
   }
 
   // ---------- 推播 ----------
-  async function openPush() {
+  // target：test＝推播測試（只發測試群組、不改活動的推播狀態）；main＝正式推播
+  async function openPush(target) {
     var p = await call('previewPush');
+    p.target = target === 'main' ? 'main' : 'test';
     if (!p.items.length) return BM.toast('目前沒有已公開、未結束的活動可以推播', true);
     var stars = p.starIds.slice();
     var targetName = p.target === 'main' ? '正式群組' : '測試群組';
@@ -372,13 +374,11 @@
       });
       return lines.join('\n');
     }
-    var m = BM.modal('<h2>推播活動更新</h2>' +
-      '<p class="small muted" style="margin:0">勾選的活動會加上 ★（預設勾選新增或修改過、尚未推播的活動）。</p>' +
+    var m = BM.modal('<h2>' + (p.target === 'main' ? '正式推播' : '推播測試') + '</h2>' +
       '<div id="pItems" style="margin:10px 0"></div>' +
       '<label class="f">推播內容預覽</label><div class="preview" id="pText"></div>' +
       '<div id="pMissing"></div>' +
-      '<div class="notice' + (p.target === 'main' ? '' : ' ok') + '">將推播到：<b>' + targetName + '</b></div>' +
-      '<div class="btn-row"><button class="btn block" id="pSend">推播到' + targetName + '</button></div>');
+      '<div class="btn-row"><button class="btn block' + (p.target === 'main' ? ' danger' : '') + '" id="pSend">推播到' + targetName + '</button></div>');
     function draw() {
       $('#pItems', m.el).innerHTML = p.items.map(function (e) {
         var on = stars.indexOf(e.id) >= 0;
@@ -403,7 +403,7 @@
       var msg = '確定推播到「' + targetName + '」？';
       if (miss.length) msg = '有 ' + miss.length + ' 個活動還有欄位未填寫。\n' + msg;
       if (!await BM.ask(msg)) return;
-      var r = await call('pushUpdate', { starIds: stars });
+      var r = await call('pushUpdate', { starIds: stars, target: p.target });
       BM.toast('已推播到' + r.sentTo);
       m.close();
       reload(r.data);

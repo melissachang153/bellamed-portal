@@ -30,7 +30,7 @@
 
   async function fcmToken() {
     var c = cfg();
-    var reg = await navigator.serviceWorker.register('firebase-messaging-sw.js?v=2.7.0');
+    var reg = await navigator.serviceWorker.register('firebase-messaging-sw.js?v=2.7.1');
     if (!window.firebase) throw new Error('通知元件沒有載入');
     if (!firebase.apps.length) firebase.initializeApp({ apiKey: c.apiKey, projectId: c.projectId, messagingSenderId: c.messagingSenderId, appId: c.appId });
     return firebase.messaging().getToken({ vapidKey: c.vapidKey, serviceWorkerRegistration: reg });

@@ -261,7 +261,7 @@
     };
   }
   function reqRow(r) {
-    return '<a href="#" class="req-row" data-req="' + esc(r.id) + '"><div class="rh"><b>' + esc(r.title + '・' + r.summary) + '</b>' + statusChip(r) + '</div>' + BM.steps(r.steps, true) + '</a>';
+    return '<a href="#" class="req-row" data-req="' + esc(r.id) + '"><div class="rh"><b>' + esc(r.head || (r.title + '・' + r.summary)) + '</b>' + statusChip(r) + '</div>' + BM.steps(r.steps, true) + '</a>';
   }
   function bindReqRows(box, list, onDone) {
     $$('[data-req]', box).forEach(function (a) {
@@ -352,7 +352,7 @@
     var drawFiles = function () {
       $('#lvFiles', el).innerHTML = files.map(function (f, i) {
         return '<span class="file-chip">' + esc(f.name) + '<button type="button" data-rm="' + i + '" aria-label="移除">×</button></span>';
-      }).join('') + (files.length < 5 ? '<label class="file-add">＋ 上傳檔案或照片<input type="file" id="lvPick" accept="image/*,application/pdf" multiple hidden></label>' : '');
+      }).join('') + (files.length < 5 ? '<label class="file-add">＋ 上傳檔案或照片<input type="file" id="lvPick" accept="' + BM.FILE_ACCEPT + '" multiple hidden></label>' : '');
       $$('[data-rm]', el).forEach(function (x) { x.onclick = function () { files.splice(+x.dataset.rm, 1); drawFiles(); }; });
       var pick = $('#lvPick', el);
       if (pick) pick.onchange = async function () {
@@ -398,7 +398,7 @@
       var r = new FileReader();
       r.onload = function () {
         var b64 = String(r.result).split(',')[1];
-        api('attUpload', { name: file.name, mimeType: file.type, base64: b64 }).then(resolve, reject);
+        api('attUpload', { name: file.name, mimeType: BM.mimeOf(file), base64: b64 }).then(resolve, reject);
       };
       r.onerror = reject;
       r.readAsDataURL(file);
@@ -482,28 +482,24 @@
     var m = BM.modal('<h2>' + esc((r.mine ? '' : r.staff + '・') + r.title) + ' ' + statusChip(r) + '</h2>' +
       '<div class="att-req-main">' + esc(r.summary) + '</div>' +
       ((r.pendingData || r.data || {}).reason ? '<div class="small muted">' + esc((r.pendingData || r.data).reason) + '</div>' : '') +
-      (((r.pendingData || r.data || {}).files || []).length ? '<label class="f">附件</label><div class="att-thumbs" id="rqFiles">' + (r.pendingData || r.data).files.map(function (f) {
-        return '<button type="button" class="att-th' + (/^image\//.test(f.mime) ? ' img' : ' pdf') + '" data-fid="' + esc(f.id) + '">' + (/^image\//.test(f.mime) ? '' : 'PDF') + '<small>' + esc(f.name) + '</small></button>';
-      }).join('') + '</div>' : '') +
+      (((r.pendingData || r.data || {}).files || []).length ? '<label class="f">附件</label><div class="att-thumbs" id="rqFiles">' + (r.pendingData || r.data).files.map(function (f) { return BM.fileThumb(f, 'data-fid="' + esc(f.id) + '"'); }).join('') + '</div>' : '') +
       BM.steps(r.steps) + notesHtml(r) +
       (r.canDecide ? '<label class="f" for="rqNote">備註</label><input class="input" id="rqNote" maxlength="200">' +
         '<div class="btn-row"><button class="btn danger" id="rqNo">退件</button><button class="btn" id="rqOk">核准</button></div>' :
         (canEdit || canCancel ? '<div class="btn-row">' + (canCancel ? '<button class="btn ghost" id="rqCancel">' + (r.mode === 'edit' ? '撤回修改' : '取消申請') + '</button>' : '') +
           (canEdit ? '<button class="btn" id="rqEdit">修改</button>' : '') + '</div>' : '')));
     var el = m.el;
-    // 附件：從後端讀取（不公開），照片顯示縮圖，點了另開
+    // 附件：從後端讀取（不公開）；照片顯示縮圖；點了照片預覽，其他檔案用 App 開啟或下載
+    var rqFiles = (r.pendingData || r.data || {}).files || [];
     $$('[data-fid]', el).forEach(function (bt) {
       var got = null;
       var load = function () {
-        if (!got) got = BM.api('attFile', { token: token(), id: r.id, fileId: bt.dataset.fid }).then(function (x) {
-          var bin = atob(x.base64), arr = new Uint8Array(bin.length);
-          for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-          return URL.createObjectURL(new Blob([arr], { type: x.mime }));
-        });
+        if (!got) { got = BM.api('attFile', { token: token(), id: r.id, fileId: bt.dataset.fid }); got.catch(function () { got = null; }); }
         return got;
       };
-      if (bt.classList.contains('img')) load().then(function (u) { bt.style.backgroundImage = 'url("' + u + '")'; }).catch(function () { });
-      bt.onclick = function () { load().then(function (u) { window.open(u, '_blank', 'noopener'); }).catch(function (e) { BM.toast(e.message, true); }); };
+      var f = rqFiles.filter(function (x) { return x.id === bt.dataset.fid; })[0] || {};
+      if (bt.classList.contains('img')) load().then(function (x) { bt.style.backgroundImage = 'url("' + URL.createObjectURL(BM.b64Blob(x)) + '")'; }).catch(function () { });
+      bt.onclick = function () { BM.openFile(f, load).catch(function (e) { BM.toast(e.message, true); }); };
     });
     var done = function () { BM.cache(key('reqs'), null); BM.cache(key('bal'), null); m.close(); if (onDone) onDone(); else if (S.tab === 'apply' && alive()) renderApply($('#attBody')); };
     if ($('#rqEdit', el)) $('#rqEdit', el).onclick = function () {
@@ -689,7 +685,7 @@
   // ======================= 給首頁和「待我審核」用 =======================
   function reqCard(r, opts) {
     opts = opts || {};
-    return '<div class="card att-req" data-id="' + esc(r.id) + '"><div class="rec-head"><b>' + esc((opts.who ? r.staff + '・' : '') + r.title) + '</b>' + statusChip(r) + '</div>' +
+    return '<div class="card att-req" data-id="' + esc(r.id) + '"><div class="rec-head"><b>' + esc((opts.who ? r.staff + '・' : '') + (r.head || r.title)) + '</b>' + statusChip(r) + '</div>' +
       '<div class="att-req-main">' + esc(r.summary) + '</div>' +
       (opts.decide && r.canDecide ? '<div class="btn-row"><button class="btn small" data-ok>核准</button><button class="btn small danger" data-no>退件</button></div>' : '') + '</div>';
   }

@@ -35,15 +35,18 @@
   }
   function thumbs(files, action, extra) {
     return '<div class="att-thumbs">' + files.map(function (f) {
-      var img = /^image\//.test(f.mime);
-      return '<button type="button" class="att-th ' + (img ? 'img' : 'pdf') + '" data-nf="' + esc(f.id) + '">' + (img ? '' : (/pdf/.test(f.mime) ? 'PDF' : '檔案')) + '<small>' + esc(f.name) + '</small></button>';
+      return BM.fileThumb(f, 'data-nf="' + esc(f.id) + '" data-nm="' + esc(f.name) + '" data-mt="' + esc(f.mime || '') + '"');
     }).join('') + '</div>';
   }
   function bindThumbs(root, action, extraOf) {
     $$('[data-nf]', root).forEach(function (bt) {
       var get = function () { return fileUrl(action, extraOf(bt.dataset.nf)); };
       if (bt.classList.contains('img')) get().then(function (u) { bt.style.backgroundImage = 'url("' + u + '")'; }).catch(function () { });
-      bt.onclick = function () { get().then(function (u) { window.open(u, '_blank'); }).catch(function (e) { BM.toast(e.message, true); }); };
+      // 照片預覽；PDF、Word、Excel 用 App 開啟或下載
+      bt.onclick = function () {
+        BM.openFile({ name: bt.dataset.nm, mime: bt.dataset.mt }, function () { return BM.api(action, Object.assign({ token: token() }, extraOf(bt.dataset.nf))); })
+          .catch(function (e) { BM.toast(e.message, true); });
+      };
     });
   }
 
@@ -118,7 +121,7 @@
     var whenOf = function (p) { var d = $('#' + p + 'D', el).value; return d ? d + 'T' + $('#' + p + 'T', el).value : ''; };
     var drawFiles = function () {
       $('#neF', el).innerHTML = files.map(function (f, i) { return '<span class="file-chip">' + esc(f.name) + '<button type="button" data-rm="' + i + '" aria-label="移除">×</button></span>'; }).join('') +
-        (files.length < 10 ? '<label class="file-add">＋ 加入檔案或圖片<input type="file" id="nePick" multiple hidden></label>' : '');
+        (files.length < 10 ? '<label class="file-add">＋ 加入檔案或圖片<input type="file" id="nePick" accept="' + BM.FILE_ACCEPT + '" multiple hidden></label>' : '');
       $$('[data-rm]', el).forEach(function (x) { x.onclick = function () { files.splice(+x.dataset.rm, 1); drawFiles(); }; });
       $('#nePick', el) && ($('#nePick', el).onchange = async function () {
         var list = Array.prototype.slice.call(this.files, 0, 10 - files.length);
@@ -158,7 +161,7 @@
     return new Promise(function (resolve, reject) {
       if (file.size > 15 * 1024 * 1024) { BM.toast('檔案太大（上限 15 MB）', true); return reject(new Error('too big')); }
       var r = new FileReader();
-      r.onload = function () { api('newsUpload', { name: file.name, mimeType: file.type || 'application/octet-stream', base64: String(r.result).split(',')[1] }).then(resolve, reject); };
+      r.onload = function () { api('newsUpload', { name: file.name, mimeType: BM.mimeOf(file), base64: String(r.result).split(',')[1] }).then(resolve, reject); };
       r.onerror = reject;
       r.readAsDataURL(file);
     });
