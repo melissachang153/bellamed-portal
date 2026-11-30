@@ -11,7 +11,7 @@ self.addEventListener('push', function (e) {
   var link = data.link || (j.fcmOptions && j.fcmOptions.link) || (n.click_action) || self.registration.scope;
   e.waitUntil(self.registration.showNotification(n.title || '寶漾行政系統', {
     body: n.body || '', icon: n.icon || 'assets/icon-any-192.png', badge: 'assets/icon-any-192.png',
-    tag: n.tag || undefined, renotify: !!n.tag, data: { link: link }
+    tag: n.tag || undefined, renotify: !!n.tag, silent: false, vibrate: [200, 100, 200], data: { link: link }
   }));
 });
 

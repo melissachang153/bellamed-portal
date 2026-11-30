@@ -201,7 +201,7 @@ var BM = (function () {
   }
 
   // ---- 版本與問題回報 ----
-  var VERSION = '2.9.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
+  var VERSION = '2.9.1'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
   var UPDATED = '2026/11/30';
 
   function footer(pageName, whoFn) {
@@ -349,7 +349,6 @@ var BM = (function () {
     for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     return new Blob([arr], { type: x.mime });
   }
-  function fmtSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
   function isPhone() { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)); }
   function saveBlob(blob, name) {
     var a = document.createElement('a');
@@ -358,35 +357,19 @@ var BM = (function () {
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
   // load()：回傳 Promise<{ name, mime, base64 }>（從後端讀，不公開）
-  // Android：「用 App 開啟」＝存到手機，下載完成後按「開啟」由系統選擇程式
+  // 照片：網頁裡預覽＋下載；電腦上的 PDF：網頁裡看＋下載；其他（手機的 PDF、Word、Excel）：點了直接下載
   async function openFile(f, load) {
     var x = await run(load);
     var blob = b64Blob(x), name = x.name || f.name, t = fileKind({ mime: x.mime || f.mime, name: name });
-    var file = null;
-    try { file = new File([blob], name, { type: blob.type }); } catch (e) { }
-    var android = /Android/i.test(navigator.userAgent) && t.k !== 'img';
-    var canShare = android || !!(file && navigator.canShare && navigator.canShare({ files: [file] }) && isPhone());
+    if (t.k !== 'img' && !(t.k === 'pdf' && !isPhone())) return saveBlob(blob, name);
     var url = URL.createObjectURL(blob);
     var dl = '<button class="btn ghost block" data-dl>下載</button>';
-    var html;
-    if (t.k === 'img') {
-      html = '<h2 class="pv-name">' + esc(name) + '</h2><div class="pv-body"><img src="' + url + '" alt=""></div><div class="btn-row pv-btns">' + dl + '</div>';
-    } else if (t.k === 'pdf' && !isPhone()) {
-      html = '<h2 class="pv-name">' + esc(name) + '</h2><div class="pv-body pdf"><iframe src="' + url + '" title="' + esc(name) + '"></iframe></div><div class="btn-row pv-btns">' + dl + '</div>';
-    } else {
-      html = '<div class="fsheet"><div class="ic k-' + t.k + '">' + esc(t.tag) + '</div><div class="nm">' + esc(name) + '</div><div class="sz">' + t.name + '・' + fmtSize(blob.size) + '</div>' +
-        '<div class="btn-row pv-btns">' + (canShare ? '<button class="btn block" data-share>用 App 開啟</button>' : '') + dl.replace('btn ghost', canShare ? 'btn ghost' : 'btn') + '</div></div>';
-    }
-    var m = modal(html, { wide: t.k === 'img' || t.k === 'pdf', onClose: function () { URL.revokeObjectURL(url); } });
-    var d = m.el.querySelector('[data-dl]');
-    if (d) d.onclick = function () { saveBlob(blob, name); };
-    var s = m.el.querySelector('[data-share]');
-    if (s) s.onclick = function () {
-      if (!android) return navigator.share({ files: [file], title: name }).catch(function () { });
-      saveBlob(blob, name);
-    };
+    var html = t.k === 'img'
+      ? '<h2 class="pv-name">' + esc(name) + '</h2><div class="pv-body"><img src="' + url + '" alt=""></div><div class="btn-row pv-btns">' + dl + '</div>'
+      : '<h2 class="pv-name">' + esc(name) + '</h2><div class="pv-body pdf"><iframe src="' + url + '" title="' + esc(name) + '"></iframe></div><div class="btn-row pv-btns">' + dl + '</div>';
+    var m = modal(html, { wide: true, onClose: function () { URL.revokeObjectURL(url); } });
+    m.el.querySelector('[data-dl]').onclick = function () { saveBlob(blob, name); };
   }
-
   // ---------------- 時間欄位：點了從下方跳出滑動選單；中間的數字點一下可直接輸入 ----------------
   // o.step 分鐘間隔、o.min／o.max 範圍（HH:MM）、o.clear 可清空
   function timeInput(attrs, value, o) {

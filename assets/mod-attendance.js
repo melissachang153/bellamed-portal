@@ -84,7 +84,23 @@
     var rs = showReasons !== false && d.reasons && d.reasons.length && d.status !== 'ok' ? d.reasons : [];
     return '<span class="badge ' + s[1] + '">' + esc(label) + '</span>' + (rs.length ? '<span class="att-reason">' + esc(rs.join('、')) + '</span>' : '');
   }
-  function tm(t, fix) { return t ? t + (fix ? '<span class="fx">補登</span>' : '') : '—'; }
+  function tm(t) { return t || '—'; }
+  // 狀態欄：審核中／異常（＋申請補登、原因）／已補登／休假日／正常、上班中……
+  function stCell(d, detail, mine, table) {
+    if (d.status === 'before') return '';
+    var fixBtn = function (p, ghost) { return mine ? '<button class="btn small' + (ghost ? ' ghost' : '') + '" data-fix="' + esc(JSON.stringify(p)) + '">申請補登</button>' : ''; };
+    if (d.pendingFix) return '<span class="badge warn">審核中</span>';
+    if (d.status === 'abnormal') {
+      var rs = detail !== false && d.reasons && d.reasons.length ? '<span class="att-reason">' + esc(d.reasons.join('、')) + '</span>' : '';
+      return '<span class="badge bad">異常</span>' + fixBtn(fixPrefill(d)) + rs;
+    }
+    if (d.inFix || d.outFix) return '<span class="badge fix">已補登</span>';
+    if (d.status === 'off') {
+      if (d.inTime || d.outTime || table) return '<span class="badge gray">' + esc(d.holiday || '休假日') + '</span>';
+      return fixBtn({ date: d.date, inTime: '', outTime: '', useIn: true, useOut: true }, true);
+    }
+    return dayBadge(d, false);
+  }
   function renderDetail(body) {
     if (!S.ym) S.ym = BM.today().slice(0, 7);
     var k = key('m_' + (S.who || 'me') + '_' + S.ym);
@@ -101,7 +117,7 @@
       else {
         var mine = !S.who || S.who === myId(people);
         body.innerHTML = bar +
-          (m.days.length ? '<div class="card att-days">' + m.days.map(function (d) { return dayRow(d, m.detail, mine); }).join('') + '</div>' : '<div class="card empty">—</div>');
+          (m.days.length ? '<div class="card att-days"><div class="att-day v2 att-hd"><div>日期</div><div>時間</div><div class="ad-st">狀態</div></div>' + m.days.map(function (d) { return dayRow(d, m.detail, mine); }).join('') + '</div>' : '<div class="card empty">—</div>');
       }
       bindYm('m', function (ym) { S.ym = ym; renderDetail(body); });
       if ($('#mWho')) $('#mWho').onchange = function () { S.who = this.value === myId(people) ? '' : this.value; renderDetail(body); };
@@ -139,17 +155,10 @@
     return p;
   }
   function dayRow(d, detail, mine) {
-    var off = !d.workday;
-    var act = '';
-    if (mine && d.status === 'abnormal') {
-      act = d.pendingFix ? '<span class="badge warn">補登審核中</span>' :
-        '<button class="btn small" data-fix="' + esc(JSON.stringify(fixPrefill(d))) + '">申請補登</button>';
-    }
-    return '<div class="att-day' + (off ? ' off' : '') + '">' +
+    return '<div class="att-day v2' + (!d.workday ? ' off' : '') + '">' +
       '<div class="ad-date">' + md(d.date) + '（' + wd(d.date) + '）</div>' +
-      '<div class="ad-times">' + (d.inTime || d.outTime ? tm(d.inTime, d.inFix) + '<span class="muted">→</span>' + tm(d.outTime, d.outFix) : '<span class="muted">—</span>') + '</div>' +
-      '<div class="ad-st">' + (off && !d.inTime && !d.outTime ? '' : dayBadge(d, detail !== false)) + '</div>' +
-      '<div class="ad-act">' + act + '</div></div>';
+      '<div class="ad-times">' + (d.inTime || d.outTime ? tm(d.inTime) + '<span class="muted">→</span>' + tm(d.outTime) : '<span class="muted">—</span>') + '</div>' +
+      '<div class="ad-st">' + stCell(d, detail, mine) + '</div></div>';
   }
   function allTable(m) {
     var rows = m.rows.slice();
@@ -166,8 +175,8 @@
     return '<div class="card" style="padding:0;overflow:auto"><table class="grid att-all"><thead><tr>' + th('date', '日期') + th('name', '姓名') +
       '<th>上班</th><th>下班</th>' + th('status', '狀態') + '</tr></thead><tbody>' +
       (rows.length ? rows.map(function (r) {
-        return '<tr><td>' + md(r.date) + '（' + wd(r.date) + '）</td><td>' + esc(r.staff) + '</td><td>' + tm(r.inTime, r.inFix) + '</td><td>' + tm(r.outTime, r.outFix) + '</td>' +
-          '<td>' + (r.workday ? dayBadge(r, m.detail) : '<span class="badge gray">' + esc(r.holiday || '休假日') + '</span>') + '</td></tr>';
+        return '<tr><td>' + md(r.date) + '（' + wd(r.date) + '）</td><td>' + esc(r.staff) + '</td><td>' + tm(r.inTime) + '</td><td>' + tm(r.outTime) + '</td>' +
+          '<td class="ad-st">' + stCell(r, m.detail, false, true) + '</td></tr>';
       }).join('') : '<tr><td colspan="5" class="muted">—</td></tr>') + '</tbody></table></div>';
   }
   function stText(d) {
@@ -260,7 +269,7 @@
     };
   }
   function reqRow(r) {
-    return '<a href="#" class="req-row" data-req="' + esc(r.id) + '"><div class="rh"><b>' + esc(r.head || (r.title + '・' + r.summary)) + '</b>' + statusChip(r) + '</div>' + BM.steps(r.steps, true) + '</a>';
+    return '<a href="#" class="req-row" data-req="' + esc(r.id) + '"><div class="rh"><b>' + esc(r.head || (r.title + '・' + r.summary)) + '</b>' + statusChip(r) + '</div>' + (r.auto ? '' : BM.steps(r.steps, true)) + '</a>';
   }
   function bindReqRows(box, list, onDone) {
     $$('[data-req]', box).forEach(function (a) {
@@ -282,6 +291,7 @@
 
   // ======================= 申請（補登打卡／請假／加班） =======================
   function statusChip(r) {
+    if (r.auto && r.status === 'approved') return '<span class="badge">自動通過</span>';
     var s = STATUS[r.status] || [r.status, 'gray'];
     var txt = r.status === 'pending' ? (r.mode === 'cancel' ? '取消審核中' : r.mode === 'edit' ? '修改審核中' : '審核中') : s[0];
     return '<span class="badge ' + (r.status === 'pending' ? 'warn' : s[1]) + '">' + txt + '</span>';
@@ -478,7 +488,7 @@
       '<div class="att-req-main">' + esc(r.summary) + '</div>' +
       ((r.pendingData || r.data || {}).reason ? '<div class="small muted">' + esc((r.pendingData || r.data).reason) + '</div>' : '') +
       (((r.pendingData || r.data || {}).files || []).length ? '<label class="f">附件</label><div class="att-thumbs" id="rqFiles">' + (r.pendingData || r.data).files.map(function (f) { return BM.fileThumb(f, 'data-fid="' + esc(f.id) + '"'); }).join('') + '</div>' : '') +
-      BM.steps(r.steps) + notesHtml(r) +
+      (r.auto ? '' : BM.steps(r.steps)) + notesHtml(r) +
       (r.canDecide ? '<label class="f" for="rqNote">備註</label><input class="input" id="rqNote" maxlength="200">' +
         '<div class="btn-row"><button class="btn danger" id="rqNo">退件</button><button class="btn" id="rqOk">核准</button></div>' :
         (canEdit || canCancel ? '<div class="btn-row">' + (canCancel ? '<button class="btn ghost" id="rqCancel">' + (r.mode === 'edit' ? '撤回修改' : '取消申請') + '</button>' : '') +

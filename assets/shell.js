@@ -346,7 +346,7 @@
 
   // ---------------- 首頁 ----------------
   var ST = { pending: ['審核中', 'warn'], approved: ['已核准', ''], rejected: ['已退件', 'bad'], cancelled: ['已取消', 'gray'] };
-  function chip(r) { var s = ST[r.status] || [r.status, 'gray']; return '<span class="badge ' + s[1] + '">' + s[0] + '</span>'; }
+  function chip(r) { var s = r.auto && r.status === 'approved' ? ['自動通過', ''] : ST[r.status] || [r.status, 'gray']; return '<span class="badge ' + s[1] + '">' + s[0] + '</span>'; }
   // 首頁的清單卡片：標題、件數、全部 ›，每筆只有標題
   function listCard(title, ico, items, href, row) {
     return '<div class="card home-card home-list"><div class="hc-title">' + icon(ico) + title +

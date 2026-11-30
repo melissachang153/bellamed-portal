@@ -928,3 +928,12 @@ input.tp:disabled { cursor: default; }
 .tp-colon { font-size: 34px; font-weight: 700; color: #111; }
 .tp-in { display: none; position: absolute; left: 6px; right: 6px; top: 50%; height: 52px; margin-top: -26px; border: 0; border-bottom: 2px solid var(--brand); background: #f3f4f4; text-align: center; font-size: 40px; font-weight: 700; color: #111; outline: none; font-family: inherit; padding: 0; }
 .tp-in.on { display: block; }
+/* v2.9.1 出勤明細：日期｜時間｜狀態 */
+.att-day.v2 { grid-template-columns: 104px 1fr auto; gap: 4px 8px; }
+.att-day.v2 .ad-st { grid-column: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 5px; text-align: right; }
+.att-day.v2 .ad-st .att-reason { flex-basis: 100%; text-align: right; margin: 0; }
+.att-day.att-hd { font-size: 12px; font-weight: 700; color: var(--muted); padding: 10px 0 8px; }
+.att-day.v2.off .btn.ghost { opacity: .8; }
+td.ad-st .att-reason { display: block; }
+.badge.fix { background: #e0f2fe; color: #075985; }
+@media (max-width: 520px) { .att-day.v2 { grid-template-columns: 86px 1fr auto; font-size: 14px; } }

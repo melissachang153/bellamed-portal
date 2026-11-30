@@ -341,7 +341,7 @@ var ATT = (function () {
         mine: !!(viewer && viewer.id === r.staffId), data: r.data, pendingData: r.pendingData || null, mode: r.mode || '',
         status: r.status, hrOk: !!r.hrOk, stageLabel: r.status === 'pending' ? STAGE_LABEL[r.stages[r.stage]] : '',
         waitingFor: who ? en(who) : '', canDecide: !!(viewer && who && who === viewer.id), history: r.history || [],
-        createdAt: r.createdAt, summary: summary(r), head: head(r), label: head(r)
+        createdAt: r.createdAt, summary: summary(r), head: head(r), label: head(r), auto: isAuto(r)
       };
     }
 
@@ -500,13 +500,33 @@ var ATT = (function () {
     function save(r, isNew) { if (isNew) store.insert('Requests', r); else store.update('Requests', r); REQ_MEMO = null; }
     function reqById(id) { var r = reqs().filter(function (x) { return x.id === id; })[0]; if (!r) throw new Error('找不到這張申請單'); return JSON.parse(JSON.stringify(r)); }
 
-    // 審核關卡：補登當月的日期直接通過（補登紀錄照樣留著）；上個月以前的才要審核
+    // 審核關卡：當月補登自動通過（補登紀錄照樣留著）——休假日一律通過；上班日要補完後涵蓋 09:30–18:00。上個月以前的都要審核
+    var AUTO_NOTE = '當月補登，自動通過';
+    function autoFix(x, now, r) {
+      if (x.date.slice(0, 7) !== now.date.slice(0, 7)) return false;
+      var p = person(r.staffId);
+      if (!p) return false;
+      if (!infoFor(x.date, p).workday) return true;
+      var d = dayOf(p, x.date, now);
+      var inT = x.inTime || d.inTime, outT = x.outTime || d.outTime;
+      return !!(inT && outT && inT <= fmtMin(RULE.coreFrom) && outT >= fmtMin(RULE.coreTo));
+    }
     function flowOf(type, x, now, r, def) {
-      if (type === 'fix' && x.date.slice(0, 7) === now.date.slice(0, 7)) {
-        r.history.push({ t: now.stamp, by: '系統', act: 'skip', note: '當月補登，直接通過' });
+      if (type === 'fix' && autoFix(x, now, r)) {
+        r.history.push({ t: now.stamp, by: '系統', act: 'skip', note: AUTO_NOTE });
         return [];
       }
       return def || FLOWS[type];
+    }
+    // 這張單最後一次送出是不是自動通過的
+    function isAuto(r) {
+      if (r.status !== 'approved' || r.mode) return false;
+      var auto = false;
+      (r.history || []).forEach(function (h) {
+        if (h.act === 'skip') { if (/自動通過|直接通過/.test(h.note || '')) auto = true; }
+        else auto = false;
+      });
+      return auto;
     }
     // 新增或修改任何一種申請單（補登、請假、加班共用同一套審核流程）
     function saveReq(me, id, type, data) {
