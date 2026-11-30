@@ -99,10 +99,9 @@
         (m.canExport || people.length ? '<button class="btn small" id="mXlsx">匯出 Excel</button>' : '') + '</div>';
       if (S.who === 'all') body.innerHTML = bar + allTable(m);
       else {
-        var s = m.summary;
         var mine = !S.who || S.who === myId(people);
-        body.innerHTML = bar + '<div class="att-sum">' + sumCell('出勤天數', s.present) + sumCell('正常', s.ok) + sumCell('異常', s.abnormal, s.abnormal) + sumCell('補登', s.fix) + '</div>' +
-          (m.days.length ? '<div class="card att-days">' + m.days.map(function (d) { return dayRow(d, m.detail, mine); }).join('') + '</div>' : '<div class="card empty">沒有資料</div>');
+        body.innerHTML = bar +
+          (m.days.length ? '<div class="card att-days">' + m.days.map(function (d) { return dayRow(d, m.detail, mine); }).join('') + '</div>' : '<div class="card empty">—</div>');
       }
       bindYm('m', function (ym) { S.ym = ym; renderDetail(body); });
       if ($('#mWho')) $('#mWho').onchange = function () { S.who = this.value === myId(people) ? '' : this.value; renderDetail(body); };
@@ -499,7 +498,8 @@
       };
       var f = rqFiles.filter(function (x) { return x.id === bt.dataset.fid; })[0] || {};
       if (bt.classList.contains('img')) load().then(function (x) { bt.style.backgroundImage = 'url("' + URL.createObjectURL(BM.b64Blob(x)) + '")'; }).catch(function () { });
-      bt.onclick = function () { BM.openFile(f, load).catch(function (e) { BM.toast(e.message, true); }); };
+      var linkLoad = function () { return BM.api('attFile', { token: token(), id: r.id, fileId: bt.dataset.fid, link: true }); };
+      bt.onclick = function () { BM.openFile(f, load, linkLoad).catch(function (e) { BM.toast(e.message, true); }); };
     });
     var done = function () { BM.cache(key('reqs'), null); BM.cache(key('bal'), null); m.close(); if (onDone) onDone(); else if (S.tab === 'apply' && alive()) renderApply($('#attBody')); };
     if ($('#rqEdit', el)) $('#rqEdit', el).onclick = function () {

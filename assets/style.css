@@ -873,3 +873,24 @@ input[type="date"].input, input[type="time"].input { -webkit-appearance: none; a
 .fsheet .nm { font-weight: 700; word-break: break-all; }
 .fsheet .sz { font-size: 13px; color: var(--muted); margin-top: 2px; }
 .fsheet .pv-btns, .pv-btns { flex-direction: column; gap: 8px; }
+/* SOP：編號表格、表中表、靠右的署名 */
+.manual table.mt.idx td:first-child { background: none; font-weight: 400; min-width: 0; width: 34px; text-align: center; }
+.manual table.mt.idx.sign td:nth-child(4) { text-align: center; width: 34px; }
+.manual table.mt.idx.sign td { height: 34px; }
+.manual table.mt.inner { margin: 0 0 8px; font-size: 13px; }
+.manual table.mt.inner td:first-child { background: none; font-weight: 400; }
+.manual table.mt.form td > table.mt.inner td { height: 30px; }
+.manual ol { margin: 6px 0; padding-left: 22px; }
+.manual .right { text-align: right; }
+.chk.to-news { display: flex; margin-top: 12px; border-radius: 10px; }
+/* 規章：影片入口、可以看見 */
+.vbtn { display: inline-flex; align-items: center; gap: 10px; border: 1px solid var(--brand); background: #fff; color: var(--brand); border-radius: 12px; padding: 9px 16px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.vbtn i { width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-size: 11px; padding-left: 2px; }
+.video-wrap.in-modal { max-width: none; margin: 0; }
+.who-box { border: 1px solid var(--line); border-radius: 12px; padding: 6px 12px; margin-top: 8px; }
+.who-g { padding: 4px 0; }
+.who-gh { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.who-gh .gk-n { margin-left: auto; color: var(--muted); }
+.who-g .who { padding: 4px 0 6px 26px; }
+.chk.dis { opacity: .45; }
+.doc-row .tag { margin-left: auto; }

@@ -237,9 +237,9 @@
       b.onclick = function () {
         var open = BM.store('navOpen') || {}, k = b.dataset.mod;
         var now = !b.parentNode.querySelector('[data-subs="' + k + '"]').classList.contains('open');
-        if (now) open[k] = 1; else delete open[k];
-        BM.store('navOpen', open);
-        markNav();
+        open[k] = now ? 1 : 0;
+        BM.store("navOpen", open);
+        paintNav(); // 只展開／收起子選單，不關掉手機的選單抽屜
       };
     });
     $$('#sideNav .nav-group').forEach(function (b) {
@@ -267,13 +267,19 @@
   };
   $('#sideMask').onclick = function () { setSide(false); };
   function markNav() {
-    document.body.classList.remove('side-open');
+    document.body.classList.remove("side-open");
+    // 換到某個功能時，那個功能的子選單一律展開
+    var open = BM.store('navOpen') || {}, r = currentRoute().split('/')[0];
+    if (open[r] === 0) { delete open[r]; BM.store('navOpen', open); }
+    paintNav();
+  }
+  function paintNav() {
     var parts = currentRoute().split('/'), r = parts[0];
     var full = r + '/' + (parts[1] || (subsOf(r)[0] || [''])[0]);
     var open = BM.store('navOpen') || {};
     $$('#sideNav a.nav-item').forEach(function (a) { a.classList.toggle('on', a.dataset.r === r || a.dataset.r === full); });
     $$('#sideNav .nav-mod').forEach(function (b) {
-      var k = b.dataset.mod, isOpen = !!open[k] || k === r;
+      var k = b.dataset.mod, isOpen = open[k] !== undefined ? !!open[k] : k === r;
       b.classList.toggle('open', isOpen);
       b.classList.toggle('cur', k === r);
       b.setAttribute('aria-expanded', String(isOpen));

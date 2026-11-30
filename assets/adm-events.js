@@ -378,7 +378,9 @@
       '<div id="pItems" style="margin:10px 0"></div>' +
       '<label class="f">推播內容預覽</label><div class="preview" id="pText"></div>' +
       '<div id="pMissing"></div>' +
+      '<label class="chk to-news"><input type="checkbox" id="pNews">推至公告</label>' +
       '<div class="btn-row"><button class="btn block' + (p.target === 'main' ? ' danger' : '') + '" id="pSend">推播到' + targetName + '</button></div>');
+    $('#pNews', m.el).onchange = function () { this.parentElement.classList.toggle('on', this.checked); };
     function draw() {
       $('#pItems', m.el).innerHTML = p.items.map(function (e) {
         var on = stars.indexOf(e.id) >= 0;
@@ -403,8 +405,10 @@
       var msg = '確定推播到「' + targetName + '」？';
       if (miss.length) msg = '有 ' + miss.length + ' 個活動還有欄位未填寫。\n' + msg;
       if (!await BM.ask(msg)) return;
-      var r = await call('pushUpdate', { starIds: stars, target: p.target });
-      BM.toast('已推播到' + r.sentTo);
+      var toNews = $('#pNews', m.el).checked;
+      var r = await call('pushUpdate', { starIds: stars, target: p.target, toNews: toNews });
+      BM.cache('news', null);
+      BM.toast('已推播到' + r.sentTo + (toNews ? '，並發布到公告' : ''));
       m.close();
       reload(r.data);
     };
@@ -701,11 +705,15 @@
         '<p class="small muted" style="margin:0">' + p.year + ' 年的自動推播日：<b>' + esc(p.date.replace(/-/g, '/')) + '</b> 10:00' + (p.cancelled ? '（這次已取消）' : '') + '</p>' +
         '<label class="f">推播內容</label><div class="preview">' + esc(p.text) + '</div>' +
         '<div class="notice' + (p.target === 'main' ? '' : ' ok') + '">將推播到：<b>' + tname + '</b></div>' +
+        '<label class="chk to-news"><input type="checkbox" id="yeNews">推至公告</label>' +
         '<div class="btn-row"><button class="btn block" id="yeSend">現在手動推播</button></div>');
+      $('#yeNews', m.el).onchange = function () { this.parentElement.classList.toggle('on', this.checked); };
       $('#yeSend', m.el).onclick = async function () {
         if (!await BM.ask('確定現在推播到「' + tname + '」？')) return;
-        var r = await call('runJobNow', { job: 'yearend' });
-        BM.toast('已推播到' + r.sentTo);
+        var toNews = $('#yeNews', m.el).checked;
+        var r = await call('runJobNow', { job: 'yearend', toNews: toNews });
+        BM.cache('news', null);
+        BM.toast('已推播到' + r.sentTo + (toNews ? '，並發布到公告' : ''));
         m.close();
       };
     };

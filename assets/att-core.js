@@ -171,9 +171,9 @@ var ATT = (function () {
     { key: 'funeral', name: '喪假', late: true, relation: true, event: '死亡日' },
     { key: 'injury', name: '公傷病假', late: true },
     { key: 'official', name: '公假' },
-    { key: 'maternity', name: '產假', yearDays: 56, firstUse: true },
-    { key: 'prenatal', name: '產檢假', yearDays: 7, firstUse: true },
-    { key: 'paternity', name: '陪產檢及陪產假', yearDays: 7, firstUse: true },
+    { key: 'maternity', name: '產假', yearDays: 56, firstUse: true, only: 'F' },
+    { key: 'prenatal', name: '產檢假', yearDays: 7, firstUse: true, only: 'F' },
+    { key: 'paternity', name: '陪產檢及陪產假', yearDays: 7, firstUse: true, only: 'M' },
     { key: 'aboriginal', name: '原住民族歲時祭儀假', yearDays: 1, only: 'abo' }
   ];
   var FUNERAL = [
@@ -381,7 +381,7 @@ var ATT = (function () {
       });
     }
     function eligible(p, t) {
-      if (t.only === 'F') return p.gender === 'F';
+      if (t.only === 'F' || t.only === 'M') return p.gender === t.only;
       if (t.only === 'abo') return !!p.aboriginal;
       return true;
     }

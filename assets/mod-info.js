@@ -44,7 +44,8 @@
       if (bt.classList.contains('img')) get().then(function (u) { bt.style.backgroundImage = 'url("' + u + '")'; }).catch(function () { });
       // 照片預覽；PDF、Word、Excel 用 App 開啟或下載
       bt.onclick = function () {
-        BM.openFile({ name: bt.dataset.nm, mime: bt.dataset.mt }, function () { return BM.api(action, Object.assign({ token: token() }, extraOf(bt.dataset.nf))); })
+        BM.openFile({ name: bt.dataset.nm, mime: bt.dataset.mt }, function () { return BM.api(action, Object.assign({ token: token() }, extraOf(bt.dataset.nf))); },
+          function () { return BM.api(action, Object.assign({ token: token(), link: true }, extraOf(bt.dataset.nf))); })
           .catch(function (e) { BM.toast(e.message, true); });
       };
     });
@@ -97,7 +98,7 @@
   function openEditor(n) {
     n = n || { id: '', title: '', body: '', pinned: false, files: [], status: 'draft' };
     var files = n.files.slice();
-    var target = BM.store('newsPushTarget') || 'main';
+    var target = 'test'; // 預設推測試群組，每次都要自己改成正式群組
     var m = BM.modal('<h2>' + (n.id ? '編輯公告' : '新增公告') + '</h2>' +
       '<label class="f" for="neT">標題</label><input class="input" id="neT" maxlength="80" value="' + esc(n.title) + '">' +
       '<label class="f" for="neB">內容</label><textarea class="input" id="neB" rows="6" maxlength="5000">' + esc(n.body) + '</textarea>' +
@@ -105,9 +106,12 @@
       '<div class="ne-opts"><label class="chk' + (n.pinned ? ' on' : '') + '"><input type="checkbox" id="neP"' + (n.pinned ? ' checked' : '') + '>置頂</label></div>' +
       (n.status !== 'published' ? '<label class="f">發布時間</label><div class="ne-opts"><div class="att-seg"><button type="button" data-pm="now" class="' + (n.publishAt ? '' : 'on') + '">立即</button><button type="button" data-pm="at" class="' + (n.publishAt ? 'on' : '') + '">排定</button></div>' +
         '<span id="neWhen"' + (n.publishAt ? '' : ' hidden') + '>' + whenFields('neP', n.publishAt) + '</span></div>' : '') +
-      (!n.pushedAt ? '<label class="f">LINE 推播</label><div class="ne-opts"><label class="chk' + (n.pushLine !== false ? ' on' : '') + '"><input type="checkbox" id="neL"' + (n.pushLine !== false ? ' checked' : '') + '>推播</label>' +
-        '<select class="input" id="neG" style="max-width:150px"><option value="main"' + ((n.pushTarget || target) === 'main' ? ' selected' : '') + '>正式群組</option><option value="test"' + ((n.pushTarget || target) === 'test' ? ' selected' : '') + '>測試群組</option></select>' +
-        '<div class="att-seg"><button type="button" data-qm="same" class="' + (n.pushAt ? '' : 'on') + '">同發布時間</button><button type="button" data-qm="at" class="' + (n.pushAt ? 'on' : '') + '">另訂</button></div>' +
+      (!n.pushedAt || !n.phonePushedAt ? '<label class="f">推播</label>' +
+        // 手機通知預設打勾、放前面；LINE 預設不勾
+        (!n.phonePushedAt ? '<div class="ne-opts"><label class="chk' + (n.pushPhone !== false ? ' on' : '') + '"><input type="checkbox" id="neM"' + (n.pushPhone !== false ? ' checked' : '') + '>手機通知</label></div>' : '') +
+        (!n.pushedAt ? '<div class="ne-opts"><label class="chk' + (n.pushLine === true ? ' on' : '') + '"><input type="checkbox" id="neL"' + (n.pushLine === true ? ' checked' : '') + '>LINE</label>' +
+          '<select class="input" id="neG" style="max-width:150px"><option value="main"' + ((n.pushTarget || target) === 'main' ? ' selected' : '') + '>正式群組</option><option value="test"' + ((n.pushTarget || target) === 'test' ? ' selected' : '') + '>測試群組</option></select></div>' : '') +
+        '<div class="ne-opts"><div class="att-seg"><button type="button" data-qm="same" class="' + (n.pushAt ? '' : 'on') + '">同發布時間</button><button type="button" data-qm="at" class="' + (n.pushAt ? 'on' : '') + '">另訂</button></div>' +
         '<span id="nePushWhen"' + (n.pushAt ? '' : ' hidden') + '>' + whenFields('neQ', n.pushAt) + '</span></div>' : '') +
       '<div class="btn-row">' + (n.status === 'published' || n.status === 'scheduled' ? '<button class="btn ghost" id="neUn">改回草稿</button>' : '<button class="btn ghost" id="neD">存成草稿</button>') +
       '<span class="grow"></span><button class="btn" id="neOk">' + (n.status === 'published' ? '儲存' : '發布') + '</button></div>');
@@ -134,51 +138,64 @@
       var x = { id: n.id, title: $('#neT', el).value.trim(), body: $('#neB', el).value, pinned: $('#neP', el).checked, files: files };
       if (!x.title) return BM.toast('請填寫標題', true);
       var pushLine = publish && $('#neL', el) && $('#neL', el).checked;
-      var tgt = $('#neG', el) ? $('#neG', el).value : 'main';
+      var pushPhone = publish && $('#neM', el) && $('#neM', el).checked;
+      var tgt = $('#neG', el) ? $('#neG', el).value : 'test';
       var publishAt = publish && n.status !== 'published' && pubMode === 'at' ? whenOf('neP') : '';
-      var pushAt = pushLine && pushMode === 'at' ? whenOf('neQ') : '';
+      var pushAt = (pushLine || pushPhone) && pushMode === 'at' ? whenOf('neQ') : '';
       var nowMin = BM.today() + 'T' + new Date(Date.now() + (new Date().getTimezoneOffset() + 480) * 60000).toTimeString().slice(0, 5);
       if (publish && n.status !== 'published' && pubMode === 'at' && (!publishAt || publishAt <= nowMin)) return BM.toast('請選擇未來的發布時間', true);
-      if (pushLine && pushMode === 'at' && (!pushAt || pushAt <= nowMin)) return BM.toast('請選擇未來的推播時間', true);
+      if ((pushLine || pushPhone) && pushMode === 'at' && (!pushAt || pushAt <= nowMin)) return BM.toast('請選擇未來的推播時間', true);
       if (pushAt && publishAt && pushAt < publishAt) return BM.toast('推播時間不能早於發布時間', true);
-      if (pushLine) {
-        BM.store('newsPushTarget', tgt);
+      if (pushLine || pushPhone) {
         var whenTxt = pushAt ? fmtWhen(pushAt) : publishAt ? fmtWhen(publishAt) : '現在';
-        if (!await BM.ask((publishAt ? '排定 ' + fmtWhen(publishAt) + ' 發布' : '發布') + '，' + whenTxt + ' 推播到 LINE ' + (tgt === 'main' ? '正式群組' : '測試群組') + '？', { ok: '確定' })) return;
+        var how = [pushPhone ? '手機通知' : '', pushLine ? 'LINE ' + (tgt === 'main' ? '正式群組' : '測試群組') : ''].filter(Boolean).join('、');
+        if (!await BM.ask((publishAt ? '排定 ' + fmtWhen(publishAt) + ' 發布' : '發布') + '，' + whenTxt + ' 推播（' + how + '）？', { ok: '確定' })) return;
       }
-      var r = await api('newsSave', { news: x, publish: publish, unpublish: !!unpublish, pushLine: pushLine, pushTarget: tgt, publishAt: publishAt, pushAt: pushAt });
+      var r = await api('newsSave', { news: x, publish: publish, unpublish: !!unpublish, pushLine: pushLine, pushPhone: pushPhone, pushTarget: tgt, publishAt: publishAt, pushAt: pushAt });
       N.list = r.list; BM.cache('news', N.list);
-      if (r.pushed && !r.pushed.ok) BM.notice('已發布，但 LINE 推播沒有送出：' + r.pushed.error);
+      var fails = [r.pushed && !r.pushed.ok ? 'LINE：' + r.pushed.error : '', r.phoned && !r.phoned.ok ? '手機通知：' + r.phoned.error : ''].filter(Boolean);
+      if (fails.length) BM.notice('已發布，但推播沒有送出。\n' + fails.join('\n'));
       else BM.toast(publishAt ? '已排定 ' + fmtWhen(publishAt) + ' 發布' : publish ? '已發布' : '已儲存');
       m.close(); drawNews();
     };
     if ($('#neD', el)) $('#neD', el).onclick = function () { save(false); };
     if ($('#neUn', el)) $('#neUn', el).onclick = function () { save(false, true); };
     // 已發布的公告按「儲存」：只改內容；如果還沒推播又勾了推播，就照設定推播
-    $('#neOk', el).onclick = function () { save(n.status === 'published' ? !!($('#neL', el) && $('#neL', el).checked) : true); };
+    $('#neOk', el).onclick = function () { save(n.status === 'published' ? !!(($('#neL', el) && $('#neL', el).checked) || ($('#neM', el) && $('#neM', el).checked)) : true); };
   }
-  function upload(file) {
+  function upload(file, action) {
     return new Promise(function (resolve, reject) {
       if (file.size > 15 * 1024 * 1024) { BM.toast('檔案太大（上限 15 MB）', true); return reject(new Error('too big')); }
       var r = new FileReader();
-      r.onload = function () { api('newsUpload', { name: file.name, mimeType: BM.mimeOf(file), base64: String(r.result).split(',')[1] }).then(resolve, reject); };
+      r.onload = function () { api(action || 'newsUpload', { name: file.name, mimeType: BM.mimeOf(file), base64: String(r.result).split(',')[1] }).then(resolve, reject); };
       r.onerror = reject;
       r.readAsDataURL(file);
     });
   }
 
   // ======================= 規章 =======================
+  var R = { me: null };
+  function isHR() { return !!(R.me && (R.me.admin || R.me.role === 'admin')); }
   function mountRules(root, me, sub) {
+    R.me = me;
     if (sub) return renderDoc(root, sub);
-    root.innerHTML = '<div id="modRules"><div class="card empty">讀取中…</div></div>';
+    root.innerHTML = '<div id="modRules">' + (R.me.admin ? '<div class="bar-row"><button class="btn" id="rNew">＋ 新增規章</button></div>' : '') + '<div id="rList"><div class="card empty">讀取中…</div></div></div>';
+    if ($('#rNew')) $('#rNew').onclick = function () { openRuleEditor(null); };
     BM.swr('rules', function () { return BM.api('rulesList', { token: token() }); }, function (list) {
-      var box = $('#modRules');
+      var box = $('#rList');
       if (!box) return;
       box.innerHTML = list.length ? '<div class="card">' + list.map(function (d) {
         return '<a class="doc-row" href="#/rules/' + esc(d.id) + '"><span class="doc-ty' + (d.video ? ' v' : '') + '">' + (d.video ? '影片' : '頁面') + '</span>' +
-          '<span class="grow"><b>' + esc(d.title) + '</b><small>' + ymd(d.date) + '</small></span><span class="go">›</span></a>';
+          '<span class="grow"><b>' + esc(d.title) + '</b><small>' + ymd(d.date) + '</small></span>' + (d.whoLabel ? '<span class="tag gray">' + esc(d.whoLabel) + '</span>' : '') + '<span class="go">›</span></a>';
       }).join('') + '</div>' : '<div class="card empty">—</div>';
     });
+  }
+  function bodyHtml(t) {
+    return String(t || '').split(/\n{2,}/).map(function (p) { return '<p>' + BM.linkify(p).replace(/\n/g, '<br>') + '</p>'; }).join('');
+  }
+  function openVideo(d) {
+    BM.modal('<h2>' + esc(d.videoLabel || '觀看影片') + '</h2><div class="video-wrap in-modal"><iframe src="https://www.youtube-nocookie.com/embed/' + encodeURIComponent(d.video) +
+      '?rel=0&autoplay=1" title="' + esc(d.videoLabel || d.title) + '" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>', { wide: true });
   }
   function renderDoc(root, id) {
     root.innerHTML = '<div id="modRules"><div class="card empty">讀取中…</div></div>';
@@ -187,13 +204,20 @@
       if (!box) return;
       var h = $('.page-head h2');
       if (h) h.innerHTML = '<a class="crumb" href="#/rules">規章 ›</a>' + esc(d.title);
+      var html = d.builtin ? d.html : bodyHtml(d.body);
       var tmp = document.createElement('div');
-      tmp.innerHTML = d.html;
+      tmp.innerHTML = html;
       var heads = $$('h3[id]', tmp);
-      box.innerHTML = '<div class="doc-meta">' + esc(d.sub) + '<br>' + esc(d.meta) + '</div>' +
-        (d.video ? '<div class="video-wrap"><iframe src="https://www.youtube-nocookie.com/embed/' + encodeURIComponent(d.video) + '?rel=0" title="' + esc(d.title) + '" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>' : '') +
+      var meta = [d.sub, d.meta].filter(Boolean);
+      box.innerHTML = (meta.length ? '<div class="doc-meta">' + meta.map(esc).join('<br>') + '</div>' : '') +
+        ((d.video || R.me.admin) ? '<div class="bar-row">' + (d.video ? '<button type="button" class="vbtn" id="rVideo"><i>▶</i>' + esc(d.videoLabel || '觀看影片') + '</button>' : '') +
+          (R.me.admin ? '<span class="grow"></span><button class="btn small ghost" id="rEdit">編輯</button>' : '') + '</div>' : '') +
         (heads.length ? '<nav class="toc">' + heads.map(function (x) { return '<a href="#" data-to="' + x.id + '">' + esc(x.textContent) + '</a>'; }).join('') + '</nav>' : '') +
-        '<div class="card manual manual-box" id="manBox">' + d.html + '</div>';
+        (html ? '<div class="card manual' + (d.builtin ? ' manual-box' : '') + '" id="manBox">' + html + '</div>' : '') +
+        ((d.files || []).length ? '<div class="card">' + thumbs(d.files) + '</div>' : '');
+      bindThumbs(box, 'ruleFile', function (fid) { return { id: d.id, fileId: fid }; });
+      if ($('#rVideo', box)) $('#rVideo', box).onclick = function () { openVideo(d); };
+      if ($('#rEdit', box)) $('#rEdit', box).onclick = function () { openRuleEditor(d); };
       if (!isRead(id, 'rule')) markRead(id, 'rule');
       // 內容在固定範圍內捲動；點目錄就捲到那一章
       var mb = $('#manBox', box);
@@ -201,13 +225,100 @@
         a.onclick = function (e) {
           e.preventDefault();
           var t = document.getElementById(a.dataset.to);
-          if (!t) return;
+          if (!t || !mb) return;
           mb.scrollTo({ top: t.getBoundingClientRect().top - mb.getBoundingClientRect().top + mb.scrollTop - 8, behavior: 'smooth' });
           var r = mb.getBoundingClientRect();
           if (r.top < 60 || r.top > window.innerHeight - 200) window.scrollTo({ top: r.top + window.scrollY - 70, behavior: 'smooth' });
         };
       });
     });
+  }
+  // 新增／編輯規章：標題、內容、附件、影片（入口名稱＋YouTube 網址）、可以看見、推至公告
+  async function openRuleEditor(d) {
+    var P = await api('rulePeople', {});
+    d = d || { id: '', builtin: false, title: '', body: '', files: [], video: '', videoLabel: '', who: 'all', allow: [] };
+    var files = (d.files || []).slice();
+    var who = d.who === 'all' ? 'all' : 'custom';
+    var allow = {};
+    if (d.who === 'custom') (d.allow || []).forEach(function (id) { allow[id] = true; });
+    if (d.who === 'manager') P.people.forEach(function (p) { if (p.group === 'manager') allow[p.id] = true; });
+    var open = {};
+    var m = BM.modal('<h2>' + (d.id ? '編輯規章' : '新增規章') + '</h2>' +
+      '<label class="f" for="reT">標題</label><input class="input" id="reT" maxlength="80" value="' + esc(d.title) + '">' +
+      (d.builtin ? '' : '<label class="f" for="reB">內容</label><textarea class="input" id="reB" rows="8" maxlength="50000">' + esc(d.body) + '</textarea>' +
+        '<label class="f">附件</label><div class="att-files" id="reF"></div>') +
+      '<div class="row2"><div><label class="f" for="reVL">影片入口名稱</label><input class="input" id="reVL" maxlength="30" value="' + esc(d.videoLabel || '') + '"></div>' +
+      '<div><label class="f" for="reV">YouTube 網址</label><input class="input" id="reV" value="' + esc(d.video ? 'https://youtu.be/' + d.video : '') + '"></div></div>' +
+      '<label class="f">可以看見</label><div class="att-seg"><button type="button" data-who="all">所有人</button><button type="button" data-who="custom">指定</button></div>' +
+      '<div id="reWho"></div>' +
+      '<label class="chk to-news" id="reNewsL"><input type="checkbox" id="reNews">推至公告</label>' +
+      '<div class="btn-row">' + (d.id && !d.builtin ? '<button class="btn danger ghost" id="reDel">刪除</button>' : '') + '<span class="grow"></span><button class="btn" id="reOk">儲存</button></div>');
+    var el = m.el;
+    var ck = function (on, all, attr) { return '<button type="button" class="ck ' + (all && on === all ? 'on' : on ? 'part' : '') + '" ' + attr + ' aria-label="勾選"></button>'; };
+    var drawWho = function () {
+      $$('[data-who]', el).forEach(function (b) { b.classList.toggle('on', b.dataset.who === who); });
+      // 指定時不能推至公告（公告所有人都看得到）
+      var nb = $('#reNews', el);
+      if (who !== 'all') { nb.checked = false; nb.parentElement.classList.remove('on'); }
+      nb.disabled = who !== 'all';
+      $('#reNewsL', el).classList.toggle('dis', who !== 'all');
+      if (who === 'all') { $('#reWho', el).innerHTML = ''; return; }
+      $('#reWho', el).innerHTML = '<div class="who-box">' + P.groups.map(function (g) {
+        var ps = P.people.filter(function (p) { return p.group === g[0]; });
+        if (!ps.length) return '';
+        var on = ps.filter(function (p) { return allow[p.id]; }).length;
+        return '<div class="who-g"><div class="who-gh">' + ck(on, ps.length, 'data-gall="' + g[0] + '"') + '<b>' + g[1] + '</b><button type="button" class="gk-n" data-gopen="' + g[0] + '">' + on + '/' + ps.length + ' ' + (open[g[0]] ? '▾' : '▸') + '</button></div>' +
+          (open[g[0]] ? '<div class="who">' + ps.map(function (p) {
+            return '<label class="chk' + (allow[p.id] ? ' on' : '') + '"><input type="checkbox" data-one="' + p.id + '"' + (allow[p.id] ? ' checked' : '') + '>' + esc((p.name ? p.name + ' ' : '') + p.en) + '</label>';
+          }).join('') + '</div>' : '') + '</div>';
+      }).join('') + '</div>';
+      $$('[data-gall]', el).forEach(function (b) {
+        b.onclick = function () {
+          var ps = P.people.filter(function (p) { return p.group === b.dataset.gall; });
+          var all = ps.every(function (p) { return allow[p.id]; });
+          ps.forEach(function (p) { allow[p.id] = !all; });
+          drawWho();
+        };
+      });
+      $$('[data-gopen]', el).forEach(function (b) { b.onclick = function () { open[b.dataset.gopen] = !open[b.dataset.gopen]; drawWho(); }; });
+      $$('[data-one]', el).forEach(function (c) { c.onchange = function () { allow[c.dataset.one] = c.checked; drawWho(); }; });
+    };
+    $$('[data-who]', el).forEach(function (b) { b.onclick = function () { who = b.dataset.who; drawWho(); }; });
+    $('#reNews', el).onchange = function () { this.parentElement.classList.toggle('on', this.checked); };
+    drawWho();
+    var drawFiles = function () {
+      if (!$('#reF', el)) return;
+      $('#reF', el).innerHTML = files.map(function (f, i) { return '<span class="file-chip">' + esc(f.name) + '<button type="button" data-rm="' + i + '" aria-label="移除">×</button></span>'; }).join('') +
+        (files.length < 10 ? '<label class="file-add">＋ 加入檔案或圖片<input type="file" id="rePick" accept="' + BM.FILE_ACCEPT + '" multiple hidden></label>' : '');
+      $$('[data-rm]', el).forEach(function (x) { x.onclick = function () { files.splice(+x.dataset.rm, 1); drawFiles(); }; });
+      if ($('#rePick', el)) $('#rePick', el).onchange = async function () {
+        var list = Array.prototype.slice.call(this.files, 0, 10 - files.length);
+        for (var i = 0; i < list.length; i++) files.push(await upload(list[i], 'ruleUpload'));
+        drawFiles();
+      };
+    };
+    drawFiles();
+    $('#reOk', el).onclick = async function () {
+      var x = { id: d.id, title: $('#reT', el).value.trim(), body: $('#reB', el) ? $('#reB', el).value : '', files: files,
+        video: $('#reV', el).value.trim(), videoLabel: $('#reVL', el).value.trim(), who: who, allow: Object.keys(allow).filter(function (id) { return allow[id]; }) };
+      if (!x.title) return BM.toast('請填寫標題', true);
+      if (who === 'custom' && !x.allow.length && !await BM.ask('沒有勾選任何人，只有 HR 看得到。確定？')) return;
+      var toNews = $('#reNews', el).checked;
+      var r = await api('ruleSave', { doc: x, toNews: toNews });
+      BM.cache('rules', null); BM.cache('rule_' + r.id, null);
+      if (toNews) BM.cache('news', null);
+      BM.toast(toNews ? '已儲存，並發布到公告' : '已儲存');
+      m.close();
+      BM.go('rules/' + r.id);
+      if (location.hash === '#/rules/' + r.id) renderDoc($('#modRoot'), r.id);
+    };
+    if ($('#reDel', el)) $('#reDel', el).onclick = async function () {
+      if (!await BM.ask('刪除「' + d.title + '」？', { ok: '刪除' })) return;
+      await api('ruleDelete', { id: d.id });
+      BM.cache('rules', null);
+      m.close();
+      BM.go('rules');
+    };
   }
 
   BM.modules.news = { mount: mountNews, isRead: isRead, markRead: markRead };

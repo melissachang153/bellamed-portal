@@ -201,7 +201,7 @@ var BM = (function () {
   }
 
   // ---- 版本與問題回報 ----
-  var VERSION = '2.7.1'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
+  var VERSION = '2.8.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
   var UPDATED = '2026/11/30';
 
   function footer(pageName, whoFn) {
@@ -358,12 +358,16 @@ var BM = (function () {
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
   // load()：回傳 Promise<{ name, mime, base64 }>（從後端讀，不公開）
-  async function openFile(f, load) {
+  // linkLoad()（選填）：回傳 Promise<{ name, mime, url }>，Android 用它直接跳出「選擇開啟的 App」
+  async function openFile(f, load, linkLoad) {
     var x = await run(load);
     var blob = b64Blob(x), name = x.name || f.name, t = fileKind({ mime: x.mime || f.mime, name: name });
     var file = null;
     try { file = new File([blob], name, { type: blob.type }); } catch (e) { }
-    var canShare = !!(file && navigator.canShare && navigator.canShare({ files: [file] }) && isPhone());
+    var android = /Android/i.test(navigator.userAgent) && !!linkLoad && t.k !== 'img';
+    var link = null;
+    if (android) linkLoad().then(function (r) { link = r; }).catch(function () { });
+    var canShare = android || !!(file && navigator.canShare && navigator.canShare({ files: [file] }) && isPhone());
     var url = URL.createObjectURL(blob);
     var dl = '<button class="btn ghost block" data-dl>下載</button>';
     var html;
@@ -379,7 +383,14 @@ var BM = (function () {
     var d = m.el.querySelector('[data-dl]');
     if (d) d.onclick = function () { saveBlob(blob, name); };
     var s = m.el.querySelector('[data-share]');
-    if (s) s.onclick = function () { navigator.share({ files: [file], title: name }).catch(function () { }); };
+    if (s) s.onclick = function () {
+      if (!android) return navigator.share({ files: [file], title: name }).catch(function () { });
+      if (!link) return toast('準備中，請再按一次');
+      // Android：交給系統，跳出可以開這種檔案的 App 讓人選
+      var u = link.url.replace(/^https:\/\//, '');
+      location.href = 'intent://' + u + '#Intent;scheme=https;action=android.intent.action.VIEW;type=' + (x.mime || f.mime || 'application/octet-stream') +
+        ';S.browser_fallback_url=' + encodeURIComponent(link.url) + ';end';
+    };
   }
 
   return {
