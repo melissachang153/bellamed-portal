@@ -29,7 +29,7 @@
     var box = $('#modApply');
     var row = function (c) {
       return '<a href="#/apply/' + esc(c.id) + '" class="req-row"><div class="rh"><b>' + esc(c.title + (c.applicant ? '・' + c.applicant : '')) + '</b>' +
-        '<span class="badge ' + (CHIP[c.status] || '') + '">' + esc(c.statusLabel) + '</span></div>' + BM.steps(c.steps, true) + '</a>';
+        '<span class="badge ' + (CHIP[c.status] || '') + '">' + esc(c.statusLabel) + '</span></div></a>';
     };
     box.innerHTML = '<div class="case-cards">' +
       '<div class="card"><div class="hc-title">' + BM.icon('apply') + '職場霸凌／性騷擾申訴</div><div class="btn-row"><a class="btn" href="#/apply/complaint">填寫申訴表</a></div></div>' +

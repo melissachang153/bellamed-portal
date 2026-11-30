@@ -22,9 +22,8 @@
   function mount(root, me, tab) {
     S.me = me;
     // 舊網址：打卡、出勤紀錄、補登、請假、加班
-    var alias = { punch: 'detail', records: 'detail', team: 'detail', fix: 'detail', leave: 'apply', ot: 'apply', calendar: 'settings' };
-    if (alias[tab]) { if (tab === 'leave' || tab === 'ot') S.applyType = tab; tab = alias[tab]; }
-    if (S.applyType === 'fix') S.applyType = 'leave';
+    var alias = { punch: 'detail', records: 'detail', team: 'detail', fix: 'apply', leave: 'apply', ot: 'apply', calendar: 'settings' };
+    if (alias[tab]) { if (tab === 'leave' || tab === 'ot' || tab === 'fix') S.applyType = tab; tab = alias[tab]; }
     var tabs = TABS.filter(function (t) { return t[0] !== 'settings' || isHR(); });
     var t = tabs.some(function (x) { return x[0] === tab; }) ? tab : 'detail';
     S.tab = t;
@@ -85,23 +84,15 @@
     return '<span class="badge ' + s[1] + '">' + esc(label) + '</span>' + (rs.length ? '<span class="att-reason">' + esc(rs.join('、')) + '</span>' : '');
   }
   function tm(t) { return t || '—'; }
-  // 狀態欄：審核中／異常（＋申請補登、原因）／已補登／休假日／正常、上班中……
-  function stCell(d, detail, mine, table) {
+  // 狀態欄：審核中／異常（＋申請補登）／已補登／正常；上班中、休假日不標（其他補登到「休假申請 → 補登打卡」）
+  function stCell(d, mine) {
     if (d.status === 'before') return '';
-    var fixBtn = function (p, ghost) { return mine ? '<button class="btn small' + (ghost ? ' ghost' : '') + '" data-fix="' + esc(JSON.stringify(p)) + '">申請補登</button>' : ''; };
     if (d.pendingFix) return '<span class="badge warn">審核中</span>';
-    if (d.status === 'abnormal') {
-      var rs = detail !== false && d.reasons && d.reasons.length ? '<span class="att-reason">' + esc(d.reasons.join('、')) + '</span>' : '';
-      return '<span class="badge bad">異常</span>' + fixBtn(fixPrefill(d)) + rs;
-    }
+    if (d.status === 'abnormal') return '<span class="badge bad">異常</span>' + (mine ? '<button class="btn small" data-fix="' + esc(JSON.stringify(fixPrefill(d))) + '">申請補登</button>' : '');
     if (d.inFix || d.outFix) return '<span class="badge fix">已補登</span>';
-    if (d.status === 'off') {
-      if (d.inTime || d.outTime || table) return '<span class="badge gray">' + esc(d.holiday || '休假日') + '</span>';
-      return fixBtn({ date: d.date, inTime: '', outTime: '', useIn: true, useOut: true }, true);
-    }
-    return dayBadge(d, false);
-  }
-  function renderDetail(body) {
+    if (d.status === 'ok' && d.workday) return '<span class="badge">正常</span>';
+    return '';
+  }  function renderDetail(body) {
     if (!S.ym) S.ym = BM.today().slice(0, 7);
     var k = key('m_' + (S.who || 'me') + '_' + S.ym);
     var draw = function (m) {
@@ -111,18 +102,17 @@
       var bar = '<div class="att-month-bar">' + ymSelects('m', S.ym) +
         (people.length ? '<select class="input mini att-who" id="mWho"><option value="all"' + (S.who === 'all' ? ' selected' : '') + '>全部</option>' +
           people.map(function (p) { return '<option value="' + esc(p.id) + '"' + ((S.who || myId(people)) === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>' : '') +
-        '<span class="grow"></span>' + (mineView ? '<button class="btn small ghost" id="mFixLog">補登紀錄</button>' : '') +
+        '<span class="grow"></span>' +
         (m.canExport || people.length ? '<button class="btn small" id="mXlsx">匯出 Excel</button>' : '') + '</div>';
       if (S.who === 'all') body.innerHTML = bar + allTable(m);
       else {
         var mine = !S.who || S.who === myId(people);
         body.innerHTML = bar +
-          (m.days.length ? '<div class="card att-days"><div class="att-day v2 att-hd"><div>日期</div><div>時間</div><div class="ad-st">狀態</div></div>' + m.days.map(function (d) { return dayRow(d, m.detail, mine); }).join('') + '</div>' : '<div class="card empty">—</div>');
+          (m.days.length ? '<div class="card att-days"><div class="att-day v2 att-hd"><div>日期</div><div>上班</div><div>下班</div><div class="ad-st">狀態</div></div>' + m.days.map(function (d) { return dayRow(d, m.detail, mine); }).join('') + '</div>' : '<div class="card empty">—</div>');
       }
       bindYm('m', function (ym) { S.ym = ym; renderDetail(body); });
       if ($('#mWho')) $('#mWho').onchange = function () { S.who = this.value === myId(people) ? '' : this.value; renderDetail(body); };
       if ($('#mXlsx')) $('#mXlsx').onclick = function () { openExport(m); };
-      if ($('#mFixLog')) $('#mFixLog').onclick = openFixLog;
       $$('[data-fix]', body).forEach(function (b) {
         b.onclick = function () { openFix(JSON.parse(b.dataset.fix), null, function () { renderDetail(body); }); };
       });
@@ -157,8 +147,8 @@
   function dayRow(d, detail, mine) {
     return '<div class="att-day v2' + (!d.workday ? ' off' : '') + '">' +
       '<div class="ad-date">' + md(d.date) + '（' + wd(d.date) + '）</div>' +
-      '<div class="ad-times">' + (d.inTime || d.outTime ? tm(d.inTime) + '<span class="muted">→</span>' + tm(d.outTime) : '<span class="muted">—</span>') + '</div>' +
-      '<div class="ad-st">' + stCell(d, detail, mine) + '</div></div>';
+      '<div class="ad-t">' + tm(d.inTime) + '</div><div class="ad-t">' + tm(d.outTime) + '</div>' +
+      '<div class="ad-st">' + stCell(d, mine) + '</div></div>';
   }
   function allTable(m) {
     var rows = m.rows.slice();
@@ -176,7 +166,7 @@
       '<th>上班</th><th>下班</th>' + th('status', '狀態') + '</tr></thead><tbody>' +
       (rows.length ? rows.map(function (r) {
         return '<tr><td>' + md(r.date) + '（' + wd(r.date) + '）</td><td>' + esc(r.staff) + '</td><td>' + tm(r.inTime) + '</td><td>' + tm(r.outTime) + '</td>' +
-          '<td class="ad-st">' + stCell(r, m.detail, false, true) + '</td></tr>';
+          '<td class="ad-st">' + stCell(r, false) + '</td></tr>';
       }).join('') : '<tr><td colspan="5" class="muted">—</td></tr>') + '</tbody></table></div>';
   }
   function stText(d) {
@@ -245,50 +235,49 @@
     var o = { date: x.date, inTime: x.inTime || (x.kind === 'in' ? x.time : ''), outTime: x.outTime || (x.kind === 'out' ? x.time : ''), reason: x.reason || '' };
     o.useIn = !!o.inTime; o.useOut = !!o.outTime; return o;
   }
-  // d：{ date, inTime, outTime, useIn, useOut, reason }；edit：要修改的補登單
-  function openFix(d, edit, after) {
-    var m = BM.modal('<h2>申請補登・' + md(d.date) + '（' + wd(d.date) + '）</h2>' +
+  // 補登欄位（上班／下班勾選＋時間、原因）；withDate：休假申請頁的「補登打卡」要自己選日期
+  function fixFields(d, withDate) {
+    return (withDate ? '<label class="f" for="fxDate">日期</label><input class="input" type="date" id="fxDate" max="' + BM.today() + '" value="' + esc(d.date || '') + '">' : '') +
       punchRow('In', '上班', d.useIn, d.inTime) + punchRow('Out', '下班', d.useOut, d.outTime) +
       '<label class="f" for="fxReason">原因</label><input class="input" id="fxReason" maxlength="200" value="' + esc(d.reason || '') + '">' +
-      '<div class="btn-row"><button class="btn block" id="fxOk">送出</button></div>');
-    var el = m.el;
+      '<div class="btn-row"><button class="btn block" id="fxOk">送出</button></div>';
+  }
+  function bindFix(el, d, edit, done) {
     ['In', 'Out'].forEach(function (k) {
       var c = $('#fxUse' + k, el), t = $('#fxTime' + k, el);
-      c.onchange = function () { c.parentElement.classList.toggle('on', c.checked); t.disabled = !c.checked; if (c.checked) t.focus(); };
+      c.onchange = function () { c.parentElement.classList.toggle('on', c.checked); t.disabled = !c.checked; };
     });
     $('#fxOk', el).onclick = async function () {
-      var data = { date: d.date, inTime: $('#fxUseIn', el).checked ? $('#fxTimeIn', el).value : '', outTime: $('#fxUseOut', el).checked ? $('#fxTimeOut', el).value : '', reason: $('#fxReason', el).value.trim() };
+      var date = $('#fxDate', el) ? $('#fxDate', el).value : d.date;
+      if (!date) return BM.toast('請選擇日期', true);
+      var data = { date: date, inTime: $('#fxUseIn', el).checked ? $('#fxTimeIn', el).value : '', outTime: $('#fxUseOut', el).checked ? $('#fxTimeOut', el).value : '', reason: $('#fxReason', el).value.trim() };
       if (!data.inTime && !data.outTime) return BM.toast('請勾選上班或下班並填寫時間', true);
       if (!data.reason) return BM.toast('請填寫原因', true);
       var res = await api('attSaveFix', { id: edit ? edit.id : '', data: data });
       BM.toast(res.status === 'approved' ? '已送出並生效' : '已送出');
       ['reqs', 'bal'].forEach(function (k) { BM.cache(key(k), null); });
-      BM.cache(key('m_me_' + d.date.slice(0, 7)), null);
-      m.close();
-      if (after) after(res);
+      BM.cache(key('m_me_' + date.slice(0, 7)), null);
+      done(res);
     };
   }
-  function reqRow(r) {
-    return '<a href="#" class="req-row" data-req="' + esc(r.id) + '"><div class="rh"><b>' + esc(r.head || (r.title + '・' + r.summary)) + '</b>' + statusChip(r) + '</div>' + (r.auto ? '' : BM.steps(r.steps, true)) + '</a>';
+  // 出勤明細異常那天的「申請補登」、或修改補登單：跳出視窗
+  function openFix(d, edit, after) {
+    var m = BM.modal('<h2>申請補登・' + md(d.date) + '（' + wd(d.date) + '）</h2>' + fixFields(d, false));
+    bindFix(m.el, d, edit, function (res) { m.close(); if (after) after(res); });
+  }
+  // 休假申請 → 補登打卡
+  function fixForm(el) {
+    var d = { date: '', useIn: false, useOut: false, inTime: '', outTime: '', reason: '' };
+    el.innerHTML = fixFields(d, true);
+    bindFix(el, d, null, function () { if (alive() && S.tab === 'apply') renderApply($('#attBody')); });
+  }  function reqRow(r) {
+    return '<a href="#" class="req-row" data-req="' + esc(r.id) + '"><div class="rh"><b>' + esc(r.head || (r.title + '・' + r.summary)) + '</b>' + statusChip(r) + '</div></a>';
   }
   function bindReqRows(box, list, onDone) {
     $$('[data-req]', box).forEach(function (a) {
       a.onclick = function (e) { e.preventDefault(); openReq(list.filter(function (r) { return r.id === a.dataset.req; })[0], onDone); };
     });
   }
-  // 補登紀錄（出勤明細右上角）
-  function openFixLog() {
-    var m = BM.modal('<h2>補登紀錄</h2><div id="fxLog"><div class="card empty" style="border:0">讀取中…</div></div>', { wide: true });
-    var draw = function (list) {
-      var box = $('#fxLog', m.el);
-      if (!box) return;
-      var fixes = list.filter(function (r) { return r.type === 'fix'; });
-      box.innerHTML = fixes.length ? fixes.map(reqRow).join('') : '<div class="card empty" style="border:0">—</div>';
-      bindReqRows(box, fixes, function () { m.close(); if (alive() && S.tab === 'detail') renderDetail($('#attBody')); });
-    };
-    BM.swr(key('reqs'), function () { return BM.api('attMyReqs', { token: token() }); }, draw);
-  }
-
   // ======================= 申請（補登打卡／請假／加班） =======================
   function statusChip(r) {
     if (r.auto && r.status === 'approved') return '<span class="badge">自動通過</span>';
@@ -297,18 +286,18 @@
     return '<span class="badge ' + (r.status === 'pending' ? 'warn' : s[1]) + '">' + txt + '</span>';
   }
   function renderApply(body) {
-    var types = [['leave', '請假'], ['ot', '加班']];
-    if (S.applyType === 'fix') S.applyType = 'leave';
+    var types = [['leave', '請假'], ['ot', '加班'], ['fix', '補登打卡']];
     body.innerHTML = '<div class="card att-form">' +
       '<div class="att-types">' + types.map(function (t) { return '<button type="button" data-type="' + t[0] + '" class="' + (S.applyType === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
       '<div id="attForm"></div></div>' +
-      '<div class="section-title">我的申請</div><div id="attMine"><div class="card empty">讀取中…</div></div>';
+      '<div class="section-title">' + (S.applyType === 'fix' ? '補登紀錄' : '我的申請') + '</div><div id="attMine"><div class="card empty">讀取中…</div></div>';
     $$('[data-type]', body).forEach(function (b) {
       b.onclick = function () { S.applyType = b.dataset.type; S.edit = null; S.prefill = null; renderApply(body); };
     });
     var f = $('#attForm', body);
     if (S.applyType === 'leave') leaveForm(f);
     if (S.applyType === 'ot') otForm(f);
+    if (S.applyType === 'fix') fixForm(f);
     loadMine();
   }
   function afterSave(res) {
@@ -460,7 +449,7 @@
     var draw = function (list) {
       var box = $('#attMine');
       if (!box) return;
-      var mine = list.filter(function (r) { return r.type !== 'fix'; }).slice(0, 50);
+      var mine = list.filter(function (r) { return (r.type === 'fix') === (S.applyType === 'fix'); }).slice(0, 50);
       box.innerHTML = mine.length ? '<div class="card">' + mine.map(reqRow).join('') + '</div>' : '<div class="card empty">—</div>';
       bindReqRows(box, mine);
     };
@@ -509,7 +498,7 @@
     var done = function () { BM.cache(key('reqs'), null); BM.cache(key('bal'), null); m.close(); if (onDone) onDone(); else if (S.tab === 'apply' && alive()) renderApply($('#attBody')); };
     if ($('#rqEdit', el)) $('#rqEdit', el).onclick = function () {
       m.close();
-      if (r.type === 'fix') return openFix(fixParts(r.pendingData || r.data), r, function () { if (onDone) onDone(); else if (alive() && S.tab === 'detail') renderDetail($('#attBody')); });
+      if (r.type === 'fix') return openFix(fixParts(r.pendingData || r.data), r, function () { if (onDone) onDone(); else if (alive() && S.tab === 'apply') renderApply($('#attBody')); else if (alive() && S.tab === 'detail') renderDetail($('#attBody')); });
       S.edit = r; S.applyType = r.type; S.prefill = null;
       if (S.tab === 'apply' && alive()) renderApply($('#attBody')); else BM.go('attendance/apply');
     };
