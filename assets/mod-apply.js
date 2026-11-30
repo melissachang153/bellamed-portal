@@ -1,4 +1,4 @@
-/* 功能：申請與通報（職場霸凌／性騷擾申訴、主管知悉通報單）。由 shell.js 掛到內容區。
+/* 功能：申請與通報（申請：在職證明；通報：職場霸凌／性騷擾申訴、主管知悉通報單）。由 shell.js 掛到內容區。
  * 機密：案件只有申請人本人和受理人看得到（後端把關）；這裡不暫存任何案件內容在瀏覽器。 */
 (function () {
   var $ = function (s, root) { return (root || document).querySelector(s); };
@@ -11,10 +11,12 @@
   function title(t) { var h = $('.page-head h2'); if (h) h.innerHTML = t; }
   function ymd(s) { return String(s || '').slice(0, 10).replace(/-/g, '/'); }
   var CHIP = { submitted: 'warn', accepted: 'warn', received: 'warn', appealed: 'warn', decided: '', rejected: 'gray', closed: 'gray' };
+  function chipCls(c) { return c.kind === 'cert' && c.status === 'closed' ? '' : (CHIP[c.status] || ''); }
 
   function mount(root, me, sub) {
     A.me = me;
     root.innerHTML = '<div id="modApply"><div class="card empty">讀取中…</div></div>';
+    if (sub === 'cert') return renderCertForm();
     if (sub === 'complaint' || sub === 'notice') return renderForm(sub);
     if (sub) return renderCase(sub);
     renderHome();
@@ -29,15 +31,34 @@
     var box = $('#modApply');
     var row = function (c) {
       return '<a href="#/apply/' + esc(c.id) + '" class="req-row"><div class="rh"><b>' + esc(c.title + (c.applicant ? '・' + c.applicant : '')) + '</b>' +
-        '<span class="badge ' + (CHIP[c.status] || '') + '">' + esc(c.statusLabel) + '</span></div></a>';
+        '<span class="badge ' + chipCls(c) + '">' + esc(c.statusLabel) + '</span></div></a>';
     };
-    box.innerHTML = '<div class="case-cards">' +
-      '<div class="card"><div class="hc-title">' + BM.icon('apply') + '職場霸凌／性騷擾申訴</div><div class="btn-row"><a class="btn" href="#/apply/complaint">填寫申訴表</a></div></div>' +
-      (r.canNotice ? '<div class="card"><div class="hc-title">' + BM.icon('apply') + '職場霸凌知悉通報單</div><div class="btn-row"><a class="btn" href="#/apply/notice">填寫通報單</a></div></div>' : '') +
-      '</div>' +
+    var card = function (t, href, btn) { return '<div class="card"><div class="hc-title">' + BM.icon('apply') + t + '</div><div class="btn-row"><a class="btn" href="' + href + '">' + btn + '</a></div></div>'; };
+    box.innerHTML = '<div class="section-title" style="margin-top:0">申請</div><div class="case-cards">' + card('在職證明', '#/apply/cert', '申請') + '</div>' +
+      '<div class="section-title">通報</div><div class="case-cards">' + card('職場霸凌／性騷擾申訴', '#/apply/complaint', '填寫申訴表') +
+      (r.canNotice ? card('職場霸凌知悉通報單', '#/apply/notice', '填寫通報單') : '') + '</div>' +
       (r.todo.length ? '<div class="section-title">待我處理</div><div class="card" style="max-width:760px">' + r.todo.map(row).join('') + '</div>' : '') +
-      '<div class="section-title">我的申訴與通報</div>' +
+      '<div class="section-title">我的申請與通報</div>' +
       (r.mine.length ? '<div class="card" style="max-width:760px">' + r.mine.map(row).join('') + '</div>' : '<div class="card empty" style="max-width:760px">—</div>');
+  }
+
+  // ======================= 在職證明申請 =======================
+  function renderCertForm() {
+    title('<a class="crumb" href="#/apply">申請與通報 ›</a>在職證明');
+    var box = $('#modApply');
+    box.innerHTML = '<div class="card" style="max-width:520px">' +
+      '<label class="f" for="ceHosp">使用醫院</label><input class="input" id="ceHosp" maxlength="60">' +
+      '<label class="f" for="cePurpose">用途</label><input class="input" id="cePurpose" maxlength="200">' +
+      '<label class="f" for="ceNeed">希望取得日期</label><input class="input" type="date" id="ceNeed" min="' + BM.today() + '">' +
+      '<div class="btn-row"><button class="btn block" id="ceSend">送出申請</button></div></div>';
+    $('#ceSend', box).onclick = async function () {
+      var data = { hospital: $('#ceHosp', box).value.trim(), purpose: $('#cePurpose', box).value.trim(), needBy: $('#ceNeed', box).value };
+      if (!data.hospital) return BM.toast('請填寫使用醫院', true);
+      if (!data.purpose) return BM.toast('請填寫用途', true);
+      A.list = await api('caseSubmit', { kind: 'cert', to: 'hr', data: data });
+      BM.toast('已送出');
+      BM.go('apply');
+    };
   }
 
   // ======================= 表單 =======================
@@ -162,12 +183,14 @@
     measures: { none: '無', seat: '調整座位', schedule: '調整班表／匯報對象', resource: '告知外部資源', other: '其他' },
     yn: { yes: '是', no: '否' }
   };
-  var ACT = { submit: '送出', accept: '受理', reject: '不受理', memo: '紀錄', decide: '決定', appeal: '申復', appealDecide: '申復結果', receive: '收件', close: '結案' };
+  var ACT = { make: '開立', draft: '已備妥', fail: '自動製作失敗', issue: '上傳', submit: '送出', accept: '受理', reject: '不受理', memo: '紀錄', decide: '決定', appeal: '申復', appealDecide: '申復結果', receive: '收件', close: '結案' };
   function many(arr, map) { return (arr || []).map(function (k) { return map[k] || k; }).join('、'); }
   function formView(c) {
     var d = c.data, rows = [];
     var add = function (k, v) { if (v) rows.push('<tr><td class="k">' + k + '</td><td>' + esc(v) + '</td></tr>'); };
-    if (c.kind === 'notice') {
+    if (c.kind === 'cert') {
+      add('使用醫院', d.hospital); add('用途', d.purpose); add('希望取得日期', ymd(d.needBy));
+    } else if (c.kind === 'notice') {
       add('通報人', c.role === 'receiver' ? c.applicant : A.me.name); add('知悉日期', ymd(d.knownDate)); add('知悉方式', (LBL.how[d.how] || '') + (d.teller ? '（' + d.teller + '）' : ''));
       add('疑似被霸凌者', d.victim); add('疑似行為人', d.actor); add('發生頻率', LBL.freq[d.freq]); add('已知證據', many(d.evidence, LBL.evidence));
       add('事件概述', d.story); add('當事人意願', LBL.will[d.will]); add('已採取的暫時措施', many(d.measures, LBL.measures) + (d.measureOther ? '：' + d.measureOther : ''));
@@ -191,6 +214,7 @@
   async function renderCase(id) {
     var c = await api('caseGet', { id: id });
     if (!alive()) return;
+    if (c.kind === 'cert') return renderCert(c);
     title('<a class="crumb" href="#/apply">申請與通報 ›</a>' + esc(c.no));
     var R = c.role === 'receiver', btn = [];
     if (R && c.kind === 'complaint' && c.status === 'submitted') btn.push(['accept', '受理', ''], ['reject', '不受理', 'ghost']);
@@ -203,7 +227,7 @@
     if (c.canAppeal) btn.push(['appeal', '提出申復', '']);
     var box = $('#modApply');
     box.innerHTML = '<div class="card" style="max-width:900px"><div class="rh" style="display:flex;gap:10px;align-items:center"><b style="flex:1;font-size:16px">' +
-      esc(c.title + (c.applicant ? '・' + c.applicant : '')) + '</b><span class="badge ' + (CHIP[c.status] || '') + '">' + esc(c.statusLabel) + '</span></div>' +
+      esc(c.title + (c.applicant ? '・' + c.applicant : '')) + '</b><span class="badge ' + chipCls(c) + '">' + esc(c.statusLabel) + '</span></div>' +
       BM.steps(c.steps) +
       (c.deadlines && c.deadlines.accept && c.status === 'submitted' ? '<div class="small muted">受理期限：' + esc(c.deadlines.accept) + '</div>' : '') +
       (c.deadlines && c.deadlines.decide && c.status === 'accepted' ? '<div class="small muted">決定期限：' + esc(c.deadlines.decide) + '</div>' : '') +
@@ -248,6 +272,64 @@
         renderCase(c.id);
       };
     });
+  }
+
+  // 在職證明：HR 按「開立」選公司 → HR 電腦上的 Claude 製作（製作中）→ 已備妥 → HR 按「上傳」申請人才看得到
+  function renderCert(c) {
+    title('<a class="crumb" href="#/apply">申請與通報 ›</a>' + esc(c.no));
+    var R = c.role === 'receiver', d = c.data, res = d.result, dr = R && d.draft, mk = R && !dr && d.making;
+    var box = $('#modApply');
+    box.innerHTML = '<div class="card" style="max-width:640px"><div class="rh" style="display:flex;gap:10px;align-items:center"><b style="flex:1;font-size:16px">' +
+      esc(c.title + (c.applicant ? '・' + c.applicant : '')) + '</b><span class="badge ' + chipCls(c) + '">' + esc(c.statusLabel) + '</span></div>' +
+      BM.steps(c.steps) + formView(c) +
+      (c.decision ? '<div class="case-dec">' + esc(c.decision) + '</div>' : '') +
+      ((res || dr) ? '<div class="att-thumbs" style="margin-top:12px">' + BM.fileThumb(res || dr, 'data-res="1"') + '</div>' : '') +
+      (dr && d.draftNote ? '<div class="small muted">' + esc(d.draftNote) + '</div>' : '') +
+      (R && !dr && !mk && c.status === 'submitted' ? (function () { var f = (c.history || []).filter(function (h) { return h.act === 'fail' || h.act === 'make'; }).pop(); return f && f.act === 'fail' ? '<div class="small muted">自動製作失敗：' + esc(f.note) + '</div>' : ''; })() : '') +
+      (R && c.status === 'submitted' ? '<div class="btn-row">' +
+        (dr ? '<button class="btn" id="ceIssue">上傳</button><button class="btn ghost" id="ceMake">重新製作</button>' :
+          mk ? '' : '<button class="btn" id="ceMake">開立</button><label class="btn ghost">自行上傳<input type="file" id="cePick" accept="application/pdf,.pdf" hidden></label>') +
+        '<button class="btn ghost" id="ceNo">不開立</button></div>' : '') + '</div>';    if (res || dr) $('[data-res]', box).onclick = function () {
+      var f = res || dr;
+      BM.openFile(f, function () { return BM.api('caseFile', { token: token(), id: c.id, fileId: f.id }); }).catch(function (e) { BM.toast(e.message, true); });
+    };
+    if ($('#ceIssue', box)) $('#ceIssue', box).onclick = async function () {
+      if (!await BM.ask('上傳這份在職證明？申請人就能下載。', { ok: '上傳' })) return;
+      await api('caseAct', { id: c.id, act: 'issue' });
+      BM.toast('已上傳');
+      renderCase(c.id);
+    };
+    if ($('#ceMake', box)) $('#ceMake', box).onclick = function () {
+      var m = BM.modal('<h2>開立在職證明</h2><label class="f">公司</label><div class="btn-row"><button class="btn" data-co="寶漾">寶漾</button><button class="btn" data-co="日龍">日龍</button></div>');
+      $$('[data-co]', m.el).forEach(function (b) {
+        b.onclick = async function () {
+          m.close();
+          await api('caseAct', { id: c.id, act: 'make', company: b.dataset.co });
+          BM.toast('製作中，好了會通知你');
+          renderCase(c.id);
+        };
+      });
+    };
+    if ($('#cePick', box)) $('#cePick', box).onchange = async function () {
+      var f = this.files[0];
+      if (!f) return;
+      if (!await BM.ask('上傳「' + f.name + '」？申請人就能下載。', { ok: '上傳' })) { this.value = ''; return; }
+      var meta = await upload(f);
+      await api('caseAct', { id: c.id, act: 'issue', file: meta });
+      BM.toast('已上傳');
+      renderCase(c.id);
+    };
+    if ($('#ceNo', box)) $('#ceNo', box).onclick = async function () {
+      var m = BM.modal('<h2>不開立</h2><label class="f" for="ceWhy">原因</label><textarea class="input" id="ceWhy" rows="4" maxlength="1000"></textarea><div class="btn-row"><button class="btn block" id="ceWhyOk">確定</button></div>');
+      $('#ceWhyOk', m.el).onclick = async function () {
+        var why = $('#ceWhy', m.el).value.trim();
+        if (!why) return BM.toast('請填寫原因', true);
+        m.close();
+        await api('caseAct', { id: c.id, act: 'reject', note: why });
+        BM.toast('已更新');
+        renderCase(c.id);
+      };
+    };
   }
 
   BM.modules = BM.modules || {};
