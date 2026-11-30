@@ -84,7 +84,7 @@
     var rs = showReasons !== false && d.reasons && d.reasons.length && d.status !== 'ok' ? d.reasons : [];
     return '<span class="badge ' + s[1] + '">' + esc(label) + '</span>' + (rs.length ? '<span class="att-reason">' + esc(rs.join('、')) + '</span>' : '');
   }
-  function tm(t, fix) { return t ? t + (fix ? '<span class="fx">補</span>' : '') : '—'; }
+  function tm(t, fix) { return t ? t + (fix ? '<span class="fx">補登</span>' : '') : '—'; }
   function renderDetail(body) {
     if (!S.ym) S.ym = BM.today().slice(0, 7);
     var k = key('m_' + (S.who || 'me') + '_' + S.ym);
@@ -313,15 +313,11 @@
 
   function punchRow(k, label, on, time) {
     return '<div class="att-prow"><label class="chk' + (on ? ' on' : '') + '"><input type="checkbox" id="fxUse' + k + '"' + (on ? ' checked' : '') + '>' + label + '</label>' +
-      '<input class="input" id="fxTime' + k + '" type="time" value="' + esc(time || '') + '"' + (on ? '' : ' disabled') + '></div>';
+      BM.timeInput('id="fxTime' + k + '" aria-label="' + (k === 'In' ? '上班' : '下班') + '"' + (on ? '' : ' disabled'), time) + '</div>';
   }
 
   // 請假：時間用 30 分鐘一格的選單；選了假別就顯示剩餘
-  function timeOptions(sel) {
-    var out = '';
-    for (var m = 9 * 60; m <= 18 * 60; m += 30) { var v = ATT.fmtMin(m); out += '<option' + (v === sel ? ' selected' : '') + '>' + v + '</option>'; }
-    return out;
-  }
+  function leaveTime(id, v) { return BM.timeInput('id="' + id + '" aria-label="' + (id === 'lvFromT' ? '開始' : '結束') + '"', v || '09:00', { step: 30, min: '09:00', max: '18:00' }); }
   async function leaveForm(el) {
     el.innerHTML = '<div class="card empty" style="border:0">讀取中…</div>';
     var b = BM.cached(key('bal'));
@@ -341,8 +337,8 @@
       '<div id="lvRelWrap" hidden><label class="f" for="lvRel">親屬</label><select class="input" id="lvRel"><option value="">請選擇</option>' + b.types.funeral.map(function (f) {
         return '<option value="' + f.key + '"' + (f.key === d.relation ? ' selected' : '') + '>' + esc(f.name) + '（' + f.days + ' 天）</option>';
       }).join('') + '</select></div></div>' +
-      '<div class="lv-when"><div><label class="f" for="lvFromD">開始</label><div class="att-dt"><input class="input" type="date" id="lvFromD" value="' + esc(d.fromDate) + '"><select class="input" id="lvFromT">' + timeOptions(d.fromTime) + '</select></div></div>' +
-      '<div><label class="f" for="lvToD">結束</label><div class="att-dt"><input class="input" type="date" id="lvToD" value="' + esc(d.toDate) + '"><select class="input" id="lvToT">' + timeOptions(d.toTime) + '</select></div></div></div>' +
+      '<div class="lv-when"><div><label class="f" for="lvFromD">開始</label><div class="att-dt"><input class="input" type="date" id="lvFromD" value="' + esc(d.fromDate) + '">' + leaveTime('lvFromT', d.fromTime) + '</div></div>' +
+      '<div><label class="f" for="lvToD">結束</label><div class="att-dt"><input class="input" type="date" id="lvToD" value="' + esc(d.toDate) + '">' + leaveTime('lvToT', d.toTime) + '</div></div></div>' +
       '<label class="f">共</label><div class="att-total" id="lvTotal"></div>' +
       '<label class="f" for="lvReason">原因</label><input class="input" id="lvReason" maxlength="200" value="' + esc(d.reason || '') + '">' +
       '<label class="f">附件</label><div class="att-files" id="lvFiles"></div>' +
@@ -410,8 +406,8 @@
     el.innerHTML = editNote() +
       '<div class="row2"><div><label class="f" for="otDate">日期</label><input class="input" id="otDate" type="date" max="' + BM.today() + '" value="' + esc(d.date) + '"></div>' +
       '<div><label class="f">當天打卡</label><div class="input att-ro" id="otPunch">—</div></div></div>' +
-      '<div class="row2"><div><label class="f" for="otFrom">開始</label><input class="input" id="otFrom" type="time" value="' + esc(d.from || '') + '"></div>' +
-      '<div><label class="f" for="otTo">結束</label><input class="input" id="otTo" type="time" value="' + esc(d.to || '') + '"></div></div>' +
+      '<div class="row2"><div><label class="f" for="otFrom">開始</label>' + BM.timeInput('id="otFrom"', d.from) + '</div>' +
+      '<div><label class="f" for="otTo">結束</label>' + BM.timeInput('id="otTo"', d.to) + '</div></div>' +
       '<div class="row2"><div><label class="f">共</label><div class="att-total" id="otTotal">—</div></div>' +
       '<div><label class="f">換成</label><div class="att-seg"><button type="button" data-comp="1" class="' + (d.comp ? 'on' : '') + '">補休</button><button type="button" data-comp="0" class="' + (d.comp ? '' : 'on') + '">加班費</button></div></div></div>' +
       '<div class="btn-row" style="justify-content:flex-end"><button class="btn" id="otOk">送出</button></div>';
@@ -498,8 +494,7 @@
       };
       var f = rqFiles.filter(function (x) { return x.id === bt.dataset.fid; })[0] || {};
       if (bt.classList.contains('img')) load().then(function (x) { bt.style.backgroundImage = 'url("' + URL.createObjectURL(BM.b64Blob(x)) + '")'; }).catch(function () { });
-      var linkLoad = function () { return BM.api('attFile', { token: token(), id: r.id, fileId: bt.dataset.fid, link: true }); };
-      bt.onclick = function () { BM.openFile(f, load, linkLoad).catch(function (e) { BM.toast(e.message, true); }); };
+      bt.onclick = function () { BM.openFile(f, load).catch(function (e) { BM.toast(e.message, true); }); };
     });
     var done = function () { BM.cache(key('reqs'), null); BM.cache(key('bal'), null); m.close(); if (onDone) onDone(); else if (S.tab === 'apply' && alive()) renderApply($('#attBody')); };
     if ($('#rqEdit', el)) $('#rqEdit', el).onclick = function () {

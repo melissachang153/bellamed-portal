@@ -390,18 +390,13 @@
     }
     html += '</div>';
     if (h.events) {
-      html += '<div class="section-title">即將舉行的醫學會</div>' + (h.events.length ? h.events.map(function (e) {
+      // 手機版不顯示（電腦版保留）
+      html += '<div class="home-evs"><div class="section-title">即將舉行的醫學會</div>' + (h.events.length ? h.events.map(function (e) {
         return '<a class="card list-item home-ev" href="#/events" data-ev="' + e.id + '"><div class="grow"><b>' + esc(e.name) + '</b>' +
           '<div class="small muted">' + esc(BM.fmtRange(e.dates)) + '・已報名 ' + e.peopleCount + ' 人</div></div>' +
           (e.mine ? '<span class="badge">我已報名</span>' : '') + '</a>';
-      }).join('') : '<div class="card empty">—</div>');
+      }).join('') : '<div class="card empty">—</div>') + '</div>';
     }
-    html += '<div class="home-menu">' + P.menu.map(function (g) {
-      return '<div class="section-title">' + esc(g.name) + '</div><div class="tiles">' + g.items.map(function (it) {
-        return '<a class="tile' + (it.ready ? '' : ' off') + '" href="#/' + it.key + '">' + icon(it.key) +
-          '<span>' + esc(it.name) + '</span>' + (it.ready ? '' : '<span class="soon">即將推出</span>') + '</a>';
-      }).join('') + '</div>';
-    }).join('') + '</div>';
     box.innerHTML = html;
     if ($('.home-att [data-punch]', box)) {
       A.init(me); A.tick();
@@ -679,6 +674,51 @@
   async function refreshPortal() {
     try { P = await BM.api('portal', { token: token() }); BM.cache('portal', P); drawFrame(); } catch (e) { }
   }
+
+  // ---------------- 自動更新 ----------------
+  // 網站有新版：回到畫面時、開著時每 5 分鐘檢查，有新版就自動重新載入（有開著的視窗或正在輸入時，等關掉再載入）
+  // 資料：離開超過 1 分鐘再回到畫面，重抓目前這頁
+  var newVer = '', hiddenAt = 0;
+  function uiBusy() {
+    var a = document.activeElement;
+    return !!(document.querySelector('.modal-wrap, .vdock, .tp-sheet, body.side-open') || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)));
+  }
+  function reloadIfNew() {
+    if (newVer && !uiBusy() && document.visibilityState === 'visible') location.replace(location.pathname + '?u=' + newVer + location.hash);
+  }
+  async function checkVersion() {
+    if (TEST || BM.mock || newVer) return reloadIfNew();
+    try {
+      var html = await (await fetch('index.html?x=' + Date.now(), { cache: 'no-store' })).text();
+      var m = html.match(/common\.js\?v=([\d.]+)/);
+      if (m && m[1] !== BM.VERSION) newVer = m[1];
+    } catch (e) { }
+    reloadIfNew();
+  }
+  function refreshView() {
+    if (!P || uiBusy()) return;
+    if (currentRoute() === 'home') return refreshHome();
+    refreshPortal().then(function () {
+      if (uiBusy()) return;
+      var y = window.scrollY;
+      route();
+      window.scrollTo(0, y);
+      setTimeout(function () { window.scrollTo(0, y); }, 400);
+    });
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+    checkVersion();
+    if (hiddenAt && Date.now() - hiddenAt > 60000) refreshView();
+    hiddenAt = 0;
+  });
+  setInterval(function () {
+    if (document.visibilityState !== 'visible') return;
+    checkVersion();
+    if (P && currentRoute() === 'home' && !uiBusy()) refreshHome();
+  }, 5 * 60000);
+  // 有新版但當時在填表：換頁時再載入
+  window.addEventListener('hashchange', function () { if (newVer) setTimeout(reloadIfNew, 300); });
 
   // ---------------- 啟動 ----------------
   window.addEventListener('hashchange', route);

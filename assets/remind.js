@@ -18,19 +18,11 @@
     if (Notification.permission === 'granted' && BM.store(TK)) return 'on';
     return 'none';
   }
-  function times(sel) {
-    var out = '';
-    for (var m = 6 * 60; m <= 22 * 60 + 55; m += 5) {
-      var v = ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2);
-      out += '<option' + (v === sel ? ' selected' : '') + '>' + v + '</option>';
-    }
-    return out;
-  }
   function device() { var u = navigator.userAgent; return (/Android/.test(u) ? 'Android' : isIos() ? 'iPhone' : /Windows/.test(u) ? 'Windows' : /Mac/.test(u) ? 'Mac' : '其他') + (/EdgA?\//.test(u) ? ' Edge' : /Chrome\//.test(u) ? ' Chrome' : /Safari\//.test(u) ? ' Safari' : ''); }
 
   async function fcmToken() {
     var c = cfg();
-    var reg = await navigator.serviceWorker.register('firebase-messaging-sw.js?v=2.7.1');
+    var reg = await navigator.serviceWorker.register('firebase-messaging-sw.js?v=' + BM.VERSION);
     if (!window.firebase) throw new Error('通知元件沒有載入');
     if (!firebase.apps.length) firebase.initializeApp({ apiKey: c.apiKey, projectId: c.projectId, messagingSenderId: c.messagingSenderId, appId: c.appId });
     return firebase.messaging().getToken({ vapidKey: c.vapidKey, serviceWorkerRegistration: reg });
@@ -75,7 +67,7 @@
       '<div class="btn-row"><button class="btn block" id="rmSave">儲存</button></div>');
     var el = m.el;
     function row(k, label, on, t) {
-      return '<div class="rm-row"><span class="lb">' + label + '</span><select class="input" id="rmT_' + k + '" aria-label="' + label + '提醒時間">' + times(t) + '</select>' +
+      return '<div class="rm-row"><span class="lb">' + label + '</span>' + BM.timeInput('id="rmT_' + k + '" aria-label="' + label + '提醒時間"', t, { step: 5, min: '06:00', max: '22:55' }) +
         '<button type="button" class="sw' + (on ? ' on' : '') + '" id="rmS_' + k + '" role="switch" aria-checked="' + !!on + '" aria-label="' + label + '提醒"></button></div>';
     }
     function drawDev() {
@@ -115,5 +107,7 @@
     };
   }
 
+  // 已開過通知的手機：讓通知程式更新成最新版（App 開著也會跳出通知）
+  if (!BM.mock && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(function (r) { if (r) r.update(); }).catch(function () { });
   BM.remind = { open: open, get: get, summary: summary };
 })();

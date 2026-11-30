@@ -160,9 +160,9 @@
       '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1">' + BM.fmtDate(d) + '</b>' +
       '<label class="chk' + (m.mode !== 'region' ? ' on' : '') + '"><input type="radio" name="' + name + '" value="all"' + (m.mode !== 'region' ? ' checked' : '') + '>全區相同</label>' +
       '<label class="chk' + (m.mode === 'region' ? ' on' : '') + '"><input type="radio" name="' + name + '" value="region"' + (m.mode === 'region' ? ' checked' : '') + '>北中南不同</label></div>' +
-      '<div class="mt-all" ' + (m.mode === 'region' ? 'hidden' : '') + '><label class="f">全區集合時間</label><input class="input" type="time" data-r="all" value="' + esc(m.all || '') + '"></div>' +
+      '<div class="mt-all" ' + (m.mode === 'region' ? 'hidden' : '') + '><label class="f">全區集合時間</label>' + BM.timeInput('data-r="all" aria-label="全區集合時間"', m.all, { step: 5, clear: true }) + '</div>' +
       '<div class="mt-reg row3" ' + (m.mode === 'region' ? '' : 'hidden') + '>' + REG.map(function (r) {
-        return '<div><label class="f">' + r + '區</label><input class="input" type="time" data-r="' + r + '" value="' + esc(m[r] || '') + '"></div>';
+        return '<div><label class="f">' + r + '區</label>' + BM.timeInput('data-r="' + r + '" aria-label="' + r + '區集合時間"', m[r], { step: 5, clear: true }) + '</div>';
       }).join('') + '</div></div>';
   }
 

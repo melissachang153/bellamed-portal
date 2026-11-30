@@ -201,7 +201,7 @@ var BM = (function () {
   }
 
   // ---- 版本與問題回報 ----
-  var VERSION = '2.8.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
+  var VERSION = '2.9.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
   var UPDATED = '2026/11/30';
 
   function footer(pageName, whoFn) {
@@ -358,15 +358,13 @@ var BM = (function () {
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
   // load()：回傳 Promise<{ name, mime, base64 }>（從後端讀，不公開）
-  // linkLoad()（選填）：回傳 Promise<{ name, mime, url }>，Android 用它直接跳出「選擇開啟的 App」
-  async function openFile(f, load, linkLoad) {
+  // Android：「用 App 開啟」＝存到手機，下載完成後按「開啟」由系統選擇程式
+  async function openFile(f, load) {
     var x = await run(load);
     var blob = b64Blob(x), name = x.name || f.name, t = fileKind({ mime: x.mime || f.mime, name: name });
     var file = null;
     try { file = new File([blob], name, { type: blob.type }); } catch (e) { }
-    var android = /Android/i.test(navigator.userAgent) && !!linkLoad && t.k !== 'img';
-    var link = null;
-    if (android) linkLoad().then(function (r) { link = r; }).catch(function () { });
+    var android = /Android/i.test(navigator.userAgent) && t.k !== 'img';
     var canShare = android || !!(file && navigator.canShare && navigator.canShare({ files: [file] }) && isPhone());
     var url = URL.createObjectURL(blob);
     var dl = '<button class="btn ghost block" data-dl>下載</button>';
@@ -385,15 +383,103 @@ var BM = (function () {
     var s = m.el.querySelector('[data-share]');
     if (s) s.onclick = function () {
       if (!android) return navigator.share({ files: [file], title: name }).catch(function () { });
-      if (!link) return toast('準備中，請再按一次');
-      // Android：交給系統，跳出可以開這種檔案的 App 讓人選
-      var u = link.url.replace(/^https:\/\//, '');
-      location.href = 'intent://' + u + '#Intent;scheme=https;action=android.intent.action.VIEW;type=' + (x.mime || f.mime || 'application/octet-stream') +
-        ';S.browser_fallback_url=' + encodeURIComponent(link.url) + ';end';
+      saveBlob(blob, name);
     };
   }
 
+  // ---------------- 時間欄位：點了從下方跳出滑動選單；中間的數字點一下可直接輸入 ----------------
+  // o.step 分鐘間隔、o.min／o.max 範圍（HH:MM）、o.clear 可清空
+  function timeInput(attrs, value, o) {
+    o = o || {};
+    return '<input class="input tp" type="text" readonly ' + (attrs || '') + ' value="' + esc(value || '') + '" placeholder="--:--" data-step="' + (o.step || 1) + '"' +
+      ' data-min="' + (o.min || '00:00') + '" data-max="' + (o.max || '23:59') + '"' + (o.clear ? ' data-clear="1"' : '') + '>';
+  }
+  var TP_H = 52;
+  function p2(n) { return ('0' + n).slice(-2); }
+  function openTime(inp) {
+    if (document.querySelector('.tp-wrap')) return;
+    var step = Math.max(1, +inp.dataset.step || 1);
+    var toM = function (s) { var a = String(s).split(':'); return (+a[0]) * 60 + (+a[1] || 0); };
+    var mn = toM(inp.dataset.min || '00:00'), mx = toM(inp.dataset.max || '23:59');
+    var cur = /^\d{2}:\d{2}$/.test(inp.value) ? toM(inp.value) : Math.min(mx, Math.max(mn, Math.round((new Date().getHours() * 60 + new Date().getMinutes()) / step) * step));
+    var val = { h: Math.floor(cur / 60), m: cur % 60 };
+    var lists = { h: [], m: [] }, sync = {};
+    for (var h = Math.floor(mn / 60); h <= Math.floor(mx / 60); h++) lists.h.push(h);
+    for (var m = 0; m < 60; m += step) lists.m.push(m);
+    var lb = inp.id && document.querySelector('label[for="' + inp.id + '"]');
+    var title = (lb && lb.textContent) || inp.getAttribute('aria-label') || (inp.previousElementSibling && inp.previousElementSibling.tagName === 'LABEL' && inp.previousElementSibling.textContent) || '時間';
+    var wrap = document.createElement('div');
+    wrap.className = 'tp-wrap';
+    wrap.innerHTML = '<div class="tp-sheet" role="dialog" aria-modal="true"><div class="tp-head"><b>' + esc(title) + '</b>' +
+      (inp.dataset.clear ? '<button type="button" class="btn small ghost" data-clr>清除</button>' : '') + '<button type="button" class="btn small" data-ok>確定</button></div>' +
+      '<div class="tp-body"><div class="tp-line"></div><div class="tp-col" data-c="h"></div><span class="tp-colon">:</span><div class="tp-col" data-c="m"></div></div></div>';
+    document.body.appendChild(wrap);
+    var sheet = wrap.firstChild;
+    var close = function () { wrap.remove(); try { inp.blur(); } catch (e) { } };
+    wrap.addEventListener('click', function (e) { if (e.target === wrap) close(); });
+    function build(c) {
+      var col = sheet.querySelector('[data-c="' + c + '"]');
+      if (lists[c].indexOf(val[c]) < 0) { lists[c].push(val[c]); lists[c].sort(function (a, b) { return a - b; }); } // 手動輸入的數字也放進去
+      col.innerHTML = '<div class="tp-list">' + lists[c].map(function (n) { return '<div class="tp-it" data-n="' + n + '">' + p2(n) + '</div>'; }).join('') + '</div>' +
+        '<input class="tp-in" inputmode="numeric" maxlength="2" aria-label="' + (c === 'h' ? '時' : '分') + '">';
+      var list = col.firstChild, edit = col.lastChild, t = 0;
+      var mark = function () { Array.prototype.forEach.call(list.children, function (x) { x.classList.toggle('on', +x.dataset.n === val[c]); }); };
+      var user = false;
+      ['touchstart', 'pointerdown', 'wheel', 'keydown'].forEach(function (ev) { list.addEventListener(ev, function () { user = true; }, { passive: true }); });
+      sync[c] = function () { if (user && !edit.classList.contains('on')) val[c] = lists[c][Math.max(0, Math.min(lists[c].length - 1, Math.round(list.scrollTop / TP_H)))]; };
+      var go = function (smooth) { user = false; var i = lists[c].indexOf(val[c]); list.scrollTo({ top: i * TP_H, behavior: smooth ? 'smooth' : 'auto' }); mark(); };
+      list.addEventListener('scroll', function () {
+        clearTimeout(t);
+        t = setTimeout(function () { var i = Math.max(0, Math.min(lists[c].length - 1, Math.round(list.scrollTop / TP_H))); val[c] = lists[c][i]; mark(); }, 90);
+      });
+      list.addEventListener('click', function (e) {
+        var it = e.target.closest('.tp-it'); if (!it) return;
+        if (+it.dataset.n !== val[c]) { val[c] = +it.dataset.n; return go(true); }
+        // 點中間的數字：直接打字
+        edit.value = p2(val[c]); edit.classList.add('on'); edit.focus(); edit.select();
+      });
+      var commit = function () {
+        if (!edit.classList.contains('on')) return;
+        edit.classList.remove('on');
+        var n = parseInt(edit.value, 10);
+        if (isNaN(n)) return;
+        n = c === 'h' ? Math.max(lists.h[0], Math.min(lists.h[lists.h.length - 1], n)) : Math.max(0, Math.min(59, n));
+        val[c] = n;
+        build(c);
+      };
+      edit.addEventListener('input', function () { edit.value = edit.value.replace(/\D/g, ''); if (edit.value.length === 2) { commit(); var nx = c === 'h' && sheet.querySelector('[data-c="m"] .tp-it.on'); if (nx) nx.click(); } });
+      edit.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); commit(); } });
+      edit.addEventListener('blur', commit);
+      go(false); setTimeout(function () { go(false); }, 0);
+    }
+    build('h'); build('m');
+    var ok = sheet.querySelector('[data-ok]');
+    ok.onclick = function () {
+      Array.prototype.forEach.call(sheet.querySelectorAll('.tp-in.on'), function (x) { x.blur(); });
+      sync.h(); sync.m();
+      var v = Math.min(mx, Math.max(mn, val.h * 60 + val.m));
+      set(p2(Math.floor(v / 60)) + ':' + p2(v % 60));
+    };
+    var clr = sheet.querySelector('[data-clr]');
+    if (clr) clr.onclick = function () { set(''); };
+    function set(v) {
+      inp.value = v;
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+      close();
+    }
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('input.tp');
+    if (t && !t.disabled) openTime(t);
+  });
+  document.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (t && t.classList && t.classList.contains('tp') && !t.disabled && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openTime(t); }
+  });
+
   return {
+    timeInput: timeInput,
     steps: steps, FILE_ACCEPT: FILE_ACCEPT, mimeOf: mimeOf, fileKind: fileKind, fileThumb: fileThumb, openFile: openFile, b64Blob: b64Blob,
     VERSION: VERSION, UPDATED: UPDATED, footer: footer, cache: cache, cached: cached, clearCache: clearCache, swr: swr,
     recordsTable: recordsTable, yearChips: yearChips, yearSelect: yearSelect, recordsHead: recordsHead, realApi: realApi, mock: null,

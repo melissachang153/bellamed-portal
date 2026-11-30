@@ -500,6 +500,14 @@ var ATT = (function () {
     function save(r, isNew) { if (isNew) store.insert('Requests', r); else store.update('Requests', r); REQ_MEMO = null; }
     function reqById(id) { var r = reqs().filter(function (x) { return x.id === id; })[0]; if (!r) throw new Error('找不到這張申請單'); return JSON.parse(JSON.stringify(r)); }
 
+    // 審核關卡：補登當月的日期直接通過（補登紀錄照樣留著）；上個月以前的才要審核
+    function flowOf(type, x, now, r, def) {
+      if (type === 'fix' && x.date.slice(0, 7) === now.date.slice(0, 7)) {
+        r.history.push({ t: now.stamp, by: '系統', act: 'skip', note: '當月補登，直接通過' });
+        return [];
+      }
+      return def || FLOWS[type];
+    }
     // 新增或修改任何一種申請單（補登、請假、加班共用同一套審核流程）
     function saveReq(me, id, type, data) {
       var now = env.now();
@@ -509,7 +517,7 @@ var ATT = (function () {
         var x = CHECK[type](me, data, now, '');
         var r = { id: env.uid(), type: type, staffId: me.id, data: x, pendingData: null, mode: '', status: 'pending', stages: [], stage: 0,
           hrOk: false, history: [{ t: now.stamp, by: me.en, act: 'submit', note: x.reason || '' }], createdAt: now.stamp, doneAt: '' };
-        var eff = start(r, me, people, FLOWS[type], now.stamp);
+        var eff = start(r, me, people, flowOf(type, x, now, r), now.stamp);
         save(r, true);
         effect(r, eff, now);
         env.audit(me.en, '送出' + title(r), summary(r));
@@ -523,16 +531,16 @@ var ATT = (function () {
       if (cur.status === 'rejected' || (cur.status === 'pending' && !cur.hrOk && !cur.mode)) {
         cur.data = y; cur.mode = ''; cur.pendingData = null; cur.hrOk = false;
         cur.history.push({ t: now.stamp, by: me.en, act: cur.status === 'rejected' ? 'resubmit' : 'edit', note: y.reason || '' });
-        eff2 = start(cur, me, people, FLOWS[cur.type], now.stamp);
+        eff2 = start(cur, me, people, flowOf(cur.type, y, now, cur), now.stamp);
       } else if (cur.status === 'pending' && cur.hrOk && !cur.mode) {
         var rest = cur.stages.slice(cur.stage);
         cur.data = y; cur.hrOk = false;
         cur.history.push({ t: now.stamp, by: me.en, act: 'edit', note: y.reason || '' });
-        eff2 = start(cur, me, people, ['hr'].concat(rest), now.stamp);
+        eff2 = start(cur, me, people, flowOf(cur.type, y, now, cur, ['hr'].concat(rest)), now.stamp);
       } else if (cur.status === 'approved' || (cur.status === 'pending' && cur.mode === 'edit')) {
         cur.mode = 'edit'; cur.pendingData = y;
         cur.history.push({ t: now.stamp, by: me.en, act: 'edit', note: y.reason || '' });
-        eff2 = start(cur, me, people, ['hr'], now.stamp);
+        eff2 = start(cur, me, people, flowOf(cur.type, y, now, cur, ['hr']), now.stamp);
       } else throw new Error('這張申請單目前不能修改');
       save(cur, false);
       effect(cur, eff2, now);

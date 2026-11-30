@@ -1,8 +1,30 @@
-/* 寶漾行政系統：手機通知（打卡提醒）。只負責收通知、顯示通知，不暫存網頁。 */
-importScripts('assets/push-config.js?v=2.7.1', 'assets/fb/firebase-app-compat.js', 'assets/fb/firebase-messaging-compat.js');
-(function () {
-  var c = self.BELLAMED_PUSH || {};
-  if (!c.apiKey || !c.projectId) return;
-  firebase.initializeApp({ apiKey: c.apiKey, projectId: c.projectId, messagingSenderId: c.messagingSenderId, appId: c.appId });
-  firebase.messaging(); // 後端送的是 webpush.notification，Firebase 會自動顯示；點通知打開網站
-})();
+/* 寶漾行政系統：手機通知（打卡提醒、公告）。只負責收通知、顯示通知，不暫存網頁。
+   App 開著時也一律跳出系統通知（不交給網頁處理）。 */
+self.addEventListener('install', function () { self.skipWaiting(); });
+self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
+
+self.addEventListener('push', function (e) {
+  var j = {};
+  try { j = e.data ? e.data.json() : {}; } catch (x) { j = { notification: { body: e.data ? e.data.text() : '' } }; }
+  var n = j.notification || {};
+  var data = j.data || {};
+  var link = data.link || (j.fcmOptions && j.fcmOptions.link) || (n.click_action) || self.registration.scope;
+  e.waitUntil(self.registration.showNotification(n.title || '寶漾行政系統', {
+    body: n.body || '', icon: n.icon || 'assets/icon-any-192.png', badge: 'assets/icon-any-192.png',
+    tag: n.tag || undefined, renotify: !!n.tag, data: { link: link }
+  }));
+});
+
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  var link = (e.notification.data && e.notification.data.link) || self.registration.scope;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (c.url.indexOf(self.registration.scope) === 0 && 'focus' in c) {
+        return c.focus().then(function (w) { return w && w.navigate ? w.navigate(link) : w; }).catch(function () { });
+      }
+    }
+    return self.clients.openWindow(link);
+  }));
+});

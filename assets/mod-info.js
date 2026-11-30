@@ -16,9 +16,8 @@
   function isRead(id, kind) { var r = readSet(); return !!(r[(kind || 'news') + ':' + id] || (!kind && r[id])); }
   // 排定時間：日期＋整點／半點
   function whenFields(p, val) {
-    var d = val ? val.slice(0, 10) : '', t = val ? val.slice(11, 16) : '09:00', opts = '';
-    for (var m = 0; m < 24 * 60; m += 30) { var v = ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2); opts += '<option' + (v === t ? ' selected' : '') + '>' + v + '</option>'; }
-    return '<input class="input" type="date" id="' + p + 'D" min="' + BM.today() + '" value="' + esc(d) + '" style="max-width:170px"><select class="input" id="' + p + 'T" style="max-width:100px">' + opts + '</select>';
+    var d = val ? val.slice(0, 10) : '', t = val ? val.slice(11, 16) : '09:00';
+    return '<input class="input" type="date" id="' + p + 'D" min="' + BM.today() + '" value="' + esc(d) + '" style="max-width:170px">' + BM.timeInput('id="' + p + 'T" style="max-width:100px"', t, { step: 30 });
   }
   function fmtWhen(v) { return v ? v.slice(5, 10).replace('-', '/') + ' ' + v.slice(11, 16) : ''; }
 
@@ -44,8 +43,7 @@
       if (bt.classList.contains('img')) get().then(function (u) { bt.style.backgroundImage = 'url("' + u + '")'; }).catch(function () { });
       // 照片預覽；PDF、Word、Excel 用 App 開啟或下載
       bt.onclick = function () {
-        BM.openFile({ name: bt.dataset.nm, mime: bt.dataset.mt }, function () { return BM.api(action, Object.assign({ token: token() }, extraOf(bt.dataset.nf))); },
-          function () { return BM.api(action, Object.assign({ token: token(), link: true }, extraOf(bt.dataset.nf))); })
+        BM.openFile({ name: bt.dataset.nm, mime: bt.dataset.mt }, function () { return BM.api(action, Object.assign({ token: token() }, extraOf(bt.dataset.nf))); })
           .catch(function (e) { BM.toast(e.message, true); });
       };
     });
@@ -193,9 +191,20 @@
   function bodyHtml(t) {
     return String(t || '').split(/\n{2,}/).map(function (p) { return '<p>' + BM.linkify(p).replace(/\n/g, '<br>') + '</p>'; }).join('');
   }
+  // 影片在畫面下方播放，後面的規章頁面照樣可以捲動；換頁就關掉
   function openVideo(d) {
-    BM.modal('<h2>' + esc(d.videoLabel || '觀看影片') + '</h2><div class="video-wrap in-modal"><iframe src="https://www.youtube-nocookie.com/embed/' + encodeURIComponent(d.video) +
-      '?rel=0&autoplay=1" title="' + esc(d.videoLabel || d.title) + '" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>', { wide: true });
+    var old = document.querySelector('.vdock');
+    if (old) old.remove();
+    var el = document.createElement('div');
+    el.className = 'vdock';
+    el.innerHTML = '<div class="vd-head"><b>' + esc(d.videoLabel || '觀看影片') + '</b><button type="button" class="vd-x" aria-label="關閉">×</button></div>' +
+      '<div class="video-wrap"><iframe src="https://www.youtube-nocookie.com/embed/' + encodeURIComponent(d.video) +
+      '?rel=0&autoplay=1&playsinline=1" title="' + esc(d.videoLabel || d.title) + '" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>';
+    document.body.appendChild(el);
+    document.body.classList.add('has-vdock');
+    var close = function () { el.remove(); document.body.classList.remove('has-vdock'); window.removeEventListener('hashchange', close); };
+    el.querySelector('.vd-x').onclick = close;
+    window.addEventListener('hashchange', close);
   }
   function renderDoc(root, id) {
     root.innerHTML = '<div id="modRules"><div class="card empty">讀取中…</div></div>';
