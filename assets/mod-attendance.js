@@ -88,7 +88,7 @@
   function stCell(d, mine) {
     if (d.status === 'before') return '';
     if (d.pendingFix) return '<span class="badge warn">審核中</span>';
-    if (d.status === 'abnormal') return '<span class="badge bad">異常</span>' + (mine ? '<button class="btn small" data-fix="' + esc(JSON.stringify(fixPrefill(d))) + '">申請補登</button>' : '');
+    if (d.status === 'abnormal') return (mine ? '<button class="btn small" data-fix="' + esc(JSON.stringify(fixPrefill(d))) + '">申請補登</button>' : '') + '<span class="badge bad">異常</span>';
     if (d.inFix || d.outFix) return '<span class="badge fix">已補登</span>';
     if (d.status === 'ok' && d.workday) return '<span class="badge">正常</span>';
     return '';

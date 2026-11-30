@@ -672,6 +672,23 @@ var ATT = (function () {
         }) };
       },
       saveFix: function (me, id, data) { return saveReq(me, id, 'fix', data); },
+      // 補做：審核中、但符合自動通過條件的當月補登（apply＝false 只列出，不改）
+      autoBackfill: function (staffId, apply) {
+        var now = env.now(), out = [];
+        reqs().slice().forEach(function (r0) {
+          if (r0.type !== 'fix' || r0.status !== 'pending' || r0.mode || (staffId && r0.staffId !== staffId)) return;
+          var r = reqById(r0.id);
+          if (!autoFix(r.data, now, r)) return;
+          out.push(en(r.staffId) + ' ' + head(r));
+          if (!apply) return;
+          r.history.push({ t: now.stamp, by: '系統', act: 'skip', note: AUTO_NOTE + '（補做）' });
+          var eff = finish(r, now.stamp);
+          save(r, false);
+          effect(r, eff, now);
+          env.audit('系統', '補登自動通過（補做）', en(r.staffId) + ' ' + summary(r));
+        });
+        return out;
+      },
       saveLeave: function (me, id, data) { return saveReq(me, id, 'leave', data); },
       saveOt: function (me, id, data) { return saveReq(me, id, 'ot', data); },
       cancel: function (me, id) {
