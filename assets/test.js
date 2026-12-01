@@ -235,6 +235,78 @@
     caseUpload: function (d) { var id = 'cf' + (++caseSeq); CASE_FILES[id] = { name: d.name, mime: d.mimeType, base64: d.base64 }; return { id: id, name: d.name, mime: d.mimeType }; },
     caseFile: function (d) { return CASE_FILES[d.fileId] || fail('測試附件只在上傳的那個分頁看得到'); }
   };
+  // ---- 設備維修（測試）：只存在這台裝置，不會寫進正式的報修試算表、不發 LINE ----
+  var REPAIR_KEY = 'bellamed.test.repair', REPAIR_NO = ['報廢取回', '報廢不取回', '汰舊換新'];
+  var REPAIRS = (function () { try { return JSON.parse(localStorage.getItem(REPAIR_KEY) || '[]'); } catch (e) { return []; } })();
+  function saveRepairs() { try { localStorage.setItem(REPAIR_KEY, JSON.stringify(REPAIRS)); } catch (e) { } }
+  function rpStatus(r) {
+    var no = REPAIR_NO.indexOf(r['確認維修']) >= 0;
+    if (/^done$/i.test(r['完成'] || '') || r['寄回日期'] || no) return { key: 'closed', label: no ? '不維修' : '已結案' };
+    if (r['申報類別'] === '耗材') return r['mPXR'] ? { key: 'closed', label: '已結案' } : { key: 'report', label: '待申報' };
+    if (r['完修取件']) return { key: 'back', label: '待寄回' };
+    if (r['確認維修'] || r['議價結果']) return { key: 'fix', label: '維修中' };
+    if (r['建議報價']) return { key: 'reply', label: '待業務回報' };
+    if (r['mPXR'] || r['MDT報價']) return { key: 'quote', label: '待報價' };
+    return { key: 'report', label: '待申報' };
+  }
+  function rpSteps(r) {
+    var st = rpStatus(r).key, cons = r['申報類別'] === '耗材', no = REPAIR_NO.indexOf(r['確認維修']) >= 0;
+    var names = cons ? ['報修', '申報', '結案'] : ['報修', '申報', '報價', '確認維修', '完修', '寄回'];
+    var reached = cons ? { report: 1, closed: 3 }[st] : { report: 1, quote: 2, reply: 3, fix: 4, back: 5, closed: 6 }[st];
+    return names.map(function (n, i) {
+      if (no && i === 3) return { act: '不維修', state: 'bad', date: '', who: '' };
+      if (no && i > 3) return { act: n, state: 'todo', date: '', who: '' };
+      return { act: n, state: i < reached ? 'done' : i === reached ? 'cur' : 'todo', date: i === 0 ? String(r['時間戳記']).slice(5) : '', who: '' };
+    });
+  }
+  function rpMine(r, s) { return String(r['填寫人'] || '').toLowerCase().indexOf(s.en.toLowerCase()) >= 0; }
+  function rpView(r, full) {
+    var st = rpStatus(r);
+    var v = { id: r.id, status: st.key, statusLabel: st.label, model: r['型號'], serial: r['序號/批號'], hospital: r['使用醫院'], reporter: r['填寫人'], date: r['時間戳記'], kind: r['申報類別'] };
+    if (full) { v.steps = rpSteps(r); v.fields = {}; Object.keys(r).forEach(function (k) { if (k !== 'id' && r[k] && k !== 'MDT報價') v.fields[k] = r[k]; }); v.mdtQuoted = !!r['MDT報價']; }
+    return v;
+  }
+  var RP_FORM = null;
+  var REPAIR_H = {
+    // 欄位設定直接問正式後端（只讀，不寫資料）
+    repairForm: function () { return RP_FORM || BM.realApi('repairForm', { token: ADMIN }).then(function (f) { RP_FORM = f; return f; }); },
+    repairSubmit: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      var r = JSON.parse(JSON.stringify(d.data || {}));
+      r.id = 'tr' + Date.now(); r['填寫人'] = s.en + '（測試）'; r['時間戳記'] = stamp().slice(0, 10).replace(/-/g, '/');
+      REPAIRS.push(r); saveRepairs();
+      BM.toast('（測試）正式版會寫進報修試算表，並用報修 LINE 帳號通知群組');
+      return { ok: true };
+    },
+    repairList: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      var hr = s.role === 'admin';
+      var list = REPAIRS.filter(function (r) { return hr || rpMine(r, s); }).map(function (r) { return rpView(r); }).reverse();
+      var closed = list.filter(function (x) { return x.status === 'closed'; });
+      return { hr: hr, open: list.filter(function (x) { return x.status !== 'closed'; }), closed: d.done ? closed : [], closedCount: closed.length };
+    },
+    repairGet: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      var r = REPAIRS.filter(function (x) { return x.id === d.id; })[0];
+      if (!r || (s.role !== 'admin' && !rpMine(r, s))) return fail('找不到這筆報修');
+      var v = rpView(r, true); v.hr = s.role === 'admin'; v.canReply = rpMine(r, s) && rpStatus(r).key === 'reply';
+      return v;
+    },
+    repairUpdate: function (d) {
+      var s = userFrom(d.token); if (!s || s.role !== 'admin') return authFail();
+      var r = REPAIRS.filter(function (x) { return x.id === d.id; })[0]; if (!r) return fail('找不到這筆報修');
+      Object.keys(d.values || {}).forEach(function (k) { if (k === 'MDT報價' && !d.values[k]) return; r[k] = String(d.values[k] || '').replace(/-/g, '/'); });
+      saveRepairs();
+      return REPAIR_H.repairGet(d);
+    },
+    repairReply: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      var r = REPAIRS.filter(function (x) { return x.id === d.id; })[0]; if (!r || !rpMine(r, s)) return fail('只能回報自己的報修');
+      if (d.repair) { r['議價結果'] = d.price; r['確認維修'] = '維修'; } else r['確認維修'] = d.option;
+      saveRepairs();
+      return REPAIR_H.repairGet(d);
+    }
+  };
   var TEST_PDF = btoa('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 44>>stream\nBT /F1 24 Tf 200 420 Td (TEST ONLY) Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF');
 
   var H = {
@@ -283,7 +355,7 @@
       var s = userFrom(d.token);
       if (!s) return authFail();
       var me = meView(s);
-      var M = { events: ['醫學會', '🏥', true], repair: ['設備維修', '🔧'], training: ['教育訓練', '🎓'], attendance: ['出勤管理', '⏰', true],
+      var M = { events: ['醫學會', '🏥', true], repair: ['設備維修', '🔧', true], training: ['教育訓練', '🎓'], attendance: ['出勤管理', '⏰', true],
         apply: ['申請與通報', '📝', true], assets: ['辦公設備管理', '🖨️'], news: ['公告', '📢', true], rules: ['規章', '📘', true] };
       var groups = [['業務事項', ['events', 'repair', 'training']], ['行政事項', ['attendance', 'apply', 'assets']], ['公司資訊', ['news', 'rules']]];
       var canEv = me.pages.events || me.pages.records || me.pages.corrections;
@@ -450,6 +522,7 @@
     });
     Object.keys(AM.handlers).forEach(function (k) { H[k] = AM.handlers[k]; });
     Object.keys(CASE_H).forEach(function (k) { H[k] = CASE_H[k]; });
+    Object.keys(REPAIR_H).forEach(function (k) { H[k] = REPAIR_H[k]; });
     fillSwitcher();
     return AM;
   }

@@ -940,3 +940,19 @@ td.ad-st .att-reason { display: block; }
 .att-day.v2 .ad-t { font-variant-numeric: tabular-nums; }
 .att-day.v2.off .ad-t { color: var(--muted); }
 @media (max-width: 520px) { .att-day.v2 { gap: 4px 6px; } .att-day.v2 .ad-st { flex-wrap: nowrap; gap: 4px; } .att-day.v2 .ad-st .btn.small { padding: 5px 8px; font-size: 12.5px; white-space: nowrap; } .att-day.v2 .badge { white-space: nowrap; } }
+
+/* 設備維修 */
+.rp-form { max-width: 760px; }
+.rp-sec + .rp-sec { margin-top: 14px; }
+.rp-sh { font-weight: 700; color: var(--brand); margin: 2px 0 4px; }
+.rp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.rp-f.wide { grid-column: 1 / -1; }
+@media (max-width: 520px) { .rp-grid { grid-template-columns: 1fr; } }
+.rp-opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rp-opts button { border: 1px solid var(--line); background: #fff; border-radius: 16px; padding: 6px 12px; font: inherit; font-size: 14px; cursor: pointer; color: inherit; }
+.rp-opts button.on { border-color: var(--brand); background: #f0fdfa; color: var(--brand); font-weight: 700; }
+.rp-opts .rp-other { flex: 1; min-width: 120px; }
+.rp-seg { max-width: 360px; margin-bottom: 10px; }
+.rp-more { margin-top: 10px; }
+.rp-more summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+.badge.blue { background: #e0f2fe; color: #075985; }

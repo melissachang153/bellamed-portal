@@ -15,6 +15,7 @@
     var S = {
       events: [['events', '活動報名'], ['records', '參加紀錄'], ['history', '歷年活動']].concat(isAdmin() ? [['settings', '設定']] : []),
       attendance: [['detail', '出勤明細'], ['apply', '休假申請']].concat(isHR() ? [['settings', '出勤設定']] : []),
+      repair: [['apply', '申請報修'], ['status', '進度查詢']],
       settings: [['staff', '人員'], ['perm', '選單與權限'], ['line', 'LINE 與推播'], ['fb', '問題回報']]
     };
     return S[key] || [];
