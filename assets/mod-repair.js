@@ -27,7 +27,7 @@
 
   // ======================= 申請報修 =======================
   var SEC = { p: '產品', d: '損壞情況', t: '測試', s: '調度及完修' };
-  var PH = { 'mPXR 單號': 'Neuro 填寫，其他寫 NA', '備機序號': '沒有寫 NA', '測試使用儀器序號': '和損壞時使用的儀器不同' };
+  var PH = { 'mPXR 自行申報單號': 'Neuro 填寫，其他寫 NA', '備機序號': '沒有寫 NA', '測試使用儀器序號': '和損壞時使用的儀器不同' };
   function fieldHtml(f) {
     var id = 'rf_' + REPAIR_IDX[f.k];
     var lab = '<label class="f" for="' + id + '">' + esc(f.k) + '</label>';
@@ -128,23 +128,38 @@
     title('<a class="crumb" href="#/repair/status">進度查詢 ›</a>' + esc(v.model));
     var F = await getForm();
     var box = $('#modRepair');
-    var order = ['填寫人', '時間戳記'].concat(F.fields.map(function (f) { return f.k; })).concat(F.hrFields.map(function (f) { return f.k; }));
-    var seen = {}, rows = [];
-    order.concat(Object.keys(v.fields)).forEach(function (k) {
-      if (seen[k] || !v.fields[k] || k === '電子郵件地址') return;
-      seen[k] = 1;
-      rows.push('<tr><td class="k">' + esc(k) + '</td><td>' + esc(v.fields[k]) + '</td></tr>');
-    });
-    rows.push('<tr><td class="k">美敦力報價</td><td>' + (v.mdtQuoted ? '已報價' : '尚未報價') + '</td></tr>');
-    box.innerHTML = '<div class="card" style="max-width:760px"><div class="rh" style="display:flex;gap:10px;align-items:center"><b style="flex:1;font-size:16px">' + esc(v.model + '・' + v.serial) + '</b>' + chip(v) + '</div>' +
+    // 分區塊顯示（沒填的欄位不顯示；整塊沒資料就不顯示）
+    var fv = Object.assign({}, v.fields);
+    fv['美敦力報價'] = v.mdtQuoted ? '已報價' : '尚未報價';
+    var WIDE = { '損壞情況': 1, '原主機+舊耗材  測試結果': 1, '原主機+新耗材  測試結果': 1, '新主機+舊耗材  測試結果': 1, '新主機+新耗材  測試結果': 1 };
+    var SECS = [
+      ['產品', ['申報類別', '型號', '序號/批號', '財產所屬', '保固', 'mPXR 自行申報單號']],
+      ['損壞情況', ['使用醫院', '使用醫師', '填寫人', '損壞日期', '損壞時間', '病患損傷或死亡', '損壞情況']],
+      ['測試', ['是否做測試', '測試使用儀器型號', '測試使用儀器序號', '測試用耗材型號', '測試用耗材批號', '原主機+舊耗材  測試結果', '原主機+新耗材  測試結果', '新主機+舊耗材  測試結果', '新主機+新耗材  測試結果']],
+      ['調度及完修', ['維修文件', '完修寄回', '調度備機', '備機序號']],
+      ['報價與維修', ['美敦力報價', 'mPXR', 'MDT報價單', '建議報價', '建議底價', '議價結果', '確認維修', '保固期', '獎金', '完修取件', '寄回日期', '發票號碼', '發票日期', '完成']]
+    ];
+    var used = { '時間戳記': 1, '電子郵件地址': 1 };
+    SECS.forEach(function (s) { s[1].forEach(function (k) { used[k] = 1; }); });
+    var other = Object.keys(fv).filter(function (k) { return !used[k]; });
+    if (other.length) SECS.push(['其他', other]);
+    var sec = function (s) {
+      var items = s[1].filter(function (k) { return fv[k]; });
+      if (!items.length) return '';
+      return '<div class="card rp-box"><div class="rp-sh">' + esc(s[0]) + '</div><div class="rp-kv' + (s[0] === '測試' || s[0] === '調度及完修' ? ' two' : '') + '">' + items.map(function (k) {
+        return '<div class="' + (WIDE[k] ? 'w' : '') + '"><small>' + esc(k) + '</small><span>' + esc(fv[k]) + '</span></div>';
+      }).join('') + '</div></div>';
+    };
+    var pair = sec(SECS[2]) + sec(SECS[3]);
+    var detail = sec(SECS[0]) + sec(SECS[1]) + (pair ? '<div class="rp-pair">' + pair + '</div>' : '') + SECS.slice(4).map(sec).join('');    box.innerHTML = '<div class="card rp-head"><div class="rh" style="display:flex;gap:10px;align-items:center"><b style="flex:1;font-size:16px">' + esc(v.model + '・' + v.serial) + '</b>' + chip(v) + '</div>' +
       BM.steps(v.steps) +
       (v.hr ? '<div class="btn-row"><button class="btn" id="rpEdit">更新進度</button></div>' : '') + '</div>' +
-      (v.canReply ? '<div class="card rp-reply" style="max-width:760px"><div class="rp-sh">回報議價結果</div>' +
+      (v.canReply ? '<div class="card rp-reply rp-head"><div class="rp-sh">回報議價結果</div>' +
         '<div class="rp-opts" id="rpYes"><button type="button" data-v="1" class="on">維修</button><button type="button" data-v="0">不維修</button></div>' +
         '<div id="rpYesBox"><label class="f" for="rpPrice">議價結果（金額）</label><input class="input" id="rpPrice" inputmode="numeric" maxlength="50"></div>' +
         '<div id="rpNoBox" hidden><label class="f">處理方式</label><div class="rp-opts" id="rpNo">' + F.noOptions.map(function (o) { return '<button type="button" data-v="' + esc(o) + '">' + esc(o) + '</button>'; }).join('') + '</div></div>' +
         '<div class="btn-row"><button class="btn block" id="rpReplyOk">送出</button></div></div>' : '') +
-      '<div class="card" style="max-width:760px"><table class="frm"><tbody>' + rows.join('') + '</tbody></table></div>';
+      '<div class="rp-detail">' + detail + '</div>';
     if ($('#rpEdit', box)) $('#rpEdit', box).onclick = function () { openEdit(v, F); };
     if (v.canReply) {
       var yes = true, opt = '';

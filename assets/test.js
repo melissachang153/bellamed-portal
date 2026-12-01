@@ -256,7 +256,8 @@
     return names.map(function (n, i) {
       if (no && i === 3) return { act: '不維修', state: 'bad', date: '', who: '' };
       if (no && i > 3) return { act: n, state: 'todo', date: '', who: '' };
-      return { act: n, state: i < reached ? 'done' : i === reached ? 'cur' : 'todo', date: i === 0 ? String(r['時間戳記']).slice(5) : '', who: '' };
+      var dt = i === 0 ? r['時間戳記'] : !cons && i === 4 ? r['完修取件'] : !cons && i === 5 ? r['寄回日期'] : '';
+      return { act: n, state: i < reached ? 'done' : i === reached ? 'cur' : 'todo', date: String(dt || '').slice(5), who: '' };
     });
   }
   function rpMine(r, s) { return String(r['填寫人'] || '').toLowerCase().indexOf(s.en.toLowerCase()) >= 0; }
