@@ -327,9 +327,11 @@
   (function () {
     if (document.getElementById('caseDocCss')) return;
     var st = document.createElement('style'); st.id = 'caseDocCss';
-    st.textContent = '.doc{font-size:14px;line-height:1.7;color:#111}.doc h3{text-align:center;margin:0 0 4px;font-size:18px}.doc .sub{text-align:center;color:#555;font-size:12px;margin-bottom:10px}' +
-      '.doc table{width:100%;border-collapse:collapse;margin:6px 0}.doc td,.doc th{border:1px solid #999;padding:6px 8px;vertical-align:top;text-align:left}.doc td.k{width:120px;background:#f5f5f5}' +
-      '.doc .sig{max-height:60px;max-width:100%;width:auto;height:auto;display:block}.doc .end{text-align:right;margin-top:16px}.doc .small{font-size:12px;color:#444}.doc .pre{white-space:pre-wrap}' +
+    // 文件版面沿用手冊表格（style.css 的 .manual table.mt）；這裡只補簽名圖與換行
+    st.textContent = '.manual.doc{max-width:none;color:#111}.manual.doc h3{margin-top:0}.doc .pre{white-space:pre-wrap}' +
+      '.say{font-size:18px;line-height:1.9}.say h3{color:var(--brand);font-size:20px;margin:0 30px 4px 0}.say h4{font-size:17px;margin:14px 0 4px;color:#1f4e79}.say ol,.say ul{padding-left:24px;margin:4px 0}.say li{margin:6px 0}.say .cue{font-size:13px;color:var(--muted);margin:0 0 8px}' +
+      '.say-res label{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin:6px 0}.say-res input{margin-top:9px;transform:scale(1.3)}.say-res small{font-size:14px;color:var(--muted)}' +
+      '.doc .sig{max-height:60px;max-width:100%;width:auto;height:auto;display:block}.doc .sig-inline .sig{display:inline-block;vertical-align:middle;max-height:44px}' +
       '.sig-wrap{position:fixed;inset:0;z-index:9999;background:#fff;display:flex;flex-direction:column;padding:10px 10px calc(10px + env(safe-area-inset-bottom))}' +
       '.sig-top{display:flex;justify-content:space-between;color:var(--brand);font-size:14px;padding:4px 2px}.sig-top span{color:var(--muted)}' +
       '.sig-area{flex:1 1 0;min-height:0;position:relative}.sig-wrap canvas{position:absolute;inset:0;width:100%;height:100%;border:1px dashed var(--line);border-radius:10px;touch-action:none;background:#fff}.sig-btns{flex:none}.sig-btns{display:flex;gap:8px;justify-content:flex-end;padding-top:8px}' +
@@ -337,13 +339,20 @@
       '.flow-t th{color:var(--muted);font-weight:400;font-size:12px}.flow-t .sub td{background:#fafcfb;font-size:12px}.flow-t tr.opt>td:nth-child(-n+3){color:#9aa4a0}.flow-t .btn{padding:4px 10px;font-size:12px;margin:1px;min-height:0}' +
       '.flow-t .tag{font-size:11px;background:var(--brand-2);color:var(--brand);border-radius:5px;padding:1px 6px;margin-left:4px;white-space:nowrap}.fd-ok{color:var(--brand);font-weight:600}.fd-due{color:var(--warn);font-weight:600}.fd-late{color:var(--bad);font-weight:600}' +
       '.doc-list .req-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.doc-list .req-row b{flex:1}.cf-form .opts{display:flex;flex-wrap:wrap;gap:4px 14px}.cf-form .opts label{display:inline-flex;gap:6px;align-items:center}' +
-      '@media print{body.print-doc>*:not(.modal-wrap){display:none!important}body.print-doc .modal-wrap{position:static;background:none;display:block;padding:0}body.print-doc .modal{box-shadow:none;max-width:none;width:auto;max-height:none;overflow:visible;padding:0}body.print-doc .modal-x,body.print-doc .no-print{display:none!important}}';
+      '@media print{body.print-doc>*:not(.modal-wrap){display:none!important}body.print-doc .modal-wrap{position:static;background:none;display:block;padding:0}body.print-doc .modal{box-shadow:none;max-width:none;width:auto;max-height:none;overflow:visible;padding:0}body.print-doc .modal-x,body.print-doc .no-print{display:none!important}body.print-doc .manual table.mt td,body.print-doc .manual table.mt th{-webkit-print-color-adjust:exact;print-color-adjust:exact}body.print-doc .manual table.mt tr{break-inside:avoid}}';
     document.head.appendChild(st);
   })();
-  function sigImg(S, slot) { return S && S[slot] ? '<img class="sig" src="' + S[slot] + '" alt="簽名">' : '<div style="height:40px"></div>'; }
+  // ---------- 表 1–6 列印版：版面、欄位、勾選項目與「規章與 SOP」手冊裡的表格相同 ----------
+  function sigImg(S, slot) { return S && S[slot] ? '<img class="sig" src="' + S[slot] + '" alt="簽名">' : ''; }
+  function ck(on, t) { return (on ? '■ ' : '□ ') + t; }
+  function cks(list, cur, multi) { return list.map(function (x) { var on = multi ? (cur || []).indexOf(x[0]) >= 0 : cur === x[0]; return ck(on, x[1]); }).join('　'); }
+  var BLANK = '民國＿＿＿年＿＿＿月＿＿＿日';
+  function rocB(s) { return s ? roc(s) : BLANK; }
+  // 送達紀錄（手冊：親自交付／Email／掛號郵寄；網站送達另加一格）
   function deliver(d, S, slot) {
-    return '<p class="small">送達紀錄：' + Object.keys(CL.via).map(function (k) { return (d.via === k ? '■ ' : '□ ') + CL.via[k]; }).join('　') +
-      '　送達日期：' + (S && S['_t_' + slot] ? ymd(S['_t_' + slot]) : '＿＿＿＿') + '</p><table><tr><td class="k">收受人簽名</td><td>' + sigImg(S, slot) + '</td></tr></table>';
+    var t = S && S['_t_' + slot];
+    return '<p class="fine">送達紀錄：' + cks([['site', '網站'], ['hand', '親自交付'], ['email', 'Email'], ['mail', '掛號郵寄']], d.via || 'site') +
+      '　　送達日期：' + (t ? ymd(t) : '＿＿＿＿＿＿') + '　　收受人簽名：' + (sigImg(S, slot) ? '<span class="sig-inline">' + sigImg(S, slot) + '</span>' : '＿＿＿＿＿＿') + '</p>';
   }
   // c：案件；d：文件；S：簽名圖 { 位置: dataUrl, _t_位置: 簽名時間 }
   function docHtml(c, d, S) {
@@ -351,82 +360,109 @@
     // 正式文件上的姓名用中文（後端只給這份文件裡出現的人）
     var Z = c.zh || {}, zh = function (n) { n = String(n || '').trim(); return Z[n] || n; };
     var who = zh(c.role === 'receiver' ? c.applicant : (A.me && A.me.name) || '');
-    var tail = '<div class="end">' + esc(org) + '　敬啟<br>' + roc(d.t) + '</div>';
-    var box = function (map, cur, multi) { return Object.keys(map).map(function (k) { var on = multi ? (cur || []).indexOf(k) >= 0 : cur === k; return (on ? '■ ' : '□ ') + esc(map[k]); }); };
+    var tail = '<p class="right">' + esc(org) + '　敬啟<br>' + rocB(d.t) + '</p>';
+    var head = function (t) { return '<h3>' + t + '</h3>'; };
+    var wrap = function (h) { return '<div class="manual doc">' + h + '</div>'; };
+    var tr = function (k, v, cls) { return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + k + '</td><td colspan="3">' + v + '</td></tr>'; };
     if (d.type === 't1') {
       var x = c.data || {}, f = x.flow || {};
       if (c.kind === 'notice') {
-        return '<div class="doc"><h3>職場霸凌知悉通報單</h3><div class="sub">案件編號：' + esc(no) + '｜機密</div><table>' +
-          '<tr><td class="k">通報人</td><td>' + esc(who) + '</td><td class="k">知悉日期</td><td>' + ymd(x.knownDate) + '</td></tr>' +
-          '<tr><td class="k">疑似被霸凌者</td><td>' + esc(zh(x.victim)) + '</td><td class="k">疑似行為人</td><td>' + esc(zh(x.actor)) + '</td></tr>' +
-          '<tr><td class="k">事件概述</td><td colspan="3" class="pre">' + esc(x.story) + '</td></tr><tr><td class="k">當事人意願</td><td colspan="3">' + esc(CL.will[x.will] || '') + '</td></tr>' +
-          '<tr><td class="k">通報人簽名</td><td colspan="3">' + sigImg(S, 'rec.a') + '</td></tr></table></div>';
+        return wrap(head('附件二　職場霸凌知悉通報單') + '<p class="fine">案件編號：' + esc(no) + '｜本表內容依法保密，請勿影印、轉傳。</p><table class="mt form">' +
+          '<tr><td>通報人</td><td>' + esc(who) + '</td><td>部門／職稱</td><td></td></tr>' +
+          '<tr><td>通報日期</td><td>' + roc(c.createdAt) + '</td><td>知悉日期</td><td>' + rocB(x.knownDate) + '</td></tr>' +
+          tr('知悉方式', cks([['self', '當事人主動反映'], ['noticed', '自行察覺']], x.how) + '　' + ck(x.how === 'told', '他人告知（告知人：' + esc(x.teller || '　　　　') + '）')) +
+          '<tr><td>疑似被霸凌者</td><td>' + esc(zh(x.victim)) + '</td><td>部門／職稱</td><td></td></tr>' +
+          '<tr><td>疑似行為人</td><td>' + esc(zh(x.actor)) + '</td><td>部門／職稱</td><td></td></tr>' +
+          tr('發生頻率', cks([['single', '單一事件（情節重大）'], ['frequent', '近期頻繁發生'], ['long', '長期持續累積']], x.freq)) +
+          tr('已知證據', cks([['email', 'Email'], ['chat', '通訊軟體對話'], ['meeting', '會議紀錄'], ['record', '錄音'], ['witness', '目擊者'], ['other', '其他：']], x.evidence, true)) +
+          tr('事件概述<small>時間、地點、經過、目擊者；不足請另附頁</small>', '<div class="pre">' + esc(x.story) + '</div>', 'tall') +
+          tr('當事人意願', cks([['complain', '願意提出申訴'], ['mediate', '希望協調'], ['adjust', '僅希望調整工作安排'], ['none', '暫無意願'], ['notasked', '尚未詢問']], x.will)) +
+          tr('已採取的暫時措施', cks([['none', '無'], ['seat', '調整座位'], ['schedule', '調整班表／匯報對象'], ['resource', '告知外部資源'], ['other', '其他：' + esc(x.measureOther || '')]], x.measures, true)) +
+          tr('是否需迴避', ck(x.avoid !== 'yes', '否') + '　' + ck(x.avoid === 'yes', '是，原因：' + esc(x.avoidNote || ''))) +
+          tr('通報人簽名', sigImg(S, 'rec.a')) +
+          tr('HR 收件欄', '收件日期：' + (c.receivedAt ? roc(c.receivedAt) : '　　年　　月　　日') + '　收件人：＿＿＿＿　案件編號：' + esc(no)) + '</table>');
       }
-      return '<div class="doc"><h3>表 1　職場霸凌申訴紀錄表</h3><div class="sub">案件編號：' + esc(no) + '｜機密</div><table>' +
-        '<tr><td class="k">申訴日期</td><td>' + roc(c.createdAt) + '</td><td class="k">申訴方式</td><td>' + esc(CL.method[f.method || 'online']) + '</td></tr>' +
-        '<tr><td class="k">申訴人</td><td>' + esc(who) + '</td><td class="k">聯絡電話</td><td>' + esc(x.phone) + '</td></tr>' +
-        '<tr><td class="k">被申訴人</td><td colspan="3">' + esc(zh(x.accused)) + '</td></tr><tr><td class="k">發生頻率</td><td colspan="3">' + esc(LBL.freq[x.freq] || '') + '</td></tr>' +
-        '<tr><td class="k">行為樣態</td><td colspan="3">' + esc(many(x.patterns, LBL.patterns) + (x.patternOther ? '：' + x.patternOther : '')) + '</td></tr>' +
-        '<tr><td class="k">申訴事實內容</td><td colspan="3" class="pre">' + esc(x.story) + '</td></tr>' +
-        '<tr><td class="k">相關證據</td><td colspan="3">' + esc(many(x.evidence, LBL.evidence) + (x.evidenceNote ? '：' + x.evidenceNote : '')) + '</td></tr>' +
-        '<tr><td class="k">申訴人需求</td><td colspan="3">' + esc(many(x.wants, LBL.wants) + (x.wantOther ? '：' + x.wantOther : '')) + '</td></tr>' +
-        '<tr><td class="k">確認方式</td><td colspan="3">以上紀錄經申訴人閱覽，確認內容無誤。■ 已告知個人資料蒐集目的</td></tr>' +
-        '<tr><td class="k">申訴人簽名</td><td>' + sigImg(S, 'rec.a') + '</td><td class="k">紀錄人簽名</td><td>' + sigImg(S, 'rec.r') + '</td></tr></table></div>';
+      var m = f.method || 'online';
+      var wantMap = { adjust: 'sep', client: 'sep', resource: 'res', mediate: 'med', investigate: 'inv', record: 'keep', other: 'other' };
+      var wants = (x.wants || []).map(function (k) { return wantMap[k]; });
+      return wrap(head('表 1　職場霸凌申訴紀錄表') + '<p class="fine">案件編號：' + esc(no) + '｜機密</p><table class="mt form">' +
+        '<tr><td>申訴日期</td><td>' + roc(c.createdAt) + '</td><td>申訴方式</td><td>' + ck(m === 'email', 'Email') + ' ' + ck(m === 'phone', '電話') + ' ' + ck(m === 'online', '書面') + ' ' + ck(m === 'oral', '口頭') + ' ' + ck(m === 'notice', '主管通報') + '</td></tr>' +
+        '<tr><td>申訴人姓名</td><td>' + esc(who) + '</td><td>服務單位／職稱</td><td></td></tr>' +
+        tr('住居所', '') + tr('聯絡電話', esc(x.phone)) +
+        tr('代理人（如有）', '姓名：　　　　住居所：　　　　電話：　　　　□ 已附委任書') +
+        '<tr><td>被申訴人姓名</td><td>' + esc(zh(x.accused)) + '</td><td>服務單位／職稱</td><td></td></tr>' +
+        tr('發生頻率', cks([['single', '單一事件（情節重大）'], ['frequent', '近期頻繁發生'], ['long', '長期持續累積']], x.freq)) +
+        tr('行為樣態', cks([['isolate', '排擠孤立'], ['obstruct', '阻礙工作'], ['power', '權力欺壓'], ['rumor', '散布謠言／揭露隱私'], ['other', '其他：' + esc(x.patternOther || '')]], x.patterns, true)) +
+        tr('申訴事實內容<small>時間、地點、經過；不足請另附頁</small>', '<div class="pre">' + esc([x.period ? '時間：' + x.period : '', x.place ? '地點：' + x.place : '', x.story].filter(Boolean).join('\n')) + '</div>', 'tall') +
+        tr('相關證據', cks([['email', 'Email'], ['chat', '通訊軟體對話紀錄'], ['meeting', '會議紀錄'], ['record', '錄音'], ['photo', '照片／影片']], x.evidence, true) + '　' + ck(x.medConsent, '就醫／諮商證明（須書面同意）') + '　' + ck((x.evidence || []).indexOf('other') >= 0 || x.evidenceNote, '其他：' + esc(x.evidenceNote || ''))) +
+        tr('申訴人需求', cks([['sep', '隔離措施'], ['res', '諮詢資源'], ['med', '協調（須雙方同意）'], ['inv', '調查'], ['keep', '暫時僅留存紀錄（公司仍依法採取適當措施）'], ['other', '其他：' + esc(x.wantOther || '')]], wants, true)) +
+        tr('確認方式', '以上紀錄經 ' + ck(m === 'phone' || m === 'oral', '朗讀') + ' ' + ck(m !== 'phone' && m !== 'oral', '閱覽') + '，申訴人確認內容無誤。　■ 已告知個人資料蒐集目的') +
+        '<tr><td>申訴人簽名／蓋章</td><td>' + sigImg(S, 'rec.a') + '</td><td>紀錄人簽名</td><td>' + sigImg(S, 'rec.r') + '</td></tr></table>');
     }
     if (d.type === 't2') {
-      return '<div class="doc"><h3>表 2　申訴受理／不受理通知書</h3><p>' + esc(who) + ' 君　您好：</p><p>您於' + roc(d.filed) + '提出之職場霸凌申訴（案件編號 ' + esc(no) + '），本公司審查結果如下：</p>' +
-        (d.ok ? '<p>■ <b>予以受理。</b>本公司將依職場霸凌防治措施準則進行調查，並於收到申訴翌日起三個月內作成決定（必要時得延長一個月，並另行通知）。調查期間如有任何不利對待或需要協助，請隨時與受理窗口聯繫。</p>'
-          : '<p>■ <b>不予受理</b>，理由如下（準則第 10 條第 2 項）：</p><p>' + box(CL.reject, d.reasons, true).join('<br>') + '</p>') +
-        (d.note ? '<p>說明：' + nl(d.note) + '</p>' : '') + '<p>如您對本通知有疑問，或有其他需要協助之處，請洽受理窗口：' + esc(contact) + '。</p>' + tail + deliver(d, S, 'acc.rcpt') + '</div>';
+      var R = d.reasons || [], rs = [['notbully', '非屬職業安全衛生法第 22 條之 1 所稱職場霸凌事項'], ['nocontent', '無具體之內容'], ['noname', '未具真實姓名或足以辨別身分之資訊'], ['done', '同一事件已不受理或已作成終局實體處理'], ['withdrawn', '已撤回申訴'], ['expired', '已逾申訴期限']];
+      var cell = function (x) { return '<td>' + ck(!d.ok && R.indexOf(x[0]) >= 0, x[1]) + '</td>'; };
+      return wrap(head('表 2　申訴受理／不受理通知書') + '<p>' + esc(who) + ' 君　您好：</p><p>您於' + roc(d.filed) + '提出之職場霸凌申訴（案件編號 ' + esc(no) + '），本公司審查結果如下：</p>' +
+        '<p>' + ck(d.ok, '<b>予以受理。</b>') + '本公司將依職場霸凌防治措施準則進行調查，並於收到申訴翌日起三個月內作成決定（必要時得延長一個月，並另行通知）。調查期間如有任何不利對待或需要協助，請隨時與受理窗口聯繫。</p>' +
+        '<p>' + ck(!d.ok, '<b>不予受理</b>') + '，理由如下（準則第 10 條第 2 項）：</p><table class="mt two">' +
+        '<tr>' + cell(rs[0]) + cell(rs[1]) + '</tr><tr>' + cell(rs[2]) + cell(rs[3]) + '</tr><tr>' + cell(rs[4]) + cell(rs[5]) + '</tr>' +
+        '<tr class="tall"><td colspan="2">說明：' + nl(d.note) + '</td></tr></table>' +
+        '<p>如您對本通知有疑問，或有其他需要協助之處，請洽受理窗口：' + esc(contact) + '。</p>' + tail + deliver(d, S, 'acc.rcpt'));
     }
     if (d.type === 'ext') {
-      return '<div class="doc"><h3>決定期限延長通知</h3><p>' + esc(who) + ' 君　您好：</p><p>您提出之職場霸凌申訴（案件編號 ' + esc(no) + '），因下列原因無法於三個月內作成決定，依職場霸凌防治措施準則第 21 條延長一個月，預計於 ' + ymd(d.due) + ' 前作成決定。</p><p>原因：' + nl(d.note) + '</p>' + tail + '</div>';
+      return wrap(head('決定期限延長通知') + '<p>' + esc(who) + ' 君　您好：</p><p>您提出之職場霸凌申訴（案件編號 ' + esc(no) + '），因下列原因無法於三個月內作成決定，依職場霸凌防治措施準則第 21 條延長一個月，預計於' + roc(d.due) + '前作成決定。</p>' +
+        '<table class="mt form"><tr class="tall"><td>延長原因</td><td>' + nl(d.note) + '</td></tr></table>' + tail);
     }
     if (d.type === 't3') {
-      var iv = d.iv;
-      return '<div class="doc"><h3>表 3　調查訪談通知書</h3><p>' + esc(zh(iv.name)) + ' 君　您好：</p><p>本公司受理職場霸凌申訴案件（案件編號 ' + esc(no) + '），為釐清事實，敬請您出席訪談：</p><table>' +
-        '<tr><td class="k">您的身分</td><td>' + box(CL.ivRole, iv.role).join('　') + '</td></tr>' +
-        '<tr><td class="k">調查目的</td><td>釐清申訴事實，並給予當事人陳述意見及答辯之機會。</td></tr><tr><td class="k">時間</td><td>' + esc(whenTxt(iv.when)) + '</td></tr>' +
-        '<tr><td class="k">地點</td><td>' + esc(iv.place) + '</td></tr><tr><td class="k">訪談人</td><td>' + esc(zh(iv.by)) + '</td></tr>' +
-        '<tr><td class="k">不到場之影響</td><td>無正當理由拒絕配合調查，經通知限期配合仍未配合者，調查人員得不待您的陳述，逕行作成調查報告。</td></tr>' +
-        '<tr><td class="k">注意事項</td><td>1. 訪談將以錄音或錄影輔助並作成紀錄，受訪者不得自行錄音或錄影。<br>2. 訪談內容及當事人身分均予保密，請勿對外洩漏。<br>3. 如有相關資料，請於訪談時一併提供。<br>4. 如認為調查人員有應迴避情形，請以書面敘明原因及事實提出。<br>5. 調查過程不會安排當事人對質。</td></tr></table>' +
-        '<p>如時間無法配合，請按「改約時間」或與 HR 聯繫另約時間。</p>' + tail +
-        '<p class="small">送達紀錄：■ 網站　送達日期：' + (S && S['_t_' + d.slot] ? ymd(S['_t_' + d.slot]) : '＿＿＿＿') + '</p><table><tr><td class="k">收受人簽名</td><td>' + sigImg(S, d.slot) + '</td></tr></table></div>';
+      var iv = d.iv, p = String(iv.when || '').split('T'), wd = p[0] ? '日一二三四五六'[new Date(p[0] + 'T00:00:00').getDay()] : '　';
+      var hm = (p[1] || '').split(':'), before = p[0] ? new Date(Date.parse(p[0] + 'T00:00:00') - 86400000) : null;
+      return wrap(head('表 3　調查訪談通知書') + '<p>' + esc(zh(iv.name)) + ' 君　您好：</p><p>本公司受理職場霸凌申訴案件（案件編號 ' + esc(no) + '），為釐清事實，敬請您出席訪談：</p><table class="mt form">' +
+        '<tr><td>您的身分</td><td>' + cks([['applicant', '申訴人'], ['accused', '被申訴人'], ['witness', '關係人／證人']], iv.role) + '</td></tr>' +
+        '<tr><td>調查目的</td><td>釐清申訴事實，並給予當事人陳述意見及答辯之機會。</td></tr>' +
+        '<tr><td>時間</td><td>' + (p[0] ? roc(p[0]) + '（星期' + wd + '）' + (+hm[0]) + ' 時 ' + (hm[1] || '00') + ' 分' : '民國　　年　　月　　日（星期　　）　　時　　分') + '</td></tr>' +
+        '<tr><td>地點</td><td>' + esc(iv.place) + '</td></tr><tr><td>訪談人</td><td>' + esc(zh(iv.by)) + '</td></tr>' +
+        '<tr><td>不到場之影響</td><td>無正當理由拒絕配合調查，經通知限期配合仍未配合者，調查人員得不待您的陳述，逕行作成調查報告。</td></tr>' +
+        '<tr><td>注意事項</td><td>1. 訪談將以錄音或錄影輔助並作成紀錄，受訪者不得自行錄音或錄影。<br>2. 訪談內容及當事人身分均予保密，請勿對外洩漏。<br>3. 如有相關資料，請於訪談時一併提供。<br>4. 如認為調查人員有應迴避情形，請以書面敘明原因及事實提出。<br>5. 調查過程不會安排當事人對質。</td></tr></table>' +
+        '<p>如時間無法配合，請於' + (before ? (before.getMonth() + 1) + ' 月 ' + before.getDate() + ' 日' : '＿＿月＿＿日') + '前與 HR 聯繫另約時間。</p>' + tail + deliver({ via: 'site' }, S, d.slot));
     }
     if (d.type === 't4') {
       var v = d.iv, r = v.rec || {};
-      return '<div class="doc"><h3>表 4　調查訪談紀錄</h3><div class="sub">案件編號：' + esc(no) + '｜機密</div><table>' +
-        '<tr><td class="k">訪談日期</td><td>' + roc(r.date) + '</td><td class="k">訪談時間</td><td>' + esc((r.from || '') + ' 至 ' + (r.to || '')) + '</td></tr>' +
-        '<tr><td class="k">受訪者</td><td>' + esc(zh(v.name)) + '</td><td class="k">身分</td><td>' + esc(CL.ivRole[v.role]) + '</td></tr>' +
-        '<tr><td class="k">訪談人</td><td>' + esc(zh(v.by)) + '</td><td class="k">紀錄人</td><td>' + esc(zh(r.recorder)) + '</td></tr>' +
-        '<tr><td class="k">地點</td><td>' + esc(v.place) + '</td><td class="k">錄音／錄影檔名</td><td>' + esc(r.file || '') + '</td></tr>' +
-        '<tr><td class="k">事前告知</td><td colspan="3">' + box(CL.told, r.told, true).join('　') + '</td></tr>' +
-        '<tr><td class="k">問答紀錄</td><td colspan="3" class="pre">' + esc(r.qa) + '</td></tr><tr><td class="k">受訪者提供資料</td><td colspan="3">' + esc(r.provided || '') + '</td></tr>' +
-        '<tr><td class="k">確認</td><td colspan="3">以上紀錄經受訪者閱覽，確認內容無誤。</td></tr>' +
-        '<tr><td class="k">受訪者簽名</td><td>' + sigImg(S, 'iv.' + v.id + '.a') + '</td><td class="k">訪談人簽名</td><td>' + sigImg(S, 'iv.' + v.id + '.r') + '</td></tr></table></div>';
+      return wrap(head('表 4　調查訪談紀錄') + '<p class="fine">案件編號：' + esc(no) + '｜機密｜第 1 頁／共 1 頁</p><table class="mt form">' +
+        '<tr><td>訪談日期</td><td>' + rocB(r.date) + '</td><td>訪談時間</td><td>' + esc((r.from || '　：') + ' 至 ' + (r.to || '　：')) + '</td></tr>' +
+        '<tr><td>受訪者</td><td>' + esc(zh(v.name)) + '</td><td>身分</td><td>' + ck(v.role === 'applicant', '申訴人') + ' ' + ck(v.role === 'accused', '被申訴人') + '<br>' + ck(v.role === 'witness', '關係人／證人') + '</td></tr>' +
+        '<tr><td>訪談人</td><td>' + esc(zh(v.by)) + '</td><td>紀錄人</td><td>' + esc(zh(r.recorder)) + '</td></tr>' +
+        '<tr><td>地點</td><td>' + esc(v.place) + '</td><td>錄音／錄影檔名</td><td>' + esc(r.file || '') + '</td></tr>' +
+        tr('事前告知', cks([['purpose', '調查目的'], ['secret', '保密義務'], ['norec', '不得自行錄音錄影'], ['noretal', '禁止報復'], ['avoid', '迴避權利']], r.told, true)) +
+        tr('問答紀錄<small>不足請使用續頁，每頁由受訪者簽名</small>', '<div class="pre">' + esc(r.qa) + '</div>', 'tall') +
+        tr('受訪者提供資料', esc(r.provided || '')) + tr('確認', '以上紀錄經受訪者閱覽，確認內容無誤。') +
+        '<tr><td>受訪者簽名</td><td>' + sigImg(S, 'iv.' + v.id + '.a') + '</td><td>訪談人簽名</td><td>' + sigImg(S, 'iv.' + v.id + '.r') + '</td></tr></table>');
     }
     if (d.type === 't5') {
-      var el = d.el || {}, ap = d.appr;
-      return '<div class="doc"><h3>表 5　職場霸凌申訴調查報告</h3><div class="sub">案件編號：' + esc(no) + '｜機密</div><table>' +
-        '<tr><td class="k">一、案由及申訴要旨</td><td colspan="3" class="pre">' + esc(d.summary) + '</td></tr>' +
-        '<tr><td class="k">二、調查訪談過程</td><td colspan="3">' + ((d.process || []).map(function (p) { return ymd(p.date) + '　' + esc(zh(p.name)) + '（' + esc(CL.ivRole[p.role]) + '）' + esc(p.how); }).join('<br>') || '—') + '</td></tr>' +
-        '<tr><td class="k">三、陳述重點</td><td colspan="3" class="pre">（一）申訴人：' + esc(d.stmtA) + '\n（二）被申訴人：' + esc(d.stmtB) + '\n（三）關係人／證人：' + esc(d.stmtW) + '</td></tr>' +
-        '<tr><th>四、構成要件</th><th>認定</th><th colspan="2">理由與證據</th></tr>' +
-        CL.elem.map(function (e) { var x = el[e[0]] || {}; return '<tr><td>' + e[1] + '</td><td>' + box(CL.yesno, x.v).join(' ') + '</td><td colspan="2" class="pre">' + esc(x.why) + '</td></tr>'; }).join('') +
-        '<tr><td class="k">綜合審酌</td><td colspan="3" class="pre">' + esc(d.overall) + '</td></tr>' +
-        '<tr><td class="k">五、影響評估</td><td colspan="3" class="pre">申訴人身心影響：' + esc(d.impSelf) + '\n對工作、專案、客戶或業務：' + esc(d.impWork) + '\n對團隊或辦公室氣氛：' + esc(d.impTeam) + '\n流程或權責漏洞：' + esc(d.impGap) + '</td></tr>' +
-        '<tr><td class="k">六、調查結論</td><td colspan="3">' + box(CL.result, d.result).join('　') + '</td></tr>' +
-        '<tr><td class="k">七、處理建議</td><td colspan="3" class="pre">對行為人之懲戒或處理：' + esc(d.sugA) + '\n對申訴人之保護及協助：' + esc(d.sugB) + '\n預防措施改善建議：' + esc(d.sugC) + '</td></tr>' +
-        '<tr><td class="k">調查人簽名</td><td>' + sigImg(S, 'rp.i') + '</td><td class="k">日期</td><td>' + roc(d.sent || d.t) + '</td></tr>' +
-        '<tr><td class="k">核定</td><td colspan="3">' + (ap ? (ap.opinion === 'agree' ? '■ 同意調查結論　□ 其他意見' : '□ 同意調查結論　■ 其他意見：' + esc(ap.note)) : '□ 同意調查結論　□ 其他意見') + '</td></tr>' +
-        '<tr><td class="k">核定人簽名</td><td>' + sigImg(S, 'rp.k') + '</td><td class="k">日期</td><td>' + (ap ? roc(ap.t) : '') + '</td></tr></table></div>';
+      var el = d.el || {}, ap = d.appr, pr = d.process || [];
+      var prRows = pr.map(function (q) { return '<tr><td>' + ymd(q.date) + '</td><td>' + esc(zh(q.name)) + '</td><td>' + esc(CL.ivRole[q.role] || '') + '</td><td>' + esc(q.how) + '</td></tr>'; });
+      while (prRows.length < 5) prRows.push('<tr><td></td><td></td><td></td><td></td></tr>');
+      var yn = function (v2) { return ck(v2 === 'yes', '是') + '<br>' + ck(v2 === 'no', '否'); };
+      return wrap(head('表 5　職場霸凌申訴調查報告') + '<p class="fine">案件編號：' + esc(no) + '｜機密</p><table class="mt form">' +
+        '<tr class="tall"><td>一、案由及申訴要旨</td><td class="pre">' + esc(d.summary) + '</td></tr>' +
+        '<tr><td>二、調查訪談過程</td><td><table class="mt inner"><tr><th>日期</th><th>訪談對象</th><th>身分</th><th>方式</th></tr>' + prRows.join('') + '</table></td></tr>' +
+        '<tr class="tall"><td>三、當事人及相關人員陳述重點</td><td class="pre">（一）申訴人：' + esc(d.stmtA) + '\n\n（二）被申訴人：' + esc(d.stmtB) + '\n\n（三）關係人／證人：' + esc(d.stmtW) + '</td></tr>' +
+        '<tr><td>四、事實認定與理由</td><td><table class="mt inner"><tr><th>構成要件</th><th>認定</th><th>理由與證據</th></tr>' +
+        CL.elem.map(function (e) { var q = el[e[0]] || {}; return '<tr><td>' + e[1] + '</td><td>' + yn(q.v) + '</td><td class="pre">' + esc(q.why) + '</td></tr>'; }).join('') +
+        '</table><div class="pre">綜合審酌（背景、頻率、場所、動機、目的）：' + esc(d.overall) + '</div></td></tr>' +
+        '<tr><td>五、影響評估</td><td class="pre">申訴人身心影響（自評 1～5 分／就醫諮商情形）：' + esc(d.impSelf) + '\n\n對工作、專案、客戶或業務之影響：' + esc(d.impWork) + '\n\n對團隊或辦公室氣氛之影響：' + esc(d.impTeam) + '\n\n暴露之流程或權責漏洞（供準則§25 檢討）：' + esc(d.impGap) + '</td></tr>' +
+        '<tr><td>六、調查結論</td><td>' + cks([['yes', '申訴成立'], ['no', '申訴不成立'], ['malicious', '經證實申訴人惡意虛構事實']], d.result) + '</td></tr>' +
+        '<tr><td>七、處理建議</td><td class="pre">對行為人之懲戒或處理：' + esc(d.sugA) + '\n\n對申訴人之保護及協助：' + esc(d.sugB) + '\n\n預防措施改善建議：' + esc(d.sugC) + '</td></tr>' +
+        '<tr><td>調查人簽名／日期</td><td>' + sigImg(S, 'rp.i') + (d.sent ? roc(d.sent) : '') + '</td></tr>' +
+        '<tr><td>核定</td><td>' + ck(ap && ap.opinion === 'agree', '同意調查結論') + '　' + ck(ap && ap.opinion !== 'agree', '其他意見：' + esc(ap && ap.opinion !== 'agree' ? ap.note : '')) +
+        '<br><br>核定人簽名：' + (sigImg(S, 'rp.k') ? '<span class="sig-inline">' + sigImg(S, 'rp.k') + '</span>' : '＿＿＿＿＿＿＿＿') + '　日期：' + (ap ? roc(ap.t) : BLANK) + '</td></tr></table>');
     }
     if (d.type === 't6') {
-      return '<div class="doc"><h3>表 6　職場霸凌申訴決定通知書</h3><p>' + esc(who) + ' 君　您好：</p><p>有關' + roc(d.accepted) + '受理之職場霸凌申訴案件（案件編號 ' + esc(no) + '），本公司業於' + roc(d.t) + '作成決定，通知如下：</p><table>' +
-        '<tr><td class="k">決定</td><td>' + (d.ok ? '■ 申訴成立　□ 申訴不成立' : '□ 申訴成立　■ 申訴不成立') + '</td></tr><tr><td class="k">事實</td><td class="pre">' + esc(d.fact) + '</td></tr>' +
-        '<tr><td class="k">理由</td><td class="pre">' + esc(d.reason) + '</td></tr><tr><td class="k">處理措施</td><td class="pre">' + esc(d.measures) + '</td></tr>' +
-        '<tr><td class="k">申復方式及期限</td><td>如不服本決定，得於收到本通知翌日起<b>三十日內</b>，以書面具明理由向本公司人力資源 HR 提出申復（被申復事項涉及 HR 者，向總經理提出）；同一事件以一次為限。另得依法向主管機關或勞動檢查機構提出申訴。</td></tr></table>' +
-        '<p>本公司重申：任何人不得因申訴或協助申訴而受到不利對待，如有任何報復情事，請立即與受理窗口聯繫。</p>' + tail + deliver(d, S, d.slot) + '</div>';
+      return wrap(head('表 6　職場霸凌申訴決定通知書') + '<p>' + esc(who) + ' 君　您好：</p><p>有關' + rocB(d.accepted) + '受理之職場霸凌申訴案件（案件編號 ' + esc(no) + '），本公司業於' + roc(d.t) + '作成決定，通知如下：</p><table class="mt form">' +
+        '<tr><td>決定</td><td>' + ck(d.ok, '申訴成立') + '　' + ck(!d.ok, '申訴不成立') + '</td></tr>' +
+        '<tr class="tall"><td>事實</td><td class="pre">' + esc(d.fact) + '</td></tr><tr class="tall"><td>理由</td><td class="pre">' + esc(d.reason) + '</td></tr>' +
+        '<tr class="tall"><td>處理措施</td><td class="pre">' + esc(d.measures) + '</td></tr>' +
+        '<tr><td>申復方式及期限</td><td>如不服本決定，得於收到本通知翌日起<b>三十日內</b>，以書面具明理由向本公司人力資源 HR 提出申復（被申復事項涉及 HR 者，向總經理提出）；同一事件以一次為限。<br>另得依法向主管機關或勞動檢查機構提出申訴。</td></tr></table>' +
+        '<p>本公司重申：任何人不得因申訴或協助申訴而受到不利對待，如有任何報復情事，請立即與受理窗口聯繫。</p>' + tail + deliver(d, S, d.slot));
     }
     return '';
   }
@@ -449,6 +485,68 @@
       setTimeout(off, 1500);
     };
   }
+  // ---------- 念稿：HR 點開直接念給當事人聽（內容依手冊「五、你的權利與保障」「Q3」「申訴管道」「七、外部協助資源」） ----------
+  var SAY_RES = [
+    ['1925', '衛福部安心專線', '1925', '心理支持、情緒協助，24 小時，免費'],
+    ['1955', '勞動部勞工諮詢申訴專線', '1955', '勞動權益諮詢、申訴，24 小時，免費'],
+    ['law', '法律扶助基金會', '412-8518（手機請撥 02-412-8518）', '法律諮詢'],
+    ['1999', '臺北市政府勞動局', '1999 轉勞動局', '被申訴人是董事長或總經理時，可直接向勞動局申訴']
+  ];
+  function sayWin(body, btns) {
+    return BM.modal('<div class="say">' + body + '</div><div class="btn-row" style="justify-content:flex-end;margin-top:14px">' + btns + '</div>', { wide: true });
+  }
+  // 告知權益與管道；canDone＝還沒告知過，底部放「已告知」。回傳 true＝按了已告知
+  function sayRights(c, canDone) {
+    var body = '<h3>告知權益與申訴管道</h3><p class="cue">（念給當事人聽）</p>' +
+      '<p>謝謝你願意跟我說。今天談的內容都會保密。我先跟你說明，公司會怎麼協助你，還有你可以主張的權益和管道。</p>' +
+      '<h4>公司會做的事</h4><ol>' +
+      '<li><b>了解狀況</b>：我會私下向相關的人了解情形。這不是正式調查，不會作成申訴決定，內容一樣保密。</li>' +
+      '<li><b>說明權益</b>：就是我現在跟你說的這些。之後你想申訴，隨時都可以提出。</li>' +
+      '<li><b>調整工作</b>：需要的話，可以調整座位、班表、匯報對象，或拜訪客戶的安排。原則上優先調整對方，不會讓你吃虧。</li>' +
+      '<li><b>提供資源</b>：你願意的話，我可以提供或轉介法律諮詢、心理諮商等資源。</li></ol>' +
+      '<h4>你的權利</h4><ol>' +
+      '<li><b>不會被報復</b>：公司不能因為你提出或協助申訴，就解僱你、降調、減薪，或用任何方式對你不利。</li>' +
+      '<li><b>隱私保密</b>：你的姓名和可以認出你的資料都會保密，參與處理的人都有保密義務。</li>' +
+      '<li><b>利益迴避</b>：處理的人如果跟當事人有親屬關係，或可能不公正，就要迴避；你也可以用書面申請他迴避。</li>' +
+      '<li><b>申訴期限</b>：從霸凌行為結束起 3 年內都可以申訴；如果對方是利用職權的人，你離職後 1 年內也還可以申訴。</li>' +
+      '<li><b>外部救濟</b>：如果你不服公司的調查結果，可以向主管機關或勞動檢查機構申訴。</li></ol>' +
+      '<h4>申訴管道</h4><ul>' +
+      '<li>受理窗口：' + esc(c.contact || '') + '。可以用 Email、電話或書面申訴，也可以在公司網站上申請。</li>' +
+      '<li>如果事情跟 HR 有關，可以直接找總經理，當面、電話或書面密封交給他都可以。</li>' +
+      '<li>如果對方是董事長或總經理，你可以直接向臺北市政府勞動局申訴，撥 1999 轉勞動局。</li></ul>' +
+      '<p>之後如果有任何不利的對待，請馬上告訴我。你有沒有什麼想問的？</p>';
+    return new Promise(function (resolve) {
+      var done = false;
+      var m = BM.modal('<div class="say">' + body + '</div><div class="btn-row" style="justify-content:flex-end;margin-top:14px">' +
+        (canDone ? '<button class="btn ghost" data-no>稍後</button><button class="btn" data-yes>已告知</button>' : '<button class="btn ghost" data-no>關閉</button>') + '</div>',
+        { wide: true, onClose: function () { if (!done) resolve(false); } });
+      $('[data-no]', m.el).onclick = function () { m.close(); };
+      if (canDone) $('[data-yes]', m.el).onclick = function () { done = true; m.close(); resolve(true); };
+    });
+  }
+  // 提供／轉介資源：念完勾選當事人要的資源，回傳要紀錄的文字（沒紀錄回傳空字串）
+  function sayRes(c, past, canRec) {
+    var body = '<h3>提供／轉介資源</h3><p class="cue">（念給當事人聽，勾選當事人需要的資源）</p>' +
+      '<p>以下這些資源都可以免費使用。你需要的話，可以自己打，也可以由我幫你轉介。</p><div class="say-res">' +
+      SAY_RES.map(function (r) { return '<label>' + (canRec ? '<input type="checkbox" name="sayR" value="' + r[0] + '">' : '') + '<span><b>' + esc(r[1]) + '</b>　' + esc(r[2]) + '<br><small>' + esc(r[3]) + '</small></span></label>'; }).join('') +
+      '</div><p>另外，公司也可以協助你調整工作安排；如果需要看醫生或諮商，相關的收據或證明請留著。</p>' +
+      (canRec ? fl('其他（選填）', tx('sayOther', '', '例如：轉介 EAP 諮商')) : '') +
+      (past.length ? '<p class="cue">已紀錄：' + past.map(function (x) { return md(x.t) + ' ' + esc(x.note); }).join('<br>') + '</p>' : '');
+    return new Promise(function (resolve) {
+      var done = false;
+      var m = BM.modal('<div class="say">' + body + '</div><div class="btn-row" style="justify-content:flex-end;margin-top:14px">' +
+        (canRec ? '<button class="btn ghost" data-no>稍後</button><button class="btn" data-yes>紀錄</button>' : '<button class="btn ghost" data-no>關閉</button>') + '</div>',
+        { wide: true, onClose: function () { if (!done) resolve(''); } });
+      $('[data-no]', m.el).onclick = function () { m.close(); };
+      if (canRec) $('[data-yes]', m.el).onclick = function () {
+        var pick = cv(m.el, 'sayR'), o = val(m.el, 'sayOther');
+        var n = SAY_RES.filter(function (r) { return pick.indexOf(r[0]) >= 0; }).map(function (r) { return r[1] + ' ' + r[2].split('（')[0]; });
+        if (o) n.push(o);
+        if (!n.length) return BM.toast('請勾選提供的資源', true);
+        done = true; m.close(); resolve(n.join('、').slice(0, 300));
+      };
+    });
+  }
   // 在 HR 手機上請當事人簽名前，先把整份紀錄給他看（表 1、表 4「經閱覽，確認內容無誤」）
   async function readThenSign(c, d, who) {
     var S = await BM.run(function () { return sigsOf(c); });
@@ -469,7 +567,7 @@
       var st = d.slot ? (signed.indexOf(d.slot) >= 0 ? '<span class="badge gray">已簽收</span>' : can.indexOf(d.slot) >= 0 ? '<button class="btn small" data-sg="' + esc(d.slot) + '">簽收</button>' : '') : '';
       var extra = d.type === 't3' && !signed.length && false ? '' : (d.type === 't3' ? '<button class="btn small ghost" data-rs="' + esc(d.iv.id) + '">改約時間</button>' : '');
       return '<div class="req-row"><b>' + esc(DOCNAME[d.type]) + (d.type === 't3' ? ' ' + esc(whenTxt(d.iv.when)) : '') + '</b><span class="small muted">' + md(d.t || d.sent) + '</span>' +
-        '<button class="btn small ghost" data-dv="' + i + '">看</button>' + extra + st + '</div>';
+        '<button class="btn small ghost" data-dv="' + i + '">檢視／列印</button>' + extra + st + '</div>';
     }).join('');
   }
   function bindDocs(c, box, again) {
@@ -582,43 +680,43 @@
     var doc = function (t) { return (c.docs || []).filter(function (d) { return d.type === t; })[0]; };
     var rp = f.report, has = function (s) { return can.indexOf(s) >= 0; };
     var acts = {
-      rec: function () { return B('pr:t1', '看／印', 1) + (has('rec.a') ? B('sg:rec.a', '申訴人簽名', 1) : '') + (has('rec.r') ? B('sg:rec.r', '紀錄人簽名') : ''); },
-      protect: function () { return open ? B('protect', '紀錄', 1) : ''; },
-      accept: function () { return st === 'submitted' ? B('accept', '受理') + B('reject', '不受理', 1) : doc('t2') ? B('pr:t2', '看／印', 1) + (has('acc.rcpt') ? B('sg:acc.rcpt', '當面簽收', 1) : '') : ''; },
+      rec: function () { return B('pr:t1', '檢視／列印', 1) + (has('rec.a') ? B('sg:rec.a', '申訴人簽名', 1) : '') + (has('rec.r') ? B('sg:rec.r', '紀錄人簽名') : ''); },
+      protect: function () { return open ? B('protect', '新增紀錄', 1) : ''; },
+      accept: function () { return st === 'submitted' ? B('accept', '受理') + B('reject', '不受理', 1) : doc('t2') ? B('pr:t2', '檢視／列印', 1) + (has('acc.rcpt') ? B('sg:acc.rcpt', '當面簽收', 1) : '') : ''; },
       reg1: function () { return acc && !f.reg1 ? B('reg1', '已登錄') : ''; },
-      med: function () { return !f.med ? (work ? B('medStart', '開始協調', 1) : '') : !f.med.end ? B('medOk', '成立') + B('medNo', '不成立', 1) : ''; },
+      med: function () { return !f.med ? (work ? B('medStart', '開始協調', 1) : '') : !f.med.end ? B('medOk', '協調成立') + B('medNo', '協調不成立', 1) : ''; },
       ivs: function () { return work || st === 'appealed' ? B('ivAdd', '新增訪談') : ''; },
       report: function () {
-        if (!rp) return acc ? B('report', '撰寫', 1) : '';
-        if (!rp.sent) return B('report', '編輯', 1) + (has('rp.i') ? B('sg:rp.i', '調查人簽名', 1) : sg.indexOf('rp.i') >= 0 ? B('send', '送核定') : '');
-        return B('pr:t5', '看／印', 1) + (!rp.appr && rp.approver === 'self' ? B('approve', '核定') : '');
+        if (!rp) return acc ? B('report', '撰寫報告', 1) : '';
+        if (!rp.sent) return B('report', '編輯報告', 1) + (has('rp.i') ? B('sg:rp.i', '調查人簽名', 1) : sg.indexOf('rp.i') >= 0 ? B('send', '送核定') : '');
+        return B('pr:t5', '檢視／列印', 1) + (!rp.appr && rp.approver === 'self' ? B('approve', '核定') : '');
       },
-      decide: function () { return (f.extend ? B('pr:ext', '延長通知', 1) : acc ? B('extend', '延長 1 個月', 1) : '') + (acc && rp && rp.appr ? B('decide', '作成決定') : ''); },
-      dnotice: function () { return doc('t6') ? B('pr:t6', '看／印', 1) + (has('dec.rcpt') ? B('sg:dec.rcpt', '申訴人當面簽收', 1) : '') + (has('dec.rcpt2') ? B('sg:dec.rcpt2', '被申訴人當面簽收', 1) : '') : ''; },
+      decide: function () { return (f.extend ? B('pr:ext', '檢視延長通知', 1) : acc ? B('extend', '延長決定期限', 1) : '') + (acc && rp && rp.appr ? B('decide', '作成決定') : ''); },
+      dnotice: function () { return doc('t6') ? B('pr:t6', '檢視／列印', 1) + (has('dec.rcpt') ? B('sg:dec.rcpt', '申訴人當面簽收', 1) : '') + (has('dec.rcpt2') ? B('sg:dec.rcpt2', '被申訴人當面簽收', 1) : '') : ''; },
       reg2: function () { return f.decide && !f.reg2 ? B('reg2', '已登錄') : ''; },
-      disc: function () { return f.decide ? B('disc', '紀錄', 1) : ''; },
-      care: function () { return f.decide && (f.care || []).length < 3 ? B('care', '關懷', 1) : ''; },
+      disc: function () { return f.decide ? B('disc', '新增紀錄', 1) : ''; },
+      care: function () { return f.decide && (f.care || []).length < 3 ? B('care', '新增關懷紀錄', 1) : ''; },
       appeal: function () { return st === 'appealed' ? B('appealDecide', '申復決定') : ''; },
       close: function () {
         if (!cpl) return st === 'received' ? B('toCase', '轉成申訴') + B('close', '結案', 1) : '';
         var ok = st === 'decided' || ((f.withdrawn || (f.med && f.med.ok)) && (st === 'submitted' || st === 'accepted'));
         return ok ? B('close', '結案') : '';
       },
-      receive: function () { return st === 'submitted' ? B('pr:t1', '看／印', 1) + B('receive', '收件') : B('pr:t1', '看／印', 1); },
-      will: function () { return open ? B('will', '改', 1) : ''; },
-      rights: function () { return open && !f.rights ? B('rights', '已告知') : ''; },
-      res: function () { return open ? B('res', '紀錄', 1) : ''; },
-      meet: function () { return open ? B('meetY', '要', 1) + B('meetN', '先不要', 1) : ''; }
+      receive: function () { return st === 'submitted' ? B('pr:t1', '檢視／列印', 1) + B('receive', '收件') : B('pr:t1', '檢視／列印', 1); },
+      will: function () { return open ? B('will', '修改', 1) : ''; },
+      rights: function () { return B('rights', '宣讀內容', open && !f.rights ? 0 : 1); },
+      res: function () { return B('res', '宣讀內容', 1); },
+      meet: function () { return open ? B('meetY', '安排約談', 1) + B('meetN', '暫不約談', 1) : ''; }
     };
     var ivRows = (f.ivs || []).map(function (v) {
       var done = v.rec && sg.indexOf('iv.' + v.id + '.a') >= 0, rc = sg.indexOf('iv.' + v.id + '.rcpt') >= 0;
       return '<tr class="sub"><td></td><td>' + esc(CL.ivRole[v.role]) + ' ' + esc(v.name) + '・' + esc(whenTxt(v.when).slice(5)) +
         (v.resched ? '<br><span class="fd-due">希望改約：' + esc(v.resched.note) + '</span>' : '') + '</td><td>' + (done ? '<span class="fd-ok">✓ 已訪</span>' : '<span class="muted">待訪</span>') +
         (v.staffId ? '<br><span class="small muted">' + (rc ? '已簽收' : '未簽收') + '</span>' : '') + '</td><td>' +
-        B('pr3:' + v.id, '通知書', 1) + (has('iv.' + v.id + '.rcpt') && !v.staffId ? B('sg:iv.' + v.id + '.rcpt', '當面簽收', 1) : '') +
-        (done ? B('pr4:' + v.id, '紀錄', 1) : B('rec4:' + v.id, '紀錄', 1)) +
+        B('pr3:' + v.id, '訪談通知書', 1) + (has('iv.' + v.id + '.rcpt') && !v.staffId ? B('sg:iv.' + v.id + '.rcpt', '當面簽收', 1) : '') +
+        (done ? B('pr4:' + v.id, '檢視訪談紀錄', 1) : B('rec4:' + v.id, '填寫訪談紀錄', 1)) +
         (v.rec && has('iv.' + v.id + '.a') ? B('sg:iv.' + v.id + '.a', '受訪者簽名', 1) : '') + (v.rec && has('iv.' + v.id + '.r') ? B('sg:iv.' + v.id + '.r', '訪談人簽名', 1) : '') +
-        (!v.rec ? B('ivDel:' + v.id, '刪除', 1) : '') + '</td></tr>';
+        (!v.rec ? B('ivDel:' + v.id, '刪除訪談', 1) : '') + '</td></tr>';
     }).join('');
     var trs = (c.rows || []).map(function (r, i) {
       var lab = esc(r.label) + (r.forms || []).map(function (x) { return '<span class="tag">' + x + '</span>'; }).join('') + (r.warn ? '<br><span class="fd-due small">' + esc(r.warn) + '</span>' : '') +
@@ -654,7 +752,10 @@
         });
         go('reject', d);
       },
-      reg1: function () { go('reg1'); }, reg2: function () { go('reg2'); }, receive: function () { go('receive'); }, rights: function () { go('rights'); },
+      reg1: function () { go('reg1'); }, reg2: function () { go('reg2'); }, receive: function () { go('receive'); },
+      // 念給當事人聽的稿子（手冊：五、你的權利與保障／Q3／申訴管道／七、外部協助資源）
+      rights: async function () { if (await sayRights(c, open && !f.rights)) go('rights'); },
+      res: async function () { var n = await sayRes(c, f.res || [], open); if (n) go('res', { note: n }); },
       medStart: async function () { if (await BM.ask('開始協調？\n協調須雙方同意，最長 1 個月。', { ok: '開始' })) go('medStart'); },
       medOk: async function () { var d = await form('協調成立', fl('合意事項', ta('mNote', '', 5)), '確定', function (el) { var n = val(el, 'mNote'); if (!n) throw new Error('請填寫合意事項'); return { ok: true, note: n }; }); go('medEnd', d); },
       medNo: async function () { var d = await form('協調不成立', fl('說明', ta('mNote', '', 3, '選填')), '確定', function (el) { return { ok: false, note: val(el, 'mNote') }; }); go('medEnd', d); },
@@ -711,7 +812,6 @@
       disc: async function () { var d = await form('懲戒／處理', fl('處理內容', ta('cNote', '', 3)), '紀錄', function (el) { var n = val(el, 'cNote'); if (!n) throw new Error('請填寫處理內容'); return { note: n }; }); go('disc', d); },
       care: async function () { var d = await form('追蹤關懷（第 ' + ((f.care || []).length + 1) + ' 個月）', fl('情形', ta('cNote', '', 3, '選填：懲處是否落實、有無報復')), '紀錄', function (el) { return { note: val(el, 'cNote') }; }); go('care', d); },
       will: async function () { var d = await form('當事人意願', chips('wV', CL.will, f.will || c.data.will), '確定', function (el) { var v = rv(el, 'wV'); if (!v) throw new Error('請選擇'); return { v: v }; }); go('will', d); },
-      res: async function () { var d = await form('提供／轉介資源', fl('內容', tx('sNote', '', '例如：安心專線 1925、法律扶助')), '紀錄', function (el) { var n = val(el, 'sNote'); if (!n) throw new Error('請填寫'); return { note: n }; }); go('res', d); },
       meetY: function () { meet('yes'); }, meetN: function () { meet('no'); },
       toCase: async function () {
         var d = await form('轉成申訴', fl('申訴人（被霸凌的同仁）', staffSel('tWho')), '建立申訴', function (el) { var w = val(el, 'tWho'); if (!w || w === '_x') throw new Error('請選擇申訴人'); return { staffId: w }; });
