@@ -328,7 +328,7 @@
     if (r === 'home') return renderHome(box);
     if (r === 'me') return renderMe(box);
     if (r === 'todo') return renderTodo(box);
-    if (parts[0] === 'review' && isApprover()) return parts[1] === 'events' && isAdmin() ? renderEventsReview(box) : renderReview(box);
+    if (parts[0] === 'review' && isApprover()) return renderReview(box);
     if ((parts[0] === 'settings' || parts[0] === 'admin') && isAdmin()) return renderSettings(box, parts[0] === 'settings' ? parts[1] : '');
     var mod = moduleOf(parts[0]);
     if (!mod) return BM.go('home');
@@ -356,6 +356,7 @@
   }
   function todoAction(t) {
     if (t.kind === 'rejected') return BM.modules.attendance.openReqById(t.id, refreshHome);
+    if (t.kind === 'case') return BM.go('apply/' + t.id);
     if (t.kind === 'event') { BM.go('events'); setTimeout(function () { BM.modules.events.openEvent(t.id); }, 500); return; }
     BM.go('attendance/detail');
   }
@@ -411,7 +412,6 @@
         var r = review[+a.dataset.rev];
         if (r.kind === 'att') A.openReqById(r.id, refreshHome);
         else if (r.kind === 'case') BM.go('apply/' + r.id);
-        else BM.go('review/events');
       };
     });
     $$('[data-mine]', box).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); A.openReqById(a.dataset.mine, refreshHome); }; });
@@ -439,7 +439,6 @@
   function renderReview(box) {
     var A = BM.modules.attendance;
     A.init(P.me);
-    var h = P.home || {};
     box.innerHTML = '<div class="page-head"><h2>待我審核</h2></div><div id="revRoot"><div class="card empty">讀取中…</div></div>';
     var key = 'review_' + String(P.me.name).toLowerCase();
     var draw = function (r) {
@@ -447,7 +446,6 @@
       if (!root) return;
       var row = function (x) { return '<a href="#" class="hl-row" data-r="' + esc(x.id) + '"><span class="grow">' + esc(x.staff + '・' + (x.head || x.title)) + '</span>' + chip(x) + '<span class="go">›</span></a>'; };
       root.innerHTML =
-        (isAdmin() && h.pendingEvents ? '<div class="card"><a href="#/review/events" class="hl-row"><span class="grow">醫學會修正申請</span><span class="cnt">' + h.pendingEvents + '</span><span class="go">›</span></a></div>' : '') +
         (r.todo.length ? '<div class="card">' + r.todo.map(row).join('') + '</div>' : '<div class="card empty">—</div>') +
         (r.done.length ? '<div class="section-title">最近審核過的</div><div class="card">' + r.done.map(row).join('') + '</div>' : '');
       $$('[data-r]', root).forEach(function (a) {
@@ -459,10 +457,6 @@
       });
     };
     BM.swr(key, function () { return BM.api('attReview', { token: token() }); }, draw);
-  }
-  function renderEventsReview(box) {
-    box.innerHTML = '<div class="page-head"><h2>醫學會修正申請</h2></div><div id="admRoot"></div>';
-    BM.admin.events.mount($('#admRoot'), ['review'], 'review');
   }
 
   // ---------------- 我的 ----------------

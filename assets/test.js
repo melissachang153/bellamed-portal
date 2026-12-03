@@ -1,5 +1,5 @@
 /* 測試頁：攔截所有 API，改在瀏覽器裡模擬。
- * 起點是正式資料（活動、報名、修正申請、參加紀錄），之後的操作只存在這個分頁，重新整理就回到真實狀態。
+ * 起點是正式資料（活動、報名、參加紀錄），之後的操作只存在這個分頁，重新整理就回到真實狀態。
  * 唯一會連到後端的寫入動作是「（測試）」LINE 通知，不會改到任何資料。 */
 (function () {
   var ADMIN = window.TEST_ADMIN_TOKEN;
@@ -50,7 +50,7 @@
   }
   function meView(s) {
     var pages = {};
-    ['events', 'records', 'corrections'].forEach(function (k) { pages[k] = canSee(s, k); });
+    ['events', 'records'].forEach(function (k) { pages[k] = canSee(s, k); });
     return { name: s.en, region: s.region, admin: false, role: s.role, counted: s.counted, pages: pages, avatar: s.avatar || '', hireDate: s.hireDate || attHire(s.en) };
   }
   function remindOf(s) {
@@ -79,13 +79,7 @@
       return v;
     });
   }
-  function summary(type, d, s, rd, rs) {
-    var f = function (dd, ss) { return dd.slice(5).replace('-', '/') + ' ' + sess(ss); };
-    if (type === 'add') return '補登 ' + f(d, s);
-    if (type === 'remove') return '移除 ' + f(d, s);
-    return '修正：補登 ' + f(d, s) + '，移除 ' + f(rd, rs);
-  }
-  // 測試頁送出的修正申請（已生效）：套用到正式紀錄的快照上，畫面才會跟正式版一樣
+  // 測試頁的修改紀錄（已生效）：套用到正式紀錄的快照上，畫面才會跟正式版一樣
   var OPS = [];
   function applyOpsToRecords(rec) {
     var t = today();
@@ -111,18 +105,12 @@
     });
   }
 
-  function myCorr(s) {
-    return DATA.corrections.filter(function (c) { return c.en === s.en; }).map(function (c) {
-      return { eventName: c.eventName, summary: c.summary, reason: c.reason, status: c.status, createdAt: c.createdAt };
-    }).sort(function (a, b) { return b.createdAt.localeCompare(a.createdAt); });
-  }
-
   // ---------- 公告已讀、申訴與通報（只存在這個分頁） ----------
   // 存在這台電腦的瀏覽器（換身分會重新整理，資料要留著才能測「申訴人送出 → HR 受理」）；「重設測試資料」會清掉
   var CASE_KEY = 'bellamed.test.casedb';
   var CDB = (function () { try { return JSON.parse(localStorage.getItem(CASE_KEY) || 'null') || {}; } catch (e) { return {}; } })();
-  var READS = CDB.reads || {}, CASES = CDB.cases || [], CASE_FILES = {}, caseSeq = CDB.seq || 0;
-  function saveCases() { try { localStorage.setItem(CASE_KEY, JSON.stringify({ reads: READS, cases: CASES, seq: caseSeq })); } catch (e) { } }
+  var READS = CDB.reads || {}, CASES = CDB.cases || [], CASE_FILES = {}, caseSeq = CDB.seq || 0, SIGS = CDB.sigs || {}, CASE_GM = 'Andy';
+  function saveCases() { try { localStorage.setItem(CASE_KEY, JSON.stringify({ reads: READS, cases: CASES, seq: caseSeq, sigs: SIGS })); } catch (e) { } }
   var CASE_ST = { submitted: '待受理', accepted: '調查中', rejected: '不受理', decided: '已決定', appealed: '申復中', received: '處理中', closed: '已結案' };
   function attPeople() { return (DATA.att && DATA.att.people) || []; }
   function receiverEn(to) {
@@ -130,9 +118,14 @@
     var a = attPeople().filter(function (p) { return p.role === 'admin'; })[0];
     return a ? a.en : 'Melissa';
   }
-  function caseRole(c, s) { return receiverEn(c.to).toLowerCase() === s.en.toLowerCase() ? 'receiver' : c.en === s.en ? 'applicant' : ''; }
+  function caseRole(c, s) {
+    if (receiverEn(c.to).toLowerCase() === s.en.toLowerCase()) return 'receiver';
+    if (c.en === s.en) return 'applicant';
+    return c.kind !== 'cert' && CaseCore.isParty(c, { id: s.en }, CASE_GM) ? 'party' : '';
+  }
   // 舊的測試資料：在職證明被當成申訴存起來的，改回在職證明並重新編號
   CASES.forEach(function (c) {
+    c.staffId = c.staffId || c.en;
     if (c.kind !== 'cert' && c.data && c.data.hospital !== undefined) {
       c.kind = 'cert'; c.to = 'hr';
       c.no = 'CE-' + c.createdAt.slice(0, 4) + '-' + ('0' + (CASES.filter(function (x) { return x.kind === 'cert'; }).length)).slice(-2) + '（測試）';
@@ -148,27 +141,18 @@
       if (no) return [a, { date: md5(no.t), who: rn, act: '不開立', state: 'bad' }];
       return [a, { date: iss ? md5(iss.t) : '', who: rn, act: '開立', state: iss ? 'done' : 'cur' }];
     }
-    if (c.kind === 'notice') {
-      var rv = h('receive'), cl = h('close');
-      return [{ date: md5(c.createdAt), who: c.en, act: '通報', state: 'done' }, { date: rv ? md5(rv.t) : '', who: rn, act: '收件', state: st(rv, c.status === 'submitted') },
-        { date: cl ? md5(cl.t) : '', who: '', act: '結案', state: st(cl, c.status === 'received') }];
-    }
-    var acc = h('accept'), rej = h('reject'), dec = h('decide'), app = h('appeal'), appd = h('appealDecide'), clo = h('close');
-    var out = [{ date: md5(c.createdAt), who: c.en, act: '申訴', state: 'done' }];
-    if (rej) return out.concat([{ date: md5(rej.t), who: rn, act: '不受理', state: 'bad' }]);
-    return out.concat([
-      { date: acc ? md5(acc.t) : '', who: rn, act: '受理', state: st(acc, c.status === 'submitted') },
-      { date: '', who: rn, act: '調查', state: dec ? 'done' : c.status === 'accepted' ? 'cur' : 'todo' },
-      { date: dec ? md5(dec.t) : '', who: rn, act: '決定', state: dec ? 'done' : 'todo' },
-      { date: app ? md5(app.t) : '', who: c.en, act: '申復', state: app ? (appd ? 'done' : 'cur') : 'todo', opt: !app },
-      { date: clo || appd ? md5((clo || appd).t) : '', who: '', act: '結案', state: c.status === 'closed' ? 'done' : 'todo' }]);
+    return CaseCore.steps(c, c.en, rn);
   }
   function caseLabel(c, role) {
     if (c.kind !== 'cert') return CASE_ST[c.status];
     if (c.status === 'submitted' && role === 'receiver') { if (c.data.draft) return '已備妥'; if (c.data.making) return '製作中'; }
     return { submitted: '待開立', closed: '已開立', rejected: '不開立' }[c.status];
   }
-  function caseSum(c, role) {
+  function caseSum(c, role, s) {
+    if (role === 'party') {
+      var pi = CaseCore.partyInfo(c, { id: s.en }, CASE_GM);
+      return { id: c.id, no: c.no, kind: c.kind, title: pi.title, status: c.status, statusLabel: pi.label, createdAt: c.createdAt, steps: [], role: role, applicant: '', pending: pi.pending };
+    }
     return { id: c.id, no: c.no, kind: c.kind, title: caseTitle(c), status: c.status, statusLabel: caseLabel(c, role), createdAt: c.createdAt, steps: caseSteps(c), role: role, applicant: role === 'receiver' ? c.en : '' };
   }
   function stamp() { return new Date(Date.now() + 480 * 60000).toISOString().slice(0, 19); } // 台北時間
@@ -176,33 +160,63 @@
     caseList: function (d) {
       var s = userFrom(d.token); if (!s) return authFail();
       var mine = [], todo = [];
-      CASES.forEach(function (c) { var r = caseRole(c, s); if (r === 'receiver') todo.push(caseSum(c, r)); else if (r) mine.push(caseSum(c, r)); });
-      return { mine: mine.reverse(), todo: todo.reverse(), canNotice: s.role === 'manager' || s.role === 'admin', gm: 'Andy' };
+      CASES.forEach(function (c) {
+        var r = caseRole(c, s);
+        if (r === 'receiver') todo.push(caseSum(c, r, s));
+        else if (r === 'applicant') mine.push(caseSum(c, r, s));
+        else if (r === 'party') (CaseCore.partyInfo(c, { id: s.en }, CASE_GM).pending ? todo : mine).push(caseSum(c, r, s));
+      });
+      return { mine: mine.reverse(), todo: todo.reverse(), canNotice: s.role === 'manager' || s.role === 'admin', gm: CASE_GM };
     },
     caseGet: function (d) {
       var s = userFrom(d.token); if (!s) return authFail();
-      var c = CASES.filter(function (x) { return x.id === d.id; })[0], role = c && caseRole(c, s);
+      var c = CASES.filter(function (x) { return x.id === d.id; })[0], role = c && caseRole(c, s), me = { id: s.en };
       if (!role) return fail('找不到這個案件');
-      var v = caseSum(c, role);
+      var v = caseSum(c, role, s);
+      v.org = '寶漾國際股份有限公司'; v.contact = '人力資源 HR（測試模式）';
+      if (role === 'party') {
+        v.docs = CaseCore.docs(c, 'party', me, CASE_GM); v.sigs = sigList(c, role, me); v.sigTimes = sigTimes(c, v.sigs); v.canSign = canSignList(c, role, me);
+        v.gmApprover = !!(c.data.flow && c.data.flow.report && c.data.flow.report.approver === 'gm' && s.en === CASE_GM);
+        v.zh = caseZh(v, [s.en]);
+        return v;
+      }
       v.to = c.to; v.data = JSON.parse(JSON.stringify(c.data)); v.decision = c.decision || '';
-      if (role !== 'receiver') { delete v.data.draft; delete v.data.draftNote; }
-      else { v.applicantFull = c.en; v.applicantId = c.en; }
+      if (role !== 'receiver') { delete v.data.draft; delete v.data.draftNote; delete v.data.flow; }
+      else {
+        v.applicantFull = c.en; v.applicantId = c.en;
+        if (c.kind !== 'cert') {
+          v.rows = CaseCore.rows(c);
+          v.staff = attPeople().filter(function (p) { return p.en.toLowerCase() !== s.en.toLowerCase(); }).map(function (p) { return { id: p.en, en: p.en }; });
+          v.gmEn = CASE_GM; v.gmOk = c.to !== 'gm';
+        }
+      }
+      if (c.kind !== 'cert') {
+        var cv = CaseCore.view(c, role, me, CASE_GM);
+        v.docs = cv.docs; v.sigs = sigList(c, role, me); v.sigTimes = sigTimes(c, v.sigs); v.canSign = canSignList(c, role, me);
+        if (role === 'applicant') { v.canWithdraw = cv.canWithdraw; v.withdrawn = cv.withdrawn; v.needSign = cv.needSign; }
+      }
       var plus = function (days) { return new Date(Date.parse(c.createdAt.slice(0, 10)) + days * 86400000).toISOString().slice(0, 10).replace(/-/g, '/'); };
       v.deadlines = role === 'receiver' && c.kind === 'complaint' ? { accept: plus(14), decide: plus(91) } : {};
-      v.history = c.history.filter(function (h) { return role === 'receiver' || h.act !== 'memo'; });
-      var dec = c.history.filter(function (h) { return h.act === 'decide'; })[0];
-      v.canAppeal = role === 'applicant' && c.kind === 'complaint' && c.status === 'decided' && !!dec;
-      v.appealUntil = dec ? new Date(Date.parse(dec.t.slice(0, 10)) + 30 * 86400000).toISOString().slice(0, 10) : '';
+      var inner = ['memo', 'protect', 'reg1', 'reg2', 'ivAdd', 'ivDel', 'ivRec', 'resched', 'report', 'reportSend', 'approve', 'disc', 'care', 'will', 'rights', 'res', 'meet', 'medStart', 'medEnd', 'sign'];
+      v.history = c.history.filter(function (h) { return role === 'receiver' || inner.indexOf(h.act) < 0; })
+        .map(function (h) { return { t: h.t, who: h.who, act: h.act, note: role === 'receiver' || ['appeal', 'decide', 'reject', 'withdraw'].indexOf(h.act) >= 0 ? (h.note || '') : '' }; });
+      var until = c.kind === 'complaint' ? CaseCore.appealUntil(c) : '';
+      v.canAppeal = role === 'applicant' && c.kind === 'complaint' && c.status === 'decided' && !!until && until >= today();
+      v.appealUntil = until;
+      if (c.kind !== 'cert') v.zh = caseZh(v, [c.en, s.en]);
       return v;
     },
     caseSubmit: function (d) {
       var s = userFrom(d.token); if (!s) return authFail();
       var kind = d.kind === 'notice' ? 'notice' : d.kind === 'cert' ? 'cert' : 'complaint', to = d.to === 'gm' && kind !== 'cert' ? 'gm' : 'hr';
       if (receiverEn(to).toLowerCase() === s.en.toLowerCase()) return fail('受理人不能是自己，請改選另一位');
+      if (kind !== 'cert' && !d.sig) return fail('請先簽名');
       var prefix = kind === 'notice' ? 'KN' : kind === 'cert' ? 'CE' : d.data.type === 'harass' ? 'SH' : 'BL';
       var n = CASES.filter(function (c) { return c.no.indexOf(prefix) === 0; }).length + 1;
-      CASES.push({ id: 'case' + (++caseSeq), no: prefix + '-' + today().slice(0, 4) + '-' + ('0' + n).slice(-2) + '（測試）', kind: kind, en: s.en, to: to,
-        data: JSON.parse(JSON.stringify(d.data || {})), status: 'submitted', history: [{ t: stamp(), who: s.en, act: 'submit', note: '' }], createdAt: stamp() });
+      var c = { id: 'case' + (++caseSeq), no: prefix + '-' + today().slice(0, 4) + '-' + ('0' + n).slice(-2) + '（測試）', kind: kind, en: s.en, staffId: s.en, to: to,
+        data: JSON.parse(JSON.stringify(d.data || {})), status: 'submitted', history: [{ t: stamp(), who: s.en, act: 'submit', note: '' }], createdAt: stamp() };
+      if (kind !== 'cert') { var f = CaseCore.flow(c); f.method = 'online'; f.sig['rec.a'] = sigSave(c, 'rec.a', d.sig, s.en); }
+      CASES.push(c);
       saveCases();
       if (to === 'hr') BM.toast('（測試）正式版會用 LINE 通知 HR：有一件新的' + (kind === 'notice' ? '通報' : kind === 'cert' ? '在職證明申請' : '申訴'));
       return CASE_H.caseList(d);
@@ -224,17 +238,69 @@
         saveCases();
         return CASE_H.caseGet(d);
       }
-      var next = { accept: 'accepted', reject: 'rejected', decide: 'decided', appeal: 'appealed', appealDecide: 'closed', receive: 'received', close: 'closed' }[d.act];
+      var f = CaseCore.flow(c);
+      if (d.act === 'toCase') {
+        if (role !== 'receiver' || c.status !== 'received' || f.toCase) return fail('目前不能轉成申訴');
+        if (!d.staffId) return fail('請選擇申訴人');
+        var n2 = CASES.filter(function (x) { return x.no.indexOf('BL') === 0; }).length + 1;
+        var nc = { id: 'case' + (++caseSeq), no: 'BL-' + today().slice(0, 4) + '-' + ('0' + n2).slice(-2) + '（測試）', kind: 'complaint', en: d.staffId, staffId: d.staffId, to: c.to,
+          data: CaseCore.fromNotice(c), status: 'submitted', history: [{ t: stamp(), who: s.en, act: 'submit', note: '由知悉通報 ' + c.no + ' 轉成申訴' }], createdAt: stamp() };
+        CASES.push(nc); f.toCase = nc.id; c.status = 'closed';
+        c.history.push({ t: stamp(), who: s.en, act: 'close', note: '轉成申訴 ' + nc.no });
+        saveCases();
+        return CASE_H.caseGet({ token: d.token, id: nc.id });
+      }
+      if (['memo', 'appeal', 'appealDecide', 'receive', 'close'].indexOf(d.act) < 0) {
+        var res;
+        try { res = CaseCore.act(c, d.act, d, { role: role, me: { id: s.en, en: s.en }, now: stamp(), gmId: CASE_GM, staffEn: function (x) { return x; } }); }
+        catch (e) { return fail(e.message); }
+        saveCases();
+        if (res.notify.length) BM.toast('（測試）正式版會通知：' + res.notify.map(function (n) { return n.to === 'admin' ? 'HR（LINE）' : n.to + '（手機）'; }).join('、'));
+        return CASE_H.caseGet(d);
+      }
+      var next = { appeal: 'appealed', appealDecide: 'closed', receive: 'received', close: 'closed' }[d.act];
       if (next) c.status = next;
-      if (d.act === 'decide' || d.act === 'reject') c.decision = d.note;
       if (d.act === 'appealDecide') c.decision += '\n\n【申復結果】' + d.note;
       c.history.push({ t: stamp(), who: s.en, act: d.act, note: d.note || '' });
       saveCases();
       return CASE_H.caseGet(d);
     },
+    caseSign: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      var c = CASES.filter(function (x) { return x.id === d.id; })[0], role = c && caseRole(c, s);
+      if (!role || c.kind === 'cert') return fail('找不到這個案件');
+      if (!CaseCore.canSign(c, d.slot, role, { id: s.en }, CASE_GM)) return fail('這裡目前不能簽名');
+      CaseCore.flow(c).sig[d.slot] = sigSave(c, d.slot, d.png, s.en);
+      c.history.push({ t: stamp(), who: s.en, act: 'sign', note: d.slot });
+      saveCases();
+      return CASE_H.caseGet(d);
+    },
+    caseSig: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      var c = CASES.filter(function (x) { return x.id === d.id; })[0], role = c && caseRole(c, s);
+      if (!role) return fail('找不到這個案件');
+      var f = CaseCore.flow(c), out = {};
+      sigList(c, role, { id: s.en }).forEach(function (k) { out[k] = SIGS[f.sig[k].f] || ''; });
+      return out;
+    },
     caseUpload: function (d) { var id = 'cf' + (++caseSeq); CASE_FILES[id] = { name: d.name, mime: d.mimeType, base64: d.base64 }; return { id: id, name: d.name, mime: d.mimeType }; },
     caseFile: function (d) { return CASE_FILES[d.fileId] || fail('測試附件只在上傳的那個分頁看得到'); }
   };
+  // 正式文件上的中文姓名（只給文件裡出現的人）
+  function caseZh(v, extra) {
+    var want = {}, add = function (x) { if (x && typeof x === 'string') want[x.trim().toLowerCase()] = 1; };
+    var walk = function (o) { if (!o || typeof o !== 'object') return; Object.keys(o).forEach(function (k) { var x = o[k]; if (typeof x === 'string') { if (['name', 'by', 'recorder', 'accused', 'victim', 'actor'].indexOf(k) >= 0) add(x); } else walk(x); }); };
+    walk(v.docs); walk(v.data); extra.forEach(add);
+    var out = {};
+    attPeople().forEach(function (p) { if (p.name && want[p.en.toLowerCase()]) out[p.en] = p.name; });
+    return out;
+  }
+  // 簽名圖存在這台電腦的瀏覽器（測試用）
+  function sigSave(c, slot, png, who) { var k = c.id + ':' + slot; SIGS[k] = String(png || ''); saveCases(); return { f: k, t: stamp(), by: who }; }
+  function sigSlots(c) { var out = ['rec.a', 'rec.r', 'acc.rcpt', 'rp.i', 'rp.k', 'dec.rcpt', 'dec.rcpt2']; CaseCore.flow(c).ivs.forEach(function (v) { out.push('iv.' + v.id + '.rcpt', 'iv.' + v.id + '.a', 'iv.' + v.id + '.r'); }); return out; }
+  function sigList(c, role, me) { var f = CaseCore.flow(c); return sigSlots(c).filter(function (k) { return f.sig[k] && CaseCore.sigVisible(c, k, role, me, CASE_GM); }); }
+  function sigTimes(c, slots) { var f = CaseCore.flow(c), o = {}; slots.forEach(function (k) { o[k] = f.sig[k].t; }); return o; }
+  function canSignList(c, role, me) { return sigSlots(c).filter(function (k) { return CaseCore.canSign(c, k, role, me, CASE_GM); }); }
   // ---- 設備維修（測試）：只存在這台裝置，不會寫進正式的報修試算表、不發 LINE ----
   var REPAIR_KEY = 'bellamed.test.repair', REPAIR_NO = ['報廢取回', '報廢不取回', '汰舊換新'];
   var REPAIRS = (function () { try { return JSON.parse(localStorage.getItem(REPAIR_KEY) || '[]'); } catch (e) { return []; } })();
@@ -359,7 +425,7 @@
       var M = { events: ['醫學會', '🏥', true], repair: ['設備維修', '🔧', true], training: ['教育訓練', '🎓'], attendance: ['出勤管理', '⏰', true],
         apply: ['申請與通報', '📝', true], assets: ['辦公設備管理', '🖨️'], news: ['公告', '📢', true], rules: ['規章', '📘', true] };
       var groups = [['業務事項', ['events', 'repair', 'training']], ['行政事項', ['attendance', 'apply', 'assets']], ['公司資訊', ['news', 'rules']]];
-      var canEv = me.pages.events || me.pages.records || me.pages.corrections;
+      var canEv = me.pages.events || me.pages.records;
       var menu = groups.map(function (g) {
         return { name: g[0], items: g[1].filter(function (k) { return k !== 'events' || canEv; }).map(function (k) {
           return { key: k, name: M[k][0], icon: M[k][1], ready: !!M[k][2] };
@@ -374,8 +440,14 @@
       var news = NEWS.filter(function (n) { return n.status === 'published'; }).slice(0, 3).map(function (n) {
         return { kind: 'news', id: n.id, title: n.title, date: n.publishedAt.slice(0, 10), pinned: n.pinned, unread: !READS[s.en + ':news:' + n.id] };
       });
-      var review = ah.review.concat(CASES.filter(function (c) { return caseRole(c, s) === 'receiver' && ['submitted', 'accepted', 'appealed', 'received'].indexOf(c.status) >= 0; })
-        .map(function (c) { return { kind: 'case', id: c.id, title: caseTitle(c) }; }));
+      var review = ah.review.slice();
+      CASES.forEach(function (c) {
+        var r = caseRole(c, s), pi = r === 'party' && CaseCore.partyInfo(c, { id: s.en }, CASE_GM);
+        // 受理人的案件放「待我審核」；被通知的人（簽收、核定）放「待辦事項」
+        if (r === 'receiver' && ['submitted', 'accepted', 'appealed', 'received'].indexOf(c.status) >= 0) review.push({ kind: 'case', id: c.id, title: caseTitle(c) });
+        else if (pi && pi.pending) todos.push({ kind: 'case', id: c.id, title: pi.title });
+        else if (r === 'applicant' && c.kind === 'complaint' && CaseCore.applicantPending(c)) todos.push({ kind: 'case', id: c.id, title: caseTitle(c) + ' 待簽收' });
+      });
       return { me: me, menu: menu, home: { events: evs, att: ah.att, pendingAtt: ah.pendingAtt, pending: ah.pendingAtt, todos: todos, review: review, mine: ah.mine, news: news } };
     },
     // 歷年活動：用正式活動資料
@@ -462,39 +534,6 @@
         return { year: rec.year, updatedAt: rec.updatedAt, locked: rec.locked, all: all,
                  people: all ? rec.people : rec.people.filter(function (p) { return p.name === s.en; }) };
       });
-    },
-    myCorrections: function (d) {
-      var s = userFrom(d.token);
-      if (!s) return authFail();
-      if (!canSee(s, 'corrections')) return fail('你的帳號沒有這個頁面的權限');
-      return myCorr(s);
-    },
-    submitCorrection: function (d) {
-      var s = userFrom(d.token);
-      if (!s) return authFail();
-      if (!canSee(s, 'corrections')) return fail('你的帳號沒有這個頁面的權限');
-      var ev = DATA.events.filter(function (e) { return e.id === d.eventId; })[0];
-      if (!ev) return fail('活動不存在');
-      if (['add', 'remove', 'swap'].indexOf(d.type) < 0) return fail('請選擇申請類型');
-      var isReg = function (dt, ss) { return ev.registrants.some(function (r) { return r.en === s.en && r.date === dt && r.session === ss; }); };
-      if (d.type !== 'remove' && isReg(d.date, d.session)) return fail('補登的場次你已經有報名紀錄了');
-      if (d.type !== 'add' && !isReg(d.rmDate, d.rmSession)) return fail('移除的場次你沒有報名紀錄');
-      // 和正式版一樣「送出就生效」：改報名名單，參加紀錄也會跟著變
-      var ops = [];
-      if (d.type !== 'add') ops.push({ en: s.en, ev: ev, date: d.rmDate, session: d.rmSession, on: false });
-      if (d.type !== 'remove') ops.push({ en: s.en, ev: ev, date: d.date, session: d.session, on: true });
-      ops.forEach(function (o) {
-        ev.registrants = ev.registrants.filter(function (r) { return !(r.en === o.en && r.date === o.date && r.session === o.session); });
-        if (o.on) ev.registrants.push({ en: o.en, date: o.date, session: o.session });
-        OPS.push(o);
-      });
-      var date = d.type === 'remove' ? d.rmDate : d.date, ses = d.type === 'remove' ? d.rmSession : d.session;
-      var sum = summary(d.type, date, ses, d.rmDate, d.rmSession);
-      DATA.corrections.push({ en: s.en, eventId: ev.id, eventName: ev.name, summary: sum, reason: String(d.reason || '').slice(0, 200),
-        status: 'approved', createdAt: new Date().toISOString().slice(0, 19) }); // 正式版：未鎖定年度送出就自動通過
-      var label = d.type === 'add' ? '補登' : d.type === 'remove' ? '移除' : '修正';
-      notify('correction', '📝 ' + label + '申請（已自動通過）\n' + s.en + '\n' + ev.name + '\n' + sum + (d.reason ? '\n說明：' + d.reason : '') + '\n\n有問題可以按「撤銷」改回原狀。');
-      return myCorr(s);
     }
   };
 

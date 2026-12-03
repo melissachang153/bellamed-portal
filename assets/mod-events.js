@@ -8,7 +8,7 @@
 
   function token() { return BM.store('staffToken'); }
   function myKey() { return S.me.admin ? 'admin' : String(S.me.name).toLowerCase(); }
-  function canSee(t) { return t === 'settings' ? !!S.me.admin : true; } // 每個人都能報名、看紀錄、申請修正
+  function canSee(t) { return t === 'settings' ? !!S.me.admin : true; } // 每個人都能報名、看紀錄、修改紀錄
   function alive() { return !!document.getElementById('modEvents'); } // 已切換到別的功能就不要再畫
 
   // 掛載：root 是內容區；tab 可指定一開始顯示的分頁

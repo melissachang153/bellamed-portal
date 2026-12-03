@@ -1,4 +1,4 @@
-/* 管理中心：醫學會（活動、審核、參加紀錄、設定）與人員。由 shell.js 掛到管理中心。 */
+/* 管理中心：醫學會（活動、參加紀錄、設定）與人員。由 shell.js 掛到管理中心。 */
 (function () {
   var $ = function (s, root) { return (root || document).querySelector(s); };
   var $$ = function (s, root) { return Array.prototype.slice.call((root || document).querySelectorAll(s)); };
@@ -6,7 +6,7 @@
   var D = null; // adminData
   var S = { tab: 'events', year: String(new Date().getFullYear()) };
   var REG = ['北', '中', '南'];
-  var ALL_TABS = [['events', '活動'], ['review', '審核'], ['records', '參加紀錄'], ['staff', '人員'], ['settings', '醫學會設定']];
+  var ALL_TABS = [['events', '活動'], ['records', '參加紀錄'], ['staff', '人員'], ['settings', '醫學會設定']];
 
   function token() { return BM.store('adminToken'); }
   function call(action, data) {
@@ -36,9 +36,6 @@
   }
   function render() {
     if (!D || !alive()) return;
-    var pending = D.corrections.filter(function (c) { return c.status === 'pending'; }).length;
-    var rv = $('#tabs [data-tab=review]');
-    if (rv) rv.innerHTML = '審核' + (pending ? '<span class="badge warn">' + pending + '</span>' : '');
     // 網頁和後端版本不一致時提醒（代表其中一邊還沒更新）
     var vw = document.getElementById('verWarn');
     var bv = D.settings.backendVersion || '';
@@ -47,7 +44,6 @@
     vw.innerHTML = '⚠️ 版本不一致：網頁 v' + esc(BM.VERSION) + '，後端 ' + (bv ? 'v' + esc(bv) : '是舊版') + '。' +
       (older ? '請到 Apps Script 貼上最新的後端程式並部署新版本。' : '請把最新的 portal 資料夾上傳到 GitHub。');
     if (S.tab === 'events') renderEvents();
-    if (S.tab === 'review') renderReview();
     if (S.tab === 'records') renderRecords();
     if (S.tab === 'staff') renderStaff();
     if (S.tab === 'settings') renderSettings();
@@ -414,40 +410,6 @@
     };
   }
 
-  // ======================= 審核 =======================
-  function renderReview() {
-    var pend = D.corrections.filter(function (c) { return c.status === 'pending'; });
-    var done = D.corrections.filter(function (c) { return c.status !== 'pending'; }).slice(0, 50);
-    var item = function (c, actions) {
-      return '<div class="card"><div class="list-item"><div class="grow"><b>' + esc(c.staffName) + '</b>　' + esc(c.eventName) +
-        '<div><b>' + esc(c.summary || '') + '</b></div>' +
-        (c.reason ? '<div class="small muted">說明：' + esc(c.reason) + '</div>' : '') +
-        '<div class="small muted">' + c.createdAt.replace('T', ' ').slice(0, 16) + '</div></div>' +
-        (actions ? '' : c.status === 'approved' ? '<span class="badge">' + (c.auto ? '自動通過' : '已通過') + '</span>' :
-          c.status === 'revoked' ? '<span class="badge gray">已撤銷</span>' : '<span class="badge bad">已退回</span>') + '</div>' +
-        (actions ? '<div class="btn-row"><button class="btn small" data-ok="1" data-id="' + c.id + '">通過</button><button class="btn small danger" data-ok="0" data-id="' + c.id + '">退回</button></div>' : '') +
-        (!actions && c.status === 'approved' && !c.locked ? '<div class="btn-row"><button class="btn small ghost" data-rev="' + c.id + '">↩ 撤銷</button></div>' : '') +
-        '</div>';
-    };
-    var box = $('#tab-review');
-    box.innerHTML = '<p class="small muted" style="margin:0 4px">未鎖定年度的申請送出就自動生效；有問題可以按「撤銷」改回原狀。</p>' +
-      (pend.length ? '<div class="section-title">待審核（' + pend.length + '）</div>' + pend.map(function (c) { return item(c, true); }).join('') : '') +
-      '<div class="section-title">最近的申請</div>' + (done.length ? done.map(function (c) { return item(c, false); }).join('') : '<div class="card empty">無</div>');
-    $$('[data-rev]', box).forEach(function (b) {
-      b.onclick = async function () {
-        if (!await BM.ask('撤銷這筆申請？報名紀錄會改回申請前的樣子。')) return;
-        await reload(await call('revokeCorrection', { id: b.dataset.rev }));
-        BM.toast('已撤銷');
-      };
-    });
-    $$('[data-ok]', box).forEach(function (b) {
-      b.onclick = async function () {
-        await reload(await call('reviewCorrection', { id: b.dataset.id, approve: b.dataset.ok === '1' }));
-        BM.toast(b.dataset.ok === '1' ? '已通過' : '已退回');
-      };
-    });
-  }
-
   // ======================= 參加紀錄 =======================
   async function renderRecords() {
     var box = $('#tab-records');
@@ -607,7 +569,6 @@
     var box = $('#tab-settings');
     var y = Number(BM.today().slice(0, 4));
     var target = st.pushTarget === 'main' ? 'main' : 'test';
-    var PAGES = [['events', '活動報名', ''], ['records', '參加紀錄', '主管看全員、職員只看自己'], ['corrections', '修正申請', '只有列入統計的人看得到']];
     var fbOpen = D.feedback.filter(function (f) { return f.status === 'new'; }).length;
     var fbSched = D.feedback.filter(function (f) { return f.status === 'scheduled'; }).length;
 
@@ -665,16 +626,6 @@
       await reload(await call('saveSettings', { settings: { testGroupId: $('#tg').value, mainGroupId: $('#mg').value } }));
       BM.toast('已儲存群組 ID');
     };
-    // 頁面權限：勾了就存
-    $$('[data-perm]', box).forEach(function (c) {
-      c.onchange = async function () {
-        var perms = JSON.parse(JSON.stringify(D.perms));
-        var k = c.dataset.perm.split('|');
-        perms[k[0]][k[1]] = c.checked;
-        try { await reload(await call('savePerms', { perms: perms })); BM.toast('已儲存權限'); }
-        catch (e) { c.checked = !c.checked; }
-      };
-    });
     // 年度鎖定：點年份切換
     $$('#lockChips [data-year]', box).forEach(function (b) {
       b.onclick = async function () {

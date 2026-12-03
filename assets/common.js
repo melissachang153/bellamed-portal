@@ -201,8 +201,8 @@ var BM = (function () {
   }
 
   // ---- 版本與問題回報 ----
-  var VERSION = '2.9.9'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
-  var UPDATED = '2026/11/30';
+  var VERSION = '2.10.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
+  var UPDATED = '2026/12/03';
 
   function footer(pageName, whoFn) {
     var f = document.createElement('footer');
