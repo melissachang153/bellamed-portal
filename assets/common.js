@@ -120,21 +120,85 @@ var BM = (function () {
     store(key, v === null ? null : { t: Date.now(), v: v });
   }
   function cached(k) { var c = cache(k); return c ? c.v : null; }
+  // 機密資料（申請與通報）只放記憶體：換頁時瞬間顯示，關掉網頁或登出就沒了，不會留在手機裡
+  var mem = {}, gen = 0;
+  function memGet(k) { return Object.prototype.hasOwnProperty.call(mem, k) ? JSON.parse(mem[k]) : null; }
+  function memSet(k, v) { if (v === null) delete mem[k]; else mem[k] = JSON.stringify(v); }
+  function oldOf(k, o) { return o && o.mem ? memGet(k) : cached(k); }
+  function putOf(k, v, o) { if (o && o.mem) memSet(k, v); else cache(k, v); }
   function clearCache() {
     try {
       Object.keys(localStorage).forEach(function (k) { if (k.indexOf(KEY + 'c.') === 0) localStorage.removeItem(k); });
     } catch (e) { }
+    mem = {}; gen++; warmQ = []; inflight = {};
+    clearFiles();
   }
   // 有暫存就馬上 render，同時背景取得最新資料；資料有變才重畫
-  async function swr(key, fetcher, render) {
-    var old = cached(key);
+  // opts.mem：只存在記憶體（見上面）
+  async function swr(key, fetcher, render, opts) {
+    var old = oldOf(key, opts), g = gen;
     if (old !== null) render(old, true);
     var fresh;
-    try { fresh = await run(fetcher, { silent: old !== null }); }
+    try { fresh = await run(function () { return inflight[key] || fetcher(); }, { silent: old !== null }); }
     catch (e) { return old; }
-    cache(key, fresh);
+    if (g !== gen) return fresh; // 中途登出：不要再存
+    putOf(key, fresh, opts);
     if (old === null || JSON.stringify(old) !== JSON.stringify(fresh)) render(fresh, false);
     return fresh;
+  }
+  // 預先載入：在背景一個一個抓（不同時發一堆），已經有暫存的跳過；失敗不跳錯誤
+  var warmQ = [], warming = false, inflight = {};
+  function warm(key, fetcher, opts) {
+    warmQ.push([key, fetcher, opts]);
+    if (!warming) nextWarm();
+  }
+  function nextWarm() {
+    var t = warmQ.shift();
+    if (!t) { warming = false; return; }
+    warming = true;
+    if (oldOf(t[0], t[2]) !== null) return nextWarm();
+    var g = gen, k = t[0];
+    var p = inflight[k] = Promise.resolve().then(t[1]);
+    p.then(function (v) { if (g === gen) putOf(k, v, t[2]); }, function (e) { if (e && e.auth) warmQ = []; })
+      .then(function () { if (inflight[k] === p) delete inflight[k]; setTimeout(nextWarm, 200); });
+  }
+
+  // ---- 附件記憶體快取：同一次開網頁內，同一個檔案只抓一次（不存進手機；總量超過 30 MB 丟掉最舊的） ----
+  var files = new Map(), fileBytes = 0, FILE_MAX = 30 * 1024 * 1024, fileUrls = [];
+  function fileGet(key, load) {
+    var e = files.get(key);
+    if (e) { files.delete(key); files.set(key, e); return e.p; } // 最近用過的排到最後
+    e = { size: 0, done: false, url: null };
+    e.p = Promise.resolve().then(load).then(function (x) {
+      e.done = true;
+      if (files.get(key) === e) { e.size = String(x.base64 || '').length; fileBytes += e.size; trimFiles(); }
+      return x;
+    }, function (err) { if (files.get(key) === e) files.delete(key); throw err; });
+    files.set(key, e);
+    return e.p;
+  }
+  function trimFiles() {
+    var it = files.keys();
+    while (fileBytes > FILE_MAX && files.size > 1) {
+      var k = it.next().value, e = files.get(k);
+      files.delete(k); fileBytes -= e.size;
+    }
+  }
+  // 縮圖用：回傳 Promise<網址>，同一個檔案共用同一個網址（BM.fileUrl 是另一個：Google Drive 連結）
+  function fileSrc(key, load) {
+    return fileGet(key, load).then(function (x) {
+      var e = files.get(key);
+      if (e && e.url) return e.url;
+      var u = URL.createObjectURL(b64Blob(x));
+      fileUrls.push(u);
+      if (e) e.url = u;
+      return u;
+    });
+  }
+  function fileReady(key) { var e = files.get(key); return !!(e && e.done); }
+  function clearFiles() {
+    fileUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) { } });
+    files = new Map(); fileBytes = 0; fileUrls = [];
   }
 
   function modal(html, opts) {
@@ -201,7 +265,7 @@ var BM = (function () {
   }
 
   // ---- 版本與問題回報 ----
-  var VERSION = '2.10.2'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
+  var VERSION = '2.11.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
   var UPDATED = '2026/12/03';
 
   function footer(pageName, whoFn) {
@@ -227,7 +291,8 @@ var BM = (function () {
         var r = new FileReader();
         r.onload = function () {
           shot = { name: file.name, mime: file.type, base64: String(r.result).split(',')[1] };
-          m.el.querySelector('#rpFile').innerHTML = '<span class="file-chip">' + esc(file.name) + '<button type="button" id="rpRm" aria-label="移除">×</button></span>';
+          m.el.querySelector('#rpFile').innerHTML = '<span class="file-chip"><button type="button" class="fc-name" id="rpPv">' + esc(file.name) + '</button><button type="button" id="rpRm" aria-label="移除">×</button></span>';
+          m.el.querySelector('#rpPv').onclick = function () { previewFile(file); };
           m.el.querySelector('#rpRm').onclick = function () { shot = null; m.el.querySelector('#rpFile').innerHTML = '<span class="small muted">已移除</span>'; };
         };
         r.readAsDataURL(file);
@@ -319,7 +384,7 @@ var BM = (function () {
   }
 
   // ---------------- 附件（休假申請、公告、申請與通報共用） ----------------
-  // 照片：網頁裡直接看；PDF、Word、Excel：「用 App 開啟」（手機的分享選單）或「下載」；電腦上 PDF 直接在網頁裡看
+  // 點附件都開預覽視窗（見下面 showFile），看完再決定要不要下載
   var FILE_ACCEPT = 'image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx';
   var EXT_MIME = {
     pdf: 'application/pdf', doc: 'application/msword', xls: 'application/vnd.ms-excel',
@@ -356,19 +421,114 @@ var BM = (function () {
     document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
+  // ---- 附件預覽視窗：上方檔名、中間預覽、下方「下載」「關閉」 ----
+  // 照片直接顯示；PDF、Word（.docx）、Excel（.xlsx）第一次開時才載入 assets/preview.js（再由它載入 assets/vendor/ 的工具）
+  // 舊版 Excel（.xls）第一次開時另外載入 SheetJS；舊版 Word（.doc）和其他格式：顯示「格式無法預覽」，可以下載
+  var pvLoad = null;
+  function loadPreview() {
+    return pvLoad || (pvLoad = new Promise(function (ok, no) {
+      var s = document.createElement('script');
+      s.src = 'assets/preview.js?v=' + VERSION;
+      s.onload = function () { window.BMPreview ? ok(window.BMPreview) : no(new Error('preview')); };
+      s.onerror = function () { pvLoad = null; s.remove(); no(new Error('preview')); };
+      document.head.appendChild(s);
+    }));
+  }
+  function pvType(name, mime) {
+    var n = String(name || '').toLowerCase(), m = String(mime || '');
+    if (/^image\//.test(m)) return 'img';
+    if (/\.pdf$/.test(n) || /pdf/.test(m)) return 'pdf';
+    if (/\.docx$/.test(n) || /wordprocessingml/.test(m)) return 'docx';
+    if (/\.xlsx$/.test(n) || /spreadsheetml/.test(m)) return 'xlsx';
+    if (/\.xls$/.test(n) || /vnd\.ms-excel/.test(m)) return 'xls';
+    return '';
+  }
+  // blob：檔案內容；opts.noDownload：不顯示「下載」（例如還沒送出的本機檔案）
+  function showFile(blob, name, opts) {
+    opts = opts || {};
+    var t = pvType(name, blob.type), url = t === 'img' ? URL.createObjectURL(blob) : null, stop = null, closed = false;
+    var NONE = '<div class="pv-none">格式無法預覽</div>';
+    var m = modal('<h2 class="pv-name">' + esc(name) + '</h2>' +
+      '<div class="pv-body' + (t && t !== 'img' ? ' pv-' + (t === 'xls' ? 'xlsx' : t) : '') + '">' +
+      (t === 'img' ? '<img src="' + url + '" alt="">' : t ? '<div class="pv-wait"></div>' : NONE) + '</div>' +
+      '<div class="btn-row pv-btns two">' + (opts.noDownload ? '' : '<button class="btn" data-dl>下載</button>') +
+      '<button class="btn ghost" data-x>關閉</button></div>',
+      { wide: true, onClose: function () { closed = true; if (url) URL.revokeObjectURL(url); if (stop) { try { stop(); } catch (e) { } } } });
+    var dl = m.el.querySelector('[data-dl]'), body = m.el.querySelector('.pv-body');
+    if (dl) dl.onclick = function () { saveBlob(blob, name); };
+    m.el.querySelector('[data-x]').onclick = m.close;
+    if (t && t !== 'img') loadPreview().then(function (P) {
+      if (closed) return;
+      return P.render(t, blob, body).then(function (s) { if (closed) { if (s) s(); } else stop = s; });
+    }).catch(function () { if (!closed) { body.className = 'pv-body'; body.innerHTML = NONE; } });
+    return m;
+  }
   // load()：回傳 Promise<{ name, mime, base64 }>（從後端讀，不公開）
-  // 照片：網頁裡預覽＋下載；電腦上的 PDF：網頁裡看＋下載；其他（手機的 PDF、Word、Excel）：點了直接下載
-  async function openFile(f, load) {
-    var x = await run(load);
-    var blob = b64Blob(x), name = x.name || f.name, t = fileKind({ mime: x.mime || f.mime, name: name });
-    if (t.k !== 'img' && !(t.k === 'pdf' && !isPhone())) return saveBlob(blob, name);
-    var url = URL.createObjectURL(blob);
-    var dl = '<button class="btn ghost block" data-dl>下載</button>';
-    var html = t.k === 'img'
-      ? '<h2 class="pv-name">' + esc(name) + '</h2><div class="pv-body"><img src="' + url + '" alt=""></div><div class="btn-row pv-btns">' + dl + '</div>'
-      : '<h2 class="pv-name">' + esc(name) + '</h2><div class="pv-body pdf"><iframe src="' + url + '" title="' + esc(name) + '"></iframe></div><div class="btn-row pv-btns">' + dl + '</div>';
-    var m = modal(html, { wide: true, onClose: function () { URL.revokeObjectURL(url); } });
-    m.el.querySelector('[data-dl]').onclick = function () { saveBlob(blob, name); };
+  // key：檔案的代號（例如 'newsFile|檔案ID'），有給就用記憶體快取，第二次開不用再等
+  async function openFile(f, load, key) {
+    var x = !key ? await run(load) : fileReady(key) ? await fileGet(key, load) : await run(function () { return fileGet(key, load); });
+    var name = x.name || f.name;
+    return showFile(b64Blob({ base64: x.base64, mime: x.mime || f.mime || mimeOf({ name: name }) }), name);
+  }
+  // 剛選好、還沒送出的附件（本機 File）：同一個預覽視窗，不顯示「下載」
+  function previewFile(file) { return showFile(file, file.name, { noDownload: true }); }
+  // 上傳清單的小標籤：記住本機檔案（keepLocal），點檔名就先預覽（bindChips）
+  var localFiles = new WeakMap();
+  function keepLocal(obj, file) { if (obj && typeof obj === 'object' && file) localFiles.set(obj, file); return obj; }
+  function fileChip(f, i) {
+    return '<span class="file-chip">' + (localFiles.has(f) ? '<button type="button" class="fc-name" data-pv="' + i + '">' + esc(f.name) + '</button>' : esc(f.name)) +
+      '<button type="button" data-rm="' + i + '" aria-label="移除">×</button></span>';
+  }
+  function bindChips(box, files) {
+    if (box) box.querySelectorAll('[data-pv]').forEach(function (b) { b.onclick = function () { var f = localFiles.get(files[+b.dataset.pv]); if (f) previewFile(f); }; });
+  }
+  // ---------------- 「我的」：健檢下次建議日、電話顯示 ----------------
+  // 勞工健康保護規則第 17 條：未滿 40 歲每 5 年、40～64 歲每 3 年、65 歲以上每年。
+  // 依上次健檢時的年齡算；下次之前跨過 40 或 65 歲，從跨過那天起改用新的頻率（取比較早的日期）。born、last：YYYY-MM-DD
+  function addYears(d, n) {
+    var p = d.split('-').map(Number);
+    var x = new Date(Date.UTC(p[0] + n, p[1] - 1, p[2]));
+    return x.toISOString().slice(0, 10);
+  }
+  function ageAt(born, d) {
+    var a = Number(d.slice(0, 4)) - Number(born.slice(0, 4));
+    return d.slice(5) < born.slice(5) ? a - 1 : a;
+  }
+  function healthGap(age) { return age >= 65 ? 1 : age >= 40 ? 3 : 5; }
+  function healthNext(born, last) {
+    var ok = /^\d{4}-\d{2}-\d{2}$/;
+    if (!ok.test(born || '') || !ok.test(last || '')) return '';
+    var next = addYears(last, healthGap(ageAt(born, last)));
+    [40, 65].forEach(function (t) {
+      var cross = addYears(born, t);
+      if (cross > last && cross < next) {
+        var alt = addYears(last, healthGap(t));
+        if (alt < cross) alt = cross;
+        if (alt < next) next = alt;
+      }
+    });
+    return next;
+  }
+  function fmtPhone(v) {
+    var d = String(v || '');
+    return /^09\d{8}$/.test(d) ? d.slice(0, 4) + '-' + d.slice(4, 7) + '-' + d.slice(7) : d;
+  }
+  // ---------------- 公告、規章：讀過的人（標題右邊最多 3 個頭像，超過顯示 +N；點了看全部） ----------------
+  function readStack(el, kind, id, token) {
+    if (!el || !BM.avatars) return;
+    var face = function (p, size) { return BM.avatars.html(p, size) || '<span class="ava-def sm">' + (BM.icon ? BM.icon('me') : '') + '</span>'; };
+    api('readers', { token: token, kind: kind, id: id }).then(function (list) {
+      if (!list || !list.length || !document.body.contains(el)) return;
+      var extra = list.length - 3;
+      el.innerHTML = '<button type="button" class="rd-stack" aria-label="已讀 ' + list.length + ' 人">' +
+        list.slice(0, 3).map(function (p) { return '<span class="rd-face">' + face(p, 26) + '</span>'; }).join('') +
+        (extra > 0 ? '<span class="rd-more">+' + extra + '</span>' : '') + '</button>';
+      el.firstChild.onclick = function () {
+        modal('<h2>已讀（' + list.length + '）</h2><div class="rd-list">' + list.map(function (p) {
+          return '<div class="rd-who">' + face(p, 32) + '<span>' + esc(p.en) + '</span></div>';
+        }).join('') + '</div>');
+      };
+    }).catch(function () { });
   }
   // ---------------- 時間欄位：點了從下方跳出滑動選單；中間的數字點一下可直接輸入 ----------------
   // o.step 分鐘間隔、o.min／o.max 範圍（HH:MM）、o.clear 可清空
@@ -463,7 +623,9 @@ var BM = (function () {
 
   return {
     timeInput: timeInput,
-    steps: steps, FILE_ACCEPT: FILE_ACCEPT, mimeOf: mimeOf, fileKind: fileKind, fileThumb: fileThumb, openFile: openFile, b64Blob: b64Blob,
+    steps: steps, FILE_ACCEPT: FILE_ACCEPT, mimeOf: mimeOf, fileKind: fileKind, fileThumb: fileThumb, openFile: openFile, previewFile: previewFile, keepLocal: keepLocal, fileChip: fileChip, bindChips: bindChips, b64Blob: b64Blob,
+    healthNext: healthNext, fmtPhone: fmtPhone, readStack: readStack,
+    fileGet: fileGet, fileSrc: fileSrc, memCache: memSet, memCached: memGet, warm: warm,
     VERSION: VERSION, UPDATED: UPDATED, footer: footer, cache: cache, cached: cached, clearCache: clearCache, swr: swr,
     recordsTable: recordsTable, yearChips: yearChips, yearSelect: yearSelect, recordsHead: recordsHead, realApi: realApi, mock: null,
     store: store, api: api, fmtDate: fmtDate, fmtRange: fmtRange, today: today, esc: esc, sess: sess,

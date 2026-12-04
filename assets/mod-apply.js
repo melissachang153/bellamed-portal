@@ -1,5 +1,5 @@
 /* 功能：申請與通報（申請：在職證明；通報：職場霸凌／性騷擾申訴、主管知悉通報單）。由 shell.js 掛到內容區。
- * 機密：案件只有申請人本人和受理人看得到（後端把關）；這裡不暫存任何案件內容在瀏覽器。 */
+ * 機密：案件只有申請人本人和受理人看得到（後端把關）；瀏覽器只暫存首頁清單（標題、申請人、狀態），案件內容不暫存；登出時清除（BM.clearCache）。 */
 (function () {
   var $ = function (s, root) { return (root || document).querySelector(s); };
   var $$ = function (s, root) { return Array.prototype.slice.call((root || document).querySelectorAll(s)); };
@@ -15,6 +15,7 @@
 
   function mount(root, me, sub) {
     A.me = me;
+    A.view = sub || 'home';
     root.innerHTML = '<div id="modApply"><div class="card empty">讀取中…</div></div>';
     if (sub === 'cert') return renderCertForm();
     if (sub === 'complaint' || sub === 'notice') return renderForm(sub);
@@ -23,11 +24,15 @@
   }
 
   // ======================= 首頁：兩張卡片＋我的案件 =======================
-  async function renderHome() {
+  // 清單先顯示上次的（存在這台裝置，登出時清除），背景更新
+  function listKey(me) { return 'case_' + String((me || A.me).name).toLowerCase(); }
+  function renderHome() {
     title('申請與通報');
-    var r = await api('caseList', {}, { silent: !!A.list });
+    return BM.swr(listKey(), function () { return BM.api('caseList', { token: token() }); }, drawHome);
+  }
+  function drawHome(r) {
     A.list = r;
-    if (!alive()) return;
+    if (!alive() || A.view !== 'home') return;
     var box = $('#modApply');
     var row = function (c) {
       return '<a href="#/apply/' + esc(c.id) + '" class="req-row"><div class="rh"><b>' + esc(c.title + (c.applicant ? '・' + c.applicant : '')) + '</b>' +
@@ -50,12 +55,13 @@
       '<label class="f" for="ceHosp">使用醫院</label><input class="input" id="ceHosp" maxlength="60">' +
       '<label class="f" for="cePurpose">用途</label><input class="input" id="cePurpose" maxlength="200">' +
       '<label class="f" for="ceNeed">希望取得日期</label><input class="input" type="date" id="ceNeed" min="' + BM.today() + '">' +
-      '<div class="btn-row"><button class="btn block" id="ceSend">送出申請</button></div></div>';
+      '<div class="btn-row"><button class="btn block" id="ceSend">送出</button></div></div>';
     $('#ceSend', box).onclick = async function () {
       var data = { hospital: $('#ceHosp', box).value.trim(), purpose: $('#cePurpose', box).value.trim(), needBy: $('#ceNeed', box).value };
       if (!data.hospital) return BM.toast('請填寫使用醫院', true);
       if (!data.purpose) return BM.toast('請填寫用途', true);
       A.list = await api('caseSubmit', { kind: 'cert', to: 'hr', data: data });
+      BM.cache(listKey(), A.list);
       BM.toast('已送出');
       BM.go('apply');
     };
@@ -128,12 +134,13 @@
     if ($('#fTellerW', box)) $$('input[name=fHow]', box).forEach(function (r) { r.onchange = function () { $('#fTellerW', box).hidden = rv('fHow') !== 'told'; }; });
     // 附件：上傳到不公開的雲端資料夾
     var drawFiles = function () {
-      $('#fFiles', box).innerHTML = files.map(function (f, i) { return '<span class="file-chip">' + esc(f.name) + '<button type="button" data-rm="' + i + '" aria-label="移除">×</button></span>'; }).join('') +
+      $('#fFiles', box).innerHTML = files.map(BM.fileChip).join('') +
         (files.length < 10 ? '<label class="file-add">＋ 上傳檔案<input type="file" id="fPick" multiple hidden></label>' : '');
+      BM.bindChips($('#fFiles', box), files);
       $$('[data-rm]', box).forEach(function (x) { x.onclick = function () { files.splice(+x.dataset.rm, 1); drawFiles(); }; });
       if ($('#fPick', box)) $('#fPick', box).onchange = async function () {
         var list = Array.prototype.slice.call(this.files, 0, 10 - files.length);
-        for (var i = 0; i < list.length; i++) files.push(await upload(list[i]));
+        for (var i = 0; i < list.length; i++) files.push(BM.keepLocal(await upload(list[i]), list[i]));
         drawFiles();
       };
     };
@@ -163,6 +170,7 @@
       if (!sig) return BM.toast('請先簽名', true);
       if (!await BM.ask('確認提交？', { ok: '提交' })) return;
       A.list = await api('caseSubmit', { kind: kind, to: rv('fTo'), data: data, sig: sig });
+      BM.cache(listKey(), A.list);
       BM.toast('已送出');
       BM.go('apply');
     };
@@ -553,7 +561,7 @@
     return new Promise(function (resolve) {
       var done = false;
       var m = BM.modal('<p class="small muted" style="margin:0 34px 8px 0">請確認無誤後簽名</p>' + docHtml(c, d, S) +
-        '<div class="btn-row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" data-no>稍後</button><button class="btn" data-yes>內容無誤，簽名</button></div>',
+        '<div class="btn-row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" data-no>稍後</button><button class="btn" data-yes>簽名</button></div>',
         { wide: true, onClose: function () { if (!done) resolve(false); } });
       var fin = function (v) { done = true; m.close(); resolve(v); };
       $('[data-yes]', m.el).onclick = function () { fin(true); };
@@ -565,9 +573,9 @@
     var can = c.canSign || [], signed = c.sigs || [];
     return (c.docs || []).map(function (d, i) {
       var st = d.slot ? (signed.indexOf(d.slot) >= 0 ? '<span class="badge gray">已簽收</span>' : can.indexOf(d.slot) >= 0 ? '<button class="btn small" data-sg="' + esc(d.slot) + '">簽收</button>' : '') : '';
-      var extra = d.type === 't3' && !signed.length && false ? '' : (d.type === 't3' ? '<button class="btn small ghost" data-rs="' + esc(d.iv.id) + '">改約時間</button>' : '');
+      var extra = d.type === 't3' && !signed.length && false ? '' : (d.type === 't3' ? '<button class="btn small ghost" data-rs="' + esc(d.iv.id) + '">改約</button>' : '');
       return '<div class="req-row"><b>' + esc(DOCNAME[d.type]) + (d.type === 't3' ? ' ' + esc(whenTxt(d.iv.when)) : '') + '</b><span class="small muted">' + md(d.t || d.sent) + '</span>' +
-        '<button class="btn small ghost" data-dv="' + i + '">檢視／列印</button>' + extra + st + '</div>';
+        '<button class="btn small ghost" data-dv="' + i + '">檢視</button>' + extra + st + '</div>';
     }).join('');
   }
   function bindDocs(c, box, again) {
@@ -604,17 +612,16 @@
   }
   function bindFiles(c, box) {
     $$('[data-cf]', box).forEach(function (bt) {
-      var got = null;
+      // 同一個檔案只抓一次（記憶體快取，和點開共用）
       var load = function () {
-        if (!got) got = BM.api('caseFile', { token: token(), id: c.id, fileId: bt.dataset.cf }).then(function (x) {
-          var bin = atob(x.base64), arr = new Uint8Array(bin.length);
-          for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-          return URL.createObjectURL(new Blob([arr], { type: x.mime }));
-        });
-        return got;
+        return BM.fileSrc('caseFile|' + c.id + '|' + bt.dataset.cf, function () { return BM.api('caseFile', { token: token(), id: c.id, fileId: bt.dataset.cf }); });
       };
       if (bt.classList.contains('img')) load().then(function (u) { bt.style.backgroundImage = 'url("' + u + '")'; }).catch(function () { });
-      bt.onclick = function () { load().then(function (u) { window.open(u, '_blank'); }).catch(function (e) { BM.toast(e.message, true); }); };
+      bt.onclick = function () {
+        var sm = bt.querySelector('small');
+        BM.openFile({ name: sm ? sm.textContent : '' }, function () { return BM.api('caseFile', { token: token(), id: c.id, fileId: bt.dataset.cf }); }, 'caseFile|' + c.id + '|' + bt.dataset.cf)
+          .catch(function (e) { BM.toast(e.message, true); });
+      };
     });
   }
 
@@ -649,7 +656,7 @@
   function renderParty(c) {
     var box = $('#modApply'), rp = (c.docs || []).filter(function (d) { return d.type === 't5'; })[0];
     box.innerHTML = '<div class="card" style="max-width:760px">' + head(c) + '<div class="doc-list">' + docRows(c) + '</div>' +
-      (rp && c.gmApprover && !rp.appr ? '<div class="btn-row"><button class="btn" data-ap="agree">同意調查結論</button><button class="btn ghost" data-ap="other">其他意見</button></div>' : '') + '</div>';
+      (rp && c.gmApprover && !rp.appr ? '<div class="btn-row"><button class="btn" data-ap="agree">同意調查結論</button><button class="btn ghost" data-ap="other">意見</button></div>' : '') + '</div>';
     var again = function () { renderCase(c.id); };
     bindDocs(c, box, again);
     $$('[data-ap]', box).forEach(function (b) {
@@ -680,40 +687,40 @@
     var doc = function (t) { return (c.docs || []).filter(function (d) { return d.type === t; })[0]; };
     var rp = f.report, has = function (s) { return can.indexOf(s) >= 0; };
     var acts = {
-      rec: function () { return B('pr:t1', '檢視／列印', 1) + (has('rec.a') ? B('sg:rec.a', '申訴人簽名', 1) : '') + (has('rec.r') ? B('sg:rec.r', '紀錄人簽名') : ''); },
-      protect: function () { return open ? B('protect', '新增紀錄', 1) : ''; },
-      accept: function () { return st === 'submitted' ? B('accept', '受理') + B('reject', '不受理', 1) : doc('t2') ? B('pr:t2', '檢視／列印', 1) + (has('acc.rcpt') ? B('sg:acc.rcpt', '當面簽收', 1) : '') : ''; },
-      reg1: function () { return acc && !f.reg1 ? B('reg1', '已登錄') : ''; },
-      med: function () { return !f.med ? (work ? B('medStart', '開始協調', 1) : '') : !f.med.end ? B('medOk', '協調成立') + B('medNo', '協調不成立', 1) : ''; },
-      ivs: function () { return work || st === 'appealed' ? B('ivAdd', '新增訪談') : ''; },
+      rec: function () { return B('pr:t1', '檢視', 1) + (has('rec.a') ? B('sg:rec.a', '申訴人簽名', 1) : '') + (has('rec.r') ? B('sg:rec.r', '紀錄人簽名') : ''); },
+      protect: function () { return open ? B('protect', '新增', 1) : ''; },
+      accept: function () { return st === 'submitted' ? B('accept', '受理') + B('reject', '不受理', 1) : doc('t2') ? B('pr:t2', '檢視', 1) + (has('acc.rcpt') ? B('sg:acc.rcpt', '簽收', 1) : '') : ''; },
+      reg1: function () { return acc && !f.reg1 ? B('reg1', '登錄') : ''; },
+      med: function () { return !f.med ? (work ? B('medStart', '協調', 1) : '') : !f.med.end ? B('medOk', '成立') + B('medNo', '不成立', 1) : ''; },
+      ivs: function () { return work || st === 'appealed' ? B('ivAdd', '新增') : ''; },
       report: function () {
-        if (!rp) return acc ? B('report', '撰寫報告', 1) : '';
-        if (!rp.sent) return B('report', '編輯報告', 1) + (has('rp.i') ? B('sg:rp.i', '調查人簽名', 1) : sg.indexOf('rp.i') >= 0 ? B('send', '送核定') : '');
-        return B('pr:t5', '檢視／列印', 1) + (!rp.appr && rp.approver === 'self' ? B('approve', '核定') : '');
+        if (!rp) return acc ? B('report', '撰寫', 1) : '';
+        if (!rp.sent) return B('report', '編輯', 1) + (has('rp.i') ? B('sg:rp.i', '調查人簽名', 1) : sg.indexOf('rp.i') >= 0 ? B('send', '送出審核') : '');
+        return B('pr:t5', '檢視', 1) + (!rp.appr && rp.approver === 'self' ? B('approve', '核定') : '');
       },
-      decide: function () { return (f.extend ? B('pr:ext', '檢視延長通知', 1) : acc ? B('extend', '延長決定期限', 1) : '') + (acc && rp && rp.appr ? B('decide', '作成決定') : ''); },
-      dnotice: function () { return doc('t6') ? B('pr:t6', '檢視／列印', 1) + (has('dec.rcpt') ? B('sg:dec.rcpt', '申訴人當面簽收', 1) : '') + (has('dec.rcpt2') ? B('sg:dec.rcpt2', '被申訴人當面簽收', 1) : '') : ''; },
-      reg2: function () { return f.decide && !f.reg2 ? B('reg2', '已登錄') : ''; },
-      disc: function () { return f.decide ? B('disc', '新增紀錄', 1) : ''; },
-      care: function () { return f.decide && (f.care || []).length < 3 ? B('care', '新增關懷紀錄', 1) : ''; },
-      appeal: function () { return st === 'appealed' ? B('appealDecide', '申復決定') : ''; },
+      decide: function () { return (f.extend ? B('pr:ext', '通知', 1) : acc ? B('extend', '延長期限', 1) : '') + (acc && rp && rp.appr ? B('decide', '判定') : ''); },
+      dnotice: function () { return doc('t6') ? B('pr:t6', '檢視', 1) + (has('dec.rcpt') ? B('sg:dec.rcpt', '申訴人當面簽收', 1) : '') + (has('dec.rcpt2') ? B('sg:dec.rcpt2', '被申訴人當面簽收', 1) : '') : ''; },
+      reg2: function () { return f.decide && !f.reg2 ? B('reg2', '登錄') : ''; },
+      disc: function () { return f.decide ? B('disc', '新增', 1) : ''; },
+      care: function () { return f.decide && (f.care || []).length < 3 ? B('care', '新增', 1) : ''; },
+      appeal: function () { return st === 'appealed' ? B('appealDecide', '申復') : ''; },
       close: function () {
         if (!cpl) return st === 'received' ? B('toCase', '轉成申訴') + B('close', '結案', 1) : '';
         var ok = st === 'decided' || ((f.withdrawn || (f.med && f.med.ok)) && (st === 'submitted' || st === 'accepted'));
         return ok ? B('close', '結案') : '';
       },
-      receive: function () { return st === 'submitted' ? B('pr:t1', '檢視／列印', 1) + B('receive', '收件') : B('pr:t1', '檢視／列印', 1); },
+      receive: function () { return st === 'submitted' ? B('pr:t1', '檢視', 1) + B('receive', '收件') : B('pr:t1', '檢視', 1); },
       will: function () { return open ? B('will', '修改', 1) : ''; },
-      rights: function () { return B('rights', '宣讀內容', open && !f.rights ? 0 : 1); },
-      res: function () { return B('res', '宣讀內容', 1); },
-      meet: function () { return open ? B('meetY', '安排約談', 1) + B('meetN', '暫不約談', 1) : ''; }
+      rights: function () { return B('rights', '宣讀', open && !f.rights ? 0 : 1); },
+      res: function () { return B('res', '宣讀', 1); },
+      meet: function () { return open ? B('meetY', '約談', 1) + B('meetN', '不約談', 1) : ''; }
     };
     var ivRows = (f.ivs || []).map(function (v) {
       var done = v.rec && sg.indexOf('iv.' + v.id + '.a') >= 0, rc = sg.indexOf('iv.' + v.id + '.rcpt') >= 0;
       return '<tr class="sub"><td></td><td>' + esc(CL.ivRole[v.role]) + ' ' + esc(v.name) + '・' + esc(whenTxt(v.when).slice(5)) +
         (v.resched ? '<br><span class="fd-due">希望改約：' + esc(v.resched.note) + '</span>' : '') + '</td><td>' + (done ? '<span class="fd-ok">✓ 已訪</span>' : '<span class="muted">待訪</span>') +
         (v.staffId ? '<br><span class="small muted">' + (rc ? '已簽收' : '未簽收') + '</span>' : '') + '</td><td>' +
-        B('pr3:' + v.id, '訪談通知書', 1) + (has('iv.' + v.id + '.rcpt') && !v.staffId ? B('sg:iv.' + v.id + '.rcpt', '當面簽收', 1) : '') +
+        B('pr3:' + v.id, '訪談通知書', 1) + (has('iv.' + v.id + '.rcpt') && !v.staffId ? B('sg:iv.' + v.id + '.rcpt', '簽收', 1) : '') +
         (done ? B('pr4:' + v.id, '檢視訪談紀錄', 1) : B('rec4:' + v.id, '填寫訪談紀錄', 1)) +
         (v.rec && has('iv.' + v.id + '.a') ? B('sg:iv.' + v.id + '.a', '受訪者簽名', 1) : '') + (v.rec && has('iv.' + v.id + '.r') ? B('sg:iv.' + v.id + '.r', '訪談人簽名', 1) : '') +
         (!v.rec ? B('ivDel:' + v.id, '刪除訪談', 1) : '') + '</td></tr>';
@@ -791,7 +798,7 @@
         go('reportSend', d);
       },
       approve: async function () {
-        var d = await form('核定（表 5）', fl('核定', chips('kOp', { agree: '同意調查結論', other: '其他意見' }, 'agree')) + fl('意見', ta('kNote', '', 3, '選「其他意見」時填寫')), '下一步：簽名', function (el) {
+        var d = await form('核定（表 5）', fl('核定', chips('kOp', { agree: '同意調查結論', other: '意見' }, 'agree')) + fl('意見', ta('kNote', '', 3, '選「意見」時填寫')), '下一步：簽名', function (el) {
           var o = { opinion: rv(el, 'kOp'), note: val(el, 'kNote') }; if (o.opinion === 'other' && !o.note) throw new Error('請填寫意見'); return o;
         });
         if (has('rp.k') && !await doSign(c, 'rp.k', A.me && A.me.name)) return;
@@ -893,11 +900,11 @@
       (dr && d.draftNote ? '<div class="small muted">' + esc(d.draftNote) + '</div>' : '') +
       (R && !dr && !mk && c.status === 'submitted' ? (function () { var f = (c.history || []).filter(function (h) { return h.act === 'fail' || h.act === 'make'; }).pop(); return f && f.act === 'fail' ? '<div class="small muted">自動製作失敗：' + esc(f.note) + '</div>' : ''; })() : '') +
       (R && c.status === 'submitted' ? '<div class="btn-row">' +
-        (dr ? '<button class="btn" id="ceIssue">上傳</button><button class="btn ghost" id="ceMake">重新製作</button>' :
-          mk ? '' : '<button class="btn" id="ceMake">開立</button><label class="btn ghost">自行上傳<input type="file" id="cePick" accept="application/pdf,.pdf" hidden></label>') +
-        '<button class="btn ghost" id="ceNo">不開立</button></div>' : '') + '</div>';    if (res || dr) $('[data-res]', box).onclick = function () {
+        (dr ? '<button class="btn" id="ceIssue">上傳</button><button class="btn ghost" id="ceMake">重做</button>' :
+          mk ? '' : '<button class="btn" id="ceMake">開立</button><label class="btn ghost">上傳<input type="file" id="cePick" accept="application/pdf,.pdf" hidden></label>') +
+        '<button class="btn ghost" id="ceNo">不開</button></div>' : '') + '</div>';    if (res || dr) $('[data-res]', box).onclick = function () {
       var f = res || dr;
-      BM.openFile(f, function () { return BM.api('caseFile', { token: token(), id: c.id, fileId: f.id }); }).catch(function (e) { BM.toast(e.message, true); });
+      BM.openFile(f, function () { return BM.api('caseFile', { token: token(), id: c.id, fileId: f.id }); }, 'caseFile|' + c.id + '|' + f.id).catch(function (e) { BM.toast(e.message, true); });
     };
     if ($('#ceIssue', box)) $('#ceIssue', box).onclick = async function () {
       if (!await BM.ask('上傳這份在職證明？申請人就能下載。', { ok: '上傳' })) return;
@@ -939,5 +946,9 @@
   }
 
   BM.modules = BM.modules || {};
-  BM.modules.apply = { mount: mount };
+  BM.modules.apply = {
+    mount: mount,
+    // 預先載入（登入後閒置時，由 shell.js 呼叫）
+    warm: function (me) { BM.warm(listKey(me), function () { return BM.api('caseList', { token: token() }); }); }
+  };
 })();

@@ -9,9 +9,13 @@
 
   // 已讀紀錄：存在後端（每個人一份，換裝置也一樣）；這台裝置也記一份，畫面馬上更新
   function readSet() { return BM.store('newsRead') || {}; }
+  // 畫面先標已讀、背景送出；沒送到就把這台的紀錄還原（下次打開再送一次，不跳錯誤）
   function markRead(id, kind) {
-    var r = readSet(); r[(kind || 'news') + ':' + id] = 1; r[id] = 1; BM.store('newsRead', r);
-    BM.api('newsRead', { token: token(), kind: kind || 'news', id: id }).catch(function () { });
+    var k = (kind || 'news') + ':' + id;
+    var r = readSet(); r[k] = 1; r[id] = 1; BM.store('newsRead', r);
+    return BM.api('newsRead', { token: token(), kind: kind || 'news', id: id }).catch(function () {
+      var x = readSet(); delete x[k]; if (!kind || kind === 'news') delete x[id]; BM.store('newsRead', x);
+    });
   }
   function isRead(id, kind) { var r = readSet(); return !!(r[(kind || 'news') + ':' + id] || (!kind && r[id])); }
   // 排定時間：日期＋整點／半點
@@ -21,17 +25,9 @@
   }
   function fmtWhen(v) { return v ? v.slice(5, 10).replace('-', '/') + ' ' + v.slice(11, 16) : ''; }
 
-  // 從後端讀附件（不公開），回傳可以開啟的網址
-  var fileCache = {};
-  function fileUrl(action, data) {
-    var k = action + JSON.stringify(data);
-    if (!fileCache[k]) fileCache[k] = BM.api(action, Object.assign({ token: token() }, data)).then(function (x) {
-      var bin = atob(x.base64), arr = new Uint8Array(bin.length);
-      for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-      return URL.createObjectURL(new Blob([arr], { type: x.mime }));
-    });
-    return fileCache[k];
-  }
+  // 從後端讀附件（不公開）；同一個檔案只抓一次（記憶體快取，縮圖和點開共用）
+  function fileKey(action, data) { return action + '|' + JSON.stringify(data); }
+  function fileLoad(action, data) { return function () { return BM.api(action, Object.assign({ token: token() }, data)); }; }
   function thumbs(files, action, extra) {
     return '<div class="att-thumbs">' + files.map(function (f) {
       return BM.fileThumb(f, 'data-nf="' + esc(f.id) + '" data-nm="' + esc(f.name) + '" data-mt="' + esc(f.mime || '') + '"');
@@ -39,11 +35,11 @@
   }
   function bindThumbs(root, action, extraOf) {
     $$('[data-nf]', root).forEach(function (bt) {
-      var get = function () { return fileUrl(action, extraOf(bt.dataset.nf)); };
-      if (bt.classList.contains('img')) get().then(function (u) { bt.style.backgroundImage = 'url("' + u + '")'; }).catch(function () { });
+      var data = extraOf(bt.dataset.nf), k = fileKey(action, data), load = fileLoad(action, data);
+      if (bt.classList.contains('img')) BM.fileSrc(k, load).then(function (u) { bt.style.backgroundImage = 'url("' + u + '")'; }).catch(function () { });
       // 照片預覽；PDF、Word、Excel 用 App 開啟或下載
       bt.onclick = function () {
-        BM.openFile({ name: bt.dataset.nm, mime: bt.dataset.mt }, function () { return BM.api(action, Object.assign({ token: token() }, extraOf(bt.dataset.nf))); })
+        BM.openFile({ name: bt.dataset.nm, mime: bt.dataset.mt }, load, k)
           .catch(function (e) { BM.toast(e.message, true); });
       };
     });
@@ -54,7 +50,7 @@
   function isAdmin() { return !!(N.me && N.me.admin); }
   function mountNews(root, me, sub) {
     N.me = me;
-    root.innerHTML = '<div id="modNews">' + (isAdmin() ? '<div class="bar-row"><button class="btn" id="nNew">＋ 新增公告</button></div>' : '') + '<div id="nList"><div class="card empty">讀取中…</div></div></div>';
+    root.innerHTML = '<div id="modNews">' + (isAdmin() ? '<div class="bar-row"><button class="btn" id="nNew">＋ 新增</button></div>' : '') + '<div id="nList"><div class="card empty">讀取中…</div></div></div>';
     if ($('#nNew')) $('#nNew').onclick = function () { openEditor(null); };
     BM.swr('news', function () { return BM.api('newsList', { token: token() }); }, function (list) {
       N.list = list;
@@ -80,12 +76,15 @@
   }
   function openNews(n) {
     if (!n) return;
-    if (n.status === 'published' && !n.read) { markRead(n.id); n.read = true; }
-    var m = BM.modal('<h2>' + esc(n.title) + '</h2><div class="small muted">' + ymd(n.publishedAt || n.createdAt) + '</div>' +
+    var sent = n.status === 'published' && !n.read ? markRead(n.id) : null;
+    if (sent) n.read = true;
+    var m = BM.modal('<div class="art-h"><h2>' + esc(n.title) + '</h2><span id="nReaders"></span></div><div class="small muted">' + ymd(n.publishedAt || n.createdAt) + '</div>' +
       (n.body ? '<div class="news-body">' + BM.linkify(n.body) + '</div>' : '') +
       (n.files.length ? thumbs(n.files) : '') +
       (isAdmin() ? '<div class="btn-row"><button class="btn danger ghost" id="nDel">刪除</button><span class="grow"></span><button class="btn" id="nEdit">編輯</button></div>' : ''));
     bindThumbs(m.el, 'newsFile', function (fid) { return { fileId: fid }; });
+    // 讀過的人（自己剛讀的，送出後再查）
+    if (n.status === 'published') Promise.resolve(sent).then(function () { BM.readStack($('#nReaders', m.el), 'news', n.id, token()); });
     if ($('#nEdit', m.el)) $('#nEdit', m.el).onclick = function () { m.close(); openEditor(n); };
     if ($('#nDel', m.el)) $('#nDel', m.el).onclick = async function () {
       if (!await BM.ask('刪除「' + n.title + '」？', { ok: '刪除' })) return;
@@ -111,7 +110,7 @@
           '<select class="input" id="neG" style="max-width:150px"><option value="main"' + ((n.pushTarget || target) === 'main' ? ' selected' : '') + '>正式群組</option><option value="test"' + ((n.pushTarget || target) === 'test' ? ' selected' : '') + '>測試群組</option></select></div>' : '') +
         '<div class="ne-opts"><div class="att-seg"><button type="button" data-qm="same" class="' + (n.pushAt ? '' : 'on') + '">同發布時間</button><button type="button" data-qm="at" class="' + (n.pushAt ? 'on' : '') + '">另訂</button></div>' +
         '<span id="nePushWhen"' + (n.pushAt ? '' : ' hidden') + '>' + whenFields('neQ', n.pushAt) + '</span></div>' : '') +
-      '<div class="btn-row">' + (n.status === 'published' || n.status === 'scheduled' ? '<button class="btn ghost" id="neUn">改回草稿</button>' : '<button class="btn ghost" id="neD">存成草稿</button>') +
+      '<div class="btn-row">' + (n.status === 'published' || n.status === 'scheduled' ? '<button class="btn ghost" id="neUn">撤回</button>' : '<button class="btn ghost" id="neD">草稿</button>') +
       '<span class="grow"></span><button class="btn" id="neOk">' + (n.status === 'published' ? '儲存' : '發布') + '</button></div>');
     var el = m.el;
     $$('.chk input', el).forEach(function (i) { i.onchange = function () { i.parentElement.classList.toggle('on', i.checked); }; });
@@ -122,12 +121,13 @@
     setBtn();
     var whenOf = function (p) { var d = $('#' + p + 'D', el).value; return d ? d + 'T' + $('#' + p + 'T', el).value : ''; };
     var drawFiles = function () {
-      $('#neF', el).innerHTML = files.map(function (f, i) { return '<span class="file-chip">' + esc(f.name) + '<button type="button" data-rm="' + i + '" aria-label="移除">×</button></span>'; }).join('') +
+      $('#neF', el).innerHTML = files.map(BM.fileChip).join('') +
         (files.length < 10 ? '<label class="file-add">＋ 加入檔案或圖片<input type="file" id="nePick" accept="' + BM.FILE_ACCEPT + '" multiple hidden></label>' : '');
+      BM.bindChips($('#neF', el), files);
       $$('[data-rm]', el).forEach(function (x) { x.onclick = function () { files.splice(+x.dataset.rm, 1); drawFiles(); }; });
       $('#nePick', el) && ($('#nePick', el).onchange = async function () {
         var list = Array.prototype.slice.call(this.files, 0, 10 - files.length);
-        for (var i = 0; i < list.length; i++) files.push(await upload(list[i]));
+        for (var i = 0; i < list.length; i++) files.push(BM.keepLocal(await upload(list[i]), list[i]));
         drawFiles();
       });
     };
@@ -177,7 +177,7 @@
   function mountRules(root, me, sub) {
     R.me = me;
     if (sub) return renderDoc(root, sub);
-    root.innerHTML = '<div id="modRules">' + (R.me.admin ? '<div class="bar-row"><button class="btn" id="rNew">＋ 新增規章</button></div>' : '') + '<div id="rList"><div class="card empty">讀取中…</div></div></div>';
+    root.innerHTML = '<div id="modRules">' + (R.me.admin ? '<div class="bar-row"><button class="btn" id="rNew">＋ 新增</button></div>' : '') + '<div id="rList"><div class="card empty">讀取中…</div></div></div>';
     if ($('#rNew')) $('#rNew').onclick = function () { openRuleEditor(null); };
     BM.swr('rules', function () { return BM.api('rulesList', { token: token() }); }, function (list) {
       var box = $('#rList');
@@ -208,6 +208,7 @@
   }
   function renderDoc(root, id) {
     root.innerHTML = '<div id="modRules"><div class="card empty">讀取中…</div></div>';
+    var shown = false;
     BM.swr('rule_' + id, function () { return BM.api('ruleDoc', { token: token(), id: id }); }, function (d) {
       var box = $('#modRules');
       if (!box) return;
@@ -227,7 +228,17 @@
       bindThumbs(box, 'ruleFile', function (fid) { return { id: d.id, fileId: fid }; });
       if ($('#rVideo', box)) $('#rVideo', box).onclick = function () { openVideo(d); };
       if ($('#rEdit', box)) $('#rEdit', box).onclick = function () { openRuleEditor(d); };
-      if (!isRead(id, 'rule')) markRead(id, 'rule');
+      var sent = isRead(id, 'rule') ? null : markRead(id, 'rule');
+      // 標題右邊：讀過的人（只查一次）
+      if (!shown && h) {
+        shown = true;
+        var old = document.getElementById('rReaders');
+        if (old) old.remove();
+        var rb = document.createElement('span');
+        rb.id = 'rReaders';
+        h.parentNode.insertBefore(rb, h.nextSibling);
+        Promise.resolve(sent).then(function () { BM.readStack(rb, 'rule', id, token()); });
+      }
       // 內容在固定範圍內捲動；點目錄就捲到那一章
       var mb = $('#manBox', box);
       $$('[data-to]', box).forEach(function (a) {
@@ -258,7 +269,7 @@
         '<label class="f">附件</label><div class="att-files" id="reF"></div>') +
       '<div class="row2"><div><label class="f" for="reVL">影片入口名稱</label><input class="input" id="reVL" maxlength="30" value="' + esc(d.videoLabel || '') + '"></div>' +
       '<div><label class="f" for="reV">YouTube 網址</label><input class="input" id="reV" value="' + esc(d.video ? 'https://youtu.be/' + d.video : '') + '"></div></div>' +
-      '<label class="f">可以看見</label><div class="att-seg"><button type="button" data-who="all">所有人</button><button type="button" data-who="custom">指定</button></div>' +
+      '<label class="f">可以看見</label><div class="att-seg"><button type="button" data-who="all">全部</button><button type="button" data-who="custom">指定</button></div>' +
       '<div id="reWho"></div>' +
       '<label class="chk to-news" id="reNewsL"><input type="checkbox" id="reNews">推至公告</label>' +
       '<div class="btn-row">' + (d.id && !d.builtin ? '<button class="btn danger ghost" id="reDel">刪除</button>' : '') + '<span class="grow"></span><button class="btn" id="reOk">儲存</button></div>');
@@ -297,12 +308,13 @@
     drawWho();
     var drawFiles = function () {
       if (!$('#reF', el)) return;
-      $('#reF', el).innerHTML = files.map(function (f, i) { return '<span class="file-chip">' + esc(f.name) + '<button type="button" data-rm="' + i + '" aria-label="移除">×</button></span>'; }).join('') +
+      $('#reF', el).innerHTML = files.map(BM.fileChip).join('') +
         (files.length < 10 ? '<label class="file-add">＋ 加入檔案或圖片<input type="file" id="rePick" accept="' + BM.FILE_ACCEPT + '" multiple hidden></label>' : '');
+      BM.bindChips($('#reF', el), files);
       $$('[data-rm]', el).forEach(function (x) { x.onclick = function () { files.splice(+x.dataset.rm, 1); drawFiles(); }; });
       if ($('#rePick', el)) $('#rePick', el).onchange = async function () {
         var list = Array.prototype.slice.call(this.files, 0, 10 - files.length);
-        for (var i = 0; i < list.length; i++) files.push(await upload(list[i], 'ruleUpload'));
+        for (var i = 0; i < list.length; i++) files.push(BM.keepLocal(await upload(list[i], 'ruleUpload'), list[i]));
         drawFiles();
       };
     };
@@ -330,6 +342,7 @@
     };
   }
 
-  BM.modules.news = { mount: mountNews, isRead: isRead, markRead: markRead };
-  BM.modules.rules = { mount: mountRules };
+  // 預先載入（登入後閒置時，由 shell.js 呼叫）
+  BM.modules.news = { mount: mountNews, isRead: isRead, markRead: markRead, warm: function () { BM.warm('news', function () { return BM.api('newsList', { token: token() }); }); } };
+  BM.modules.rules = { mount: mountRules, warm: function () { BM.warm('rules', function () { return BM.api('rulesList', { token: token() }); }); } };
 })();

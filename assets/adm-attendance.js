@@ -45,7 +45,7 @@
       (hol.length ? '<table class="grid"><tbody>' + hol.map(function (x) {
         return '<tr><td>' + BM.fmtDate(x.date) + '</td><td>' + (x.off ? '<span class="badge gray">放假</span>' : '<span class="badge">補班</span>') + '</td><td>' + esc(x.name) + '</td></tr>';
       }).join('') + '</tbody></table>' : '<p class="small muted">還沒有讀到這一年的假日（政府通常在前一年 6 月公告）。</p>') +
-      '<div class="btn-row"><button class="btn small ghost" id="oRefresh">重新讀取政府日曆</button>' +
+      '<div class="btn-row"><button class="btn small ghost" id="oRefresh">更新</button>' +
       (d.sheetUrl ? '<a class="btn small ghost" href="' + esc(d.sheetUrl) + '" target="_blank" rel="noopener">打開出勤試算表</a>' : '') + '</div></details>';
 
     $('#yPrev').onclick = function () { S.year = String(y - 1); mount(box.parentElement); };

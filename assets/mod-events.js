@@ -162,7 +162,7 @@
     info += row('其他說明', e.notes ? BM.linkify(e.notes) : '');
     if (e.attachments && e.attachments.length) {
       info += row('附件', e.attachments.map(function (a) {
-        return '📎 <a href="' + BM.fileUrl(a.id) + '" target="_blank" rel="noopener">' + esc(a.name) + '</a>';
+        return '📎 <button type="button" class="link-btn ev-file" data-evf="' + esc(a.id) + '" data-nm="' + esc(a.name) + '" data-mt="' + esc(a.mime || '') + '">' + esc(a.name) + '</button>';
       }).join('<br>'));
     }
 
@@ -178,17 +178,25 @@
                 (on ? ' checked' : '') + (past ? ' disabled' : '') + '>' + BM.sess(s) + '</label>';
             }).join('') + '</div>';
         }).join('') + '</div>' +
-        '<div class="btn-row"><button class="btn block" id="saveReg">儲存報名</button></div>';
+        '<div class="btn-row"><button class="btn block" id="saveReg">儲存</button></div>';
     }
 
     var m = BM.modal(
       '<h2>' + esc(e.name) + '</h2>' +
       (cancelled ? '<div class="notice">此活動已取消</div>' : '') +
-      (e.poster ? '<a href="' + BM.fileUrl(e.poster) + '" target="_blank" rel="noopener"><img class="poster" src="' + BM.img(e.poster) + '" alt="活動海報"></a>' : '') +
+      (e.poster ? '<img class="poster ev-poster" data-evf="' + esc(e.poster) + '" data-nm="活動海報" data-mt="image/jpeg" src="' + BM.img(e.poster) + '" alt="活動海報">' : '') +
       '<dl class="info">' + info + '</dl>' + sess +
       '<h3 style="margin:20px 0 4px">報名名單 <span class="small muted">已報名 ' + e.peopleCount + ' 人' + (e.suggested !== '' ? '／建議 ' + e.suggested + ' 人' : '') + '</span></h3>' +
       '<div class="regs">' + regsHtml(e) + '</div>'
     );
+    // 海報、附件：網站內預覽（看完再決定要不要下載）
+    m.el.querySelectorAll('[data-evf]').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.dataset.evf;
+        BM.openFile({ name: b.dataset.nm, mime: b.dataset.mt }, function () { return BM.api('eventFile', { token: token(), fileId: id }); }, 'eventFile|' + id)
+          .catch(function (err) { BM.toast(err.message, true); });
+      };
+    });
     m.el.querySelectorAll('.chk input').forEach(function (i) {
       i.onchange = function () { i.parentElement.classList.toggle('on', i.checked); };
     });

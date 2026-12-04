@@ -84,13 +84,12 @@
     return '<span class="badge ' + s[1] + '">' + esc(label) + '</span>' + (rs.length ? '<span class="att-reason">' + esc(rs.join('、')) + '</span>' : '');
   }
   function tm(t) { return t || '—'; }
-  // 狀態欄：審核中／異常（＋申請補登）／已補登／正常；上班中、休假日不標（其他補登到「休假申請 → 補登打卡」）
+  // 狀態欄：審核中／異常（＋申請補登）／已補登；正常、上班中、休假日不標（其他補登到「休假申請 → 補登打卡」）
   function stCell(d, mine) {
     if (d.status === 'before') return '';
     if (d.pendingFix) return '<span class="badge warn">審核中</span>';
-    if (d.status === 'abnormal') return (mine ? '<button class="btn small" data-fix="' + esc(JSON.stringify(fixPrefill(d))) + '">申請補登</button>' : '') + '<span class="badge bad">異常</span>';
+    if (d.status === 'abnormal') return (mine ? '<button class="btn small" data-fix="' + esc(JSON.stringify(fixPrefill(d))) + '">補登</button>' : '') + '<span class="badge bad">異常</span>';
     if (d.inFix || d.outFix) return '<span class="badge fix">已補登</span>';
-    if (d.status === 'ok' && d.workday) return '<span class="badge">正常</span>';
     return '';
   }  function renderDetail(body) {
     if (!S.ym) S.ym = BM.today().slice(0, 7);
@@ -103,7 +102,7 @@
         (people.length ? '<select class="input mini att-who" id="mWho"><option value="all"' + (S.who === 'all' ? ' selected' : '') + '>全部</option>' +
           people.map(function (p) { return '<option value="' + esc(p.id) + '"' + ((S.who || myId(people)) === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>' : '') +
         '<span class="grow"></span>' +
-        (m.canExport || people.length ? '<button class="btn small" id="mXlsx">匯出 Excel</button>' : '') + '</div>';
+        (m.canExport || people.length ? '<button class="btn small" id="mXlsx">匯出</button>' : '') + '</div>';
       if (S.who === 'all') body.innerHTML = bar + allTable(m);
       else {
         var mine = !S.who || S.who === myId(people);
@@ -239,18 +238,35 @@
   function fixFields(d, withDate) {
     return (withDate ? '<label class="f" for="fxDate">日期</label><input class="input" type="date" id="fxDate" max="' + BM.today() + '" value="' + esc(d.date || '') + '">' : '') +
       punchRow('In', '上班', d.useIn, d.inTime) + punchRow('Out', '下班', d.useOut, d.outTime) +
-      '<label class="f" for="fxReason">原因</label><input class="input" id="fxReason" maxlength="200" value="' + esc(d.reason || '') + '">' +
+      reasonPick(d.reason) +
       '<div class="btn-row"><button class="btn block" id="fxOk">送出</button></div>';
+  }
+  // 補登原因：「忘卡」「其他」二選一，預設忘卡；勾其他才出現填寫欄（必填）
+  var FORGOT = '忘卡';
+  function reasonPick(reason) {
+    var other = !!reason && reason !== FORGOT;
+    var chip = function (k, label, on) { return '<label class="chk' + (on ? ' on' : '') + '"><input type="checkbox" data-why="' + k + '"' + (on ? ' checked' : '') + '>' + label + '</label>'; };
+    return '<label class="f">原因</label><div style="display:flex;gap:10px;flex-wrap:wrap">' + chip('forgot', FORGOT, !other) + chip('other', '其他', other) + '</div>' +
+      '<input class="input" id="fxReason" maxlength="200" placeholder="填寫原因" style="margin-top:8px" value="' + esc(other ? reason : '') + '"' + (other ? '' : ' hidden') + '>';
   }
   function bindFix(el, d, edit, done) {
     ['In', 'Out'].forEach(function (k) {
       var c = $('#fxUse' + k, el), t = $('#fxTime' + k, el);
       c.onchange = function () { c.parentElement.classList.toggle('on', c.checked); t.disabled = !c.checked; };
     });
+    var why = $$('[data-why]', el);
+    why.forEach(function (c) {
+      c.onchange = function () {
+        why.forEach(function (x) { x.checked = x === c; x.parentElement.classList.toggle('on', x === c); });
+        var other = c.dataset.why === 'other';
+        $('#fxReason', el).hidden = !other;
+        if (other) $('#fxReason', el).focus();
+      };
+    });
     $('#fxOk', el).onclick = async function () {
       var date = $('#fxDate', el) ? $('#fxDate', el).value : d.date;
       if (!date) return BM.toast('請選擇日期', true);
-      var data = { date: date, inTime: $('#fxUseIn', el).checked ? $('#fxTimeIn', el).value : '', outTime: $('#fxUseOut', el).checked ? $('#fxTimeOut', el).value : '', reason: $('#fxReason', el).value.trim() };
+      var data = { date: date, inTime: $('#fxUseIn', el).checked ? $('#fxTimeIn', el).value : '', outTime: $('#fxUseOut', el).checked ? $('#fxTimeOut', el).value : '', reason: $('[data-why="other"]', el).checked ? $('#fxReason', el).value.trim() : FORGOT };
       if (!data.inTime && !data.outTime) return BM.toast('請勾選上班或下班並填寫時間', true);
       if (!data.reason) return BM.toast('請填寫原因', true);
       var res = await api('attSaveFix', { id: edit ? edit.id : '', data: data });
@@ -290,7 +306,7 @@
     body.innerHTML = '<div class="card att-form">' +
       '<div class="att-types">' + types.map(function (t) { return '<button type="button" data-type="' + t[0] + '" class="' + (S.applyType === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
       '<div id="attForm"></div></div>' +
-      '<div class="section-title">' + (S.applyType === 'fix' ? '補登紀錄' : '我的申請') + '</div><div id="attMine"><div class="card empty">讀取中…</div></div>';
+      '<div class="section-title">' + ({ fix: '補登紀錄', leave: '請假紀錄', ot: '加班紀錄' }[S.applyType]) + '</div><div id="attMine"><div class="card empty">讀取中…</div></div>';
     $$('[data-type]', body).forEach(function (b) {
       b.onclick = function () { S.applyType = b.dataset.type; S.edit = null; S.prefill = null; renderApply(body); };
     });
@@ -307,7 +323,7 @@
     BM.cache(key('m_me_' + (S.ym || BM.today().slice(0, 7))), null);
     renderApply($('#attBody'));
   }
-  function editNote() { return S.edit ? '<div class="att-editing">修改：' + esc(S.edit.summary) + ' <button type="button" class="link-btn" id="edCancel">取消修改</button></div>' : ''; }
+  function editNote() { return S.edit ? '<div class="att-editing">修改：' + esc(S.edit.summary) + ' <button type="button" class="link-btn" id="edCancel">放棄</button></div>' : ''; }
   function bindEditCancel(el) { if ($('#edCancel', el)) $('#edCancel', el).onclick = function () { S.edit = null; renderApply($('#attBody')); }; }
 
   function punchRow(k, label, on, time) {
@@ -344,14 +360,13 @@
       '<div class="btn-row" style="justify-content:flex-end"><button class="btn" id="lvOk">送出</button></div>';
     bindEditCancel(el);
     var drawFiles = function () {
-      $('#lvFiles', el).innerHTML = files.map(function (f, i) {
-        return '<span class="file-chip">' + esc(f.name) + '<button type="button" data-rm="' + i + '" aria-label="移除">×</button></span>';
-      }).join('') + (files.length < 5 ? '<label class="file-add">＋ 上傳檔案或照片<input type="file" id="lvPick" accept="' + BM.FILE_ACCEPT + '" multiple hidden></label>' : '');
+      $('#lvFiles', el).innerHTML = files.map(BM.fileChip).join('') + (files.length < 5 ? '<label class="file-add">＋ 上傳檔案或照片<input type="file" id="lvPick" accept="' + BM.FILE_ACCEPT + '" multiple hidden></label>' : '');
+      BM.bindChips($('#lvFiles', el), files);
       $$('[data-rm]', el).forEach(function (x) { x.onclick = function () { files.splice(+x.dataset.rm, 1); drawFiles(); }; });
       var pick = $('#lvPick', el);
       if (pick) pick.onchange = async function () {
         var list = Array.prototype.slice.call(pick.files, 0, 5 - files.length);
-        for (var i = 0; i < list.length; i++) files.push(await uploadFile(list[i]));
+        for (var i = 0; i < list.length; i++) files.push(BM.keepLocal(await uploadFile(list[i]), list[i]));
         drawFiles();
       };
     };
@@ -449,7 +464,7 @@
     var draw = function (list) {
       var box = $('#attMine');
       if (!box) return;
-      var mine = list.filter(function (r) { return (r.type === 'fix') === (S.applyType === 'fix'); }).slice(0, 50);
+      var mine = list.filter(function (r) { return r.type === S.applyType; }).slice(0, 50);
       box.innerHTML = mine.length ? '<div class="card">' + mine.map(reqRow).join('') + '</div>' : '<div class="card empty">—</div>';
       bindReqRows(box, mine);
     };
@@ -486,14 +501,12 @@
     // 附件：從後端讀取（不公開）；照片顯示縮圖；點了照片預覽，其他檔案用 App 開啟或下載
     var rqFiles = (r.pendingData || r.data || {}).files || [];
     $$('[data-fid]', el).forEach(function (bt) {
-      var got = null;
-      var load = function () {
-        if (!got) { got = BM.api('attFile', { token: token(), id: r.id, fileId: bt.dataset.fid }); got.catch(function () { got = null; }); }
-        return got;
-      };
+      // 同一個檔案只抓一次（記憶體快取，縮圖和點開共用）
+      var fk = 'attFile|' + r.id + '|' + bt.dataset.fid;
+      var load = function () { return BM.api('attFile', { token: token(), id: r.id, fileId: bt.dataset.fid }); };
       var f = rqFiles.filter(function (x) { return x.id === bt.dataset.fid; })[0] || {};
-      if (bt.classList.contains('img')) load().then(function (x) { bt.style.backgroundImage = 'url("' + URL.createObjectURL(BM.b64Blob(x)) + '")'; }).catch(function () { });
-      bt.onclick = function () { BM.openFile(f, load).catch(function (e) { BM.toast(e.message, true); }); };
+      if (bt.classList.contains('img')) BM.fileSrc(fk, load).then(function (u) { bt.style.backgroundImage = 'url("' + u + '")'; }).catch(function () { });
+      bt.onclick = function () { BM.openFile(f, load, fk).catch(function (e) { BM.toast(e.message, true); }); };
     });
     var done = function () { BM.cache(key('reqs'), null); BM.cache(key('bal'), null); m.close(); if (onDone) onDone(); else if (S.tab === 'apply' && alive()) renderApply($('#attBody')); };
     if ($('#rqEdit', el)) $('#rqEdit', el).onclick = function () {
@@ -526,7 +539,7 @@
   function renderSettings(body) {
     S.setSeg = S.setSeg || 'cal';
     body.innerHTML = '<div class="seg-tabs"><button type="button" data-seg="cal" class="' + (S.setSeg === 'cal' ? 'on' : '') + '">工作日曆</button>' +
-      '<button type="button" data-seg="quota" class="' + (S.setSeg === 'quota' ? 'on' : '') + '">假別額度</button></div><div id="setBody"></div>';
+      '<button type="button" data-seg="quota" class="' + (S.setSeg === 'quota' ? 'on' : '') + '">額度</button></div><div id="setBody"></div>';
     $$('[data-seg]', body).forEach(function (b) { b.onclick = function () { S.setSeg = b.dataset.seg; renderSettings(body); }; });
     if (S.setSeg === 'quota') return renderQuota($('#setBody', body));
     return renderCalendar($('#setBody', body));
@@ -687,6 +700,13 @@
   BM.modules = BM.modules || {};
   BM.modules.attendance = {
     mount: mount, init: function (me) { S.me = me; }, tick: tick, todayCard: todayCard, punchButton: punchButton,
-    doPunch: doPunch, bindPunch: bindPunch, reqCard: reqCard, historyHtml: historyHtml, openReqById: openReqById, openReq: openReq
+    doPunch: doPunch, bindPunch: bindPunch, reqCard: reqCard, historyHtml: historyHtml, openReqById: openReqById, openReq: openReq,
+    // 預先載入：本月出勤明細、我的申請、假別餘額（登入後閒置時，由 shell.js 呼叫）
+    warm: function (me) {
+      var p = 'att_' + String(me.name).toLowerCase() + '_', ym = BM.today().slice(0, 7);
+      BM.warm(p + 'm_me_' + ym, function () { return BM.api('attMonth', { token: token(), ym: ym, staffId: '' }); });
+      BM.warm(p + 'reqs', function () { return BM.api('attMyReqs', { token: token() }); });
+      BM.warm(p + 'bal', function () { return BM.api('attBalances', { token: token() }); });
+    }
   };
 })();

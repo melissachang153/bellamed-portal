@@ -500,16 +500,24 @@ var ATT = (function () {
     function save(r, isNew) { if (isNew) store.insert('Requests', r); else store.update('Requests', r); REQ_MEMO = null; }
     function reqById(id) { var r = reqs().filter(function (x) { return x.id === id; })[0]; if (!r) throw new Error('找不到這張申請單'); return JSON.parse(JSON.stringify(r)); }
 
-    // 審核關卡：當月補登自動通過（補登紀錄照樣留著）——休假日一律通過；上班日要補完後涵蓋 09:30–18:00。上個月以前的都要審核
+    // 審核關卡：當月補登自動通過（補登紀錄照樣留著）——休假日一律通過；上班日補完後那一天會是「正常」就通過
+    // （和出勤明細同一套判斷：9:30 前上班滿 9 小時、請假都算）。今天還沒下班的：補完後上班沒有晚於 9:30（或那段有請假）就通過。
+    // 上個月以前的都要審核
     var AUTO_NOTE = '當月補登，自動通過';
     function autoFix(x, now, r) {
       if (x.date.slice(0, 7) !== now.date.slice(0, 7)) return false;
       var p = person(r.staffId);
       if (!p) return false;
-      if (!infoFor(x.date, p).workday) return true;
-      var d = dayOf(p, x.date, now);
-      var inT = x.inTime || d.inTime, outT = x.outTime || d.outTime;
-      return !!(inT && outT && inT <= fmtMin(RULE.coreFrom) && outT >= fmtMin(RULE.coreTo));
+      var info = infoFor(x.date, p);
+      if (!info.workday) return true;
+      // 當天的打卡（不含這張單之前補登的卡），再放上這次補登的時間，當成最新的一筆
+      var list = punchesOf(p.id, x.date, x.date).filter(function (k) { return k.reqId !== r.id; });
+      var f = fixParts(x);
+      [['in', f.inTime], ['out', f.outTime]].forEach(function (k) {
+        if (k[1]) list.push({ kind: k[0], time: k[1] + ':00', source: 'fix', createdAt: '9999' });
+      });
+      var d = buildDay(x.date, list, info, now, leavesOn(p.id, x.date));
+      return d.status === 'ok' || (d.status === 'working' && !d.reasons.length);
     }
     function flowOf(type, x, now, r, def) {
       if (type === 'fix' && autoFix(x, now, r)) {

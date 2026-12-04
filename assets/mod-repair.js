@@ -16,13 +16,20 @@
     R.me = me;
     root.innerHTML = '<div id="modRepair"><div class="card empty">讀取中…</div></div>';
     var id = (location.hash.split('/')[3] || '');
+    R.view = sub === 'apply' ? 'apply' : id ? 'one' : 'list';
     if (sub === 'apply') return renderForm();
     if (id) return renderOne(decodeURIComponent(id));
     renderList();
   }
+  // 表單欄位：先用上次存的，背景更新
   async function getForm() {
-    if (!R.form) R.form = await api('repairForm', {}, { silent: true });
-    return R.form;
+    if (R.form) return R.form;
+    var c = BM.cached('rpForm');
+    var p = api('repairForm', {}, { silent: true }).then(function (f) { R.form = f; BM.cache('rpForm', f); return f; });
+    if (!c) return p;
+    R.form = c;
+    p.catch(function () { });
+    return c;
   }
 
   // ======================= 申請報修 =======================
@@ -52,7 +59,7 @@
       html += '<div class="rp-sec" data-sec="' + s + '"' + (s === 't' ? ' hidden' : '') + '><div class="rp-sh">' + SEC[s] + '</div><div class="rp-grid">' +
         F.fields.filter(function (f) { return f.s === s; }).map(function (f) { return '<div class="rp-f' + (f.t === 'long' || f.t === 'pick' ? ' wide' : '') + '">' + fieldHtml(f) + '</div>'; }).join('') + '</div></div>';
     });
-    box.innerHTML = '<div class="card rp-form">' + html + '<div class="btn-row"><button class="btn block" id="rpSend">送出報修</button></div></div>';
+    box.innerHTML = '<div class="card rp-form">' + html + '<div class="btn-row"><button class="btn block" id="rpSend">送出</button></div></div>';
     var val = {};
     $$('.rp-opts', box).forEach(function (g) {
       $$('button', g).forEach(function (b) {
@@ -88,11 +95,19 @@
   }
 
   // ======================= 進度查詢 =======================
-  async function renderList() {
+  // 清單先顯示上次的，背景更新
+  function listKey(me, done) { return 'rp_' + String((me || R.me).name).toLowerCase() + '_' + (done ? 1 : 0); }
+  function renderList() {
     title('進度查詢');
+    var done = R.done;
+    return BM.swr(listKey(null, done), function () { return BM.api('repairList', { token: token(), done: done }); }, function (r) {
+      if (R.done === done) drawList(r);
+    });
+  }
+  function drawList(r) {
+    if (!alive() || R.view !== 'list') return;
     var box = $('#modRepair');
-    var r = await api('repairList', { done: R.done }, { silent: true });
-    if (!alive()) return;
+    var typing = document.activeElement && document.activeElement.id === 'rpQ'; // 背景更新時正在打字：畫完把游標放回去
     var list = R.done ? r.closed : r.open;
     var people = [], hosp = [];
     list.forEach(function (x) { if (x.reporter && people.indexOf(x.reporter) < 0) people.push(x.reporter); if (x.hospital && hosp.indexOf(x.hospital) < 0) hosp.push(x.hospital); });
@@ -108,7 +123,7 @@
           '<small class="muted" style="display:block">' + esc([x.hospital, x.reporter, String(x.date).slice(5)].filter(Boolean).join('・')) + '</small></span>' + chip(x) + '</div></a>';
       }).join('') + '</div>' : '<div class="card empty">—</div>';
     };
-    box.innerHTML = '<div class="att-types rp-seg"><button type="button" data-d="0" class="' + (R.done ? '' : 'on') + '">進行中</button><button type="button" data-d="1" class="' + (R.done ? 'on' : '') + '">已完成</button></div>' +
+    box.innerHTML = '<div class="att-types rp-seg"><button type="button" data-d="0" class="' + (R.done ? '' : 'on') + '">進行</button><button type="button" data-d="1" class="' + (R.done ? 'on' : '') + '">完成</button></div>' +
       (r.hr ? '<div class="att-month-bar">' + sel('rpWho', '全部人', people, R.f.who) + sel('rpHosp', '醫院', hosp, R.f.hosp) +
         '<input class="input mini" id="rpQ" placeholder="型號／序號" value="' + esc(R.f.q) + '"></div>' : '') +
       '<div id="rpList"></div>';
@@ -117,6 +132,7 @@
       $('#rpWho', box).onchange = function () { R.f.who = this.value; draw(); };
       $('#rpHosp', box).onchange = function () { R.f.hosp = this.value; draw(); };
       $('#rpQ', box).oninput = function () { R.f.q = this.value; draw(); };
+      if (typing) { var q = $('#rpQ', box); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
     }
     draw();
   }
@@ -153,9 +169,9 @@
     var pair = sec(SECS[2]) + sec(SECS[3]);
     var detail = sec(SECS[0]) + sec(SECS[1]) + (pair ? '<div class="rp-pair">' + pair + '</div>' : '') + SECS.slice(4).map(sec).join('');    box.innerHTML = '<div class="card rp-head"><div class="rh" style="display:flex;gap:10px;align-items:center"><b style="flex:1;font-size:16px">' + esc(v.model + '・' + v.serial) + '</b>' + chip(v) + '</div>' +
       BM.steps(v.steps) +
-      (v.hr ? '<div class="btn-row"><button class="btn" id="rpEdit">更新進度</button></div>' : '') + '</div>' +
+      (v.hr ? '<div class="btn-row"><button class="btn" id="rpEdit">更新</button></div>' : '') + '</div>' +
       (v.canReply ? '<div class="card rp-reply rp-head"><div class="rp-sh">回報議價結果</div>' +
-        '<div class="rp-opts" id="rpYes"><button type="button" data-v="1" class="on">維修</button><button type="button" data-v="0">不維修</button></div>' +
+        '<div class="rp-opts" id="rpYes"><button type="button" data-v="1" class="on">維修</button><button type="button" data-v="0">不修</button></div>' +
         '<div id="rpYesBox"><label class="f" for="rpPrice">議價結果（金額）</label><input class="input" id="rpPrice" inputmode="numeric" maxlength="50"></div>' +
         '<div id="rpNoBox" hidden><label class="f">處理方式</label><div class="rp-opts" id="rpNo">' + F.noOptions.map(function (o) { return '<button type="button" data-v="' + esc(o) + '">' + esc(o) + '</button>'; }).join('') + '</div></div>' +
         '<div class="btn-row"><button class="btn block" id="rpReplyOk">送出</button></div></div>' : '') +
@@ -207,5 +223,9 @@
   }
 
   BM.modules = BM.modules || {};
-  BM.modules.repair = { mount: mount };
+  BM.modules.repair = {
+    mount: mount,
+    // 預先載入（登入後閒置時，由 shell.js 呼叫）
+    warm: function (me) { BM.warm(listKey(me, false), function () { return BM.api('repairList', { token: token(), done: false }); }); }
+  };
 })();

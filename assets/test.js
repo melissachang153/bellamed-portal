@@ -26,7 +26,39 @@
 
   // ---------- 讀取正式資料（只讀） ----------
   var DATA = null, REC = {};
-  var NEWS = [{ id: "n1", title: "（測試）年終尾牙報名開始", body: "這是測試模式的範例公告。", pinned: true, files: [], status: "published", publishedAt: new Date().toISOString().slice(0, 19), createdAt: "" }];
+  var NOW19 = new Date().toISOString().slice(0, 19);
+  var NEWS = [{ id: "n1", title: "（測試）年終尾牙報名開始", body: "這是測試模式的範例公告。", pinned: true, files: [], status: "published", publishedAt: NOW19, createdAt: "" },
+    { id: "n2", title: "（測試）已讀 3 人的公告", body: "測試已讀頭貼。", pinned: false, files: [], status: "published", publishedAt: NOW19, createdAt: "" },
+    { id: "n3", title: "（測試）只有自己讀過的公告", body: "測試已讀頭貼。", pinned: false, files: [], status: "published", publishedAt: NOW19, createdAt: "" },
+    { id: "n4", title: "（測試）沒人讀過的公告", body: "測試：標題右邊什麼都不顯示。", pinned: false, files: [], status: "published", publishedAt: NOW19, createdAt: "" }];
+  // 「我的」測試資料：全部是假的（假中文名、假電話）。健檢依序測：39 歲跨 40、40 歲、64 跨 65、65 歲以上、沒有紀錄、沒有出生年
+  var FAKE_CN = ['王小明', '李小華', '陳大文', '林美玲', '張志明', '黃怡君'];
+  var FAKE_HEALTH = [['1987-06-01', '2026-05-01', 'normal'], ['1985-03-10', '2025-08-20', 'normal'], ['1961-03-01', '2026-01-10', 'normal'],
+    ['1958-09-09', '2025-11-11', 'abnormal'], ['1990-01-01', '', ''], ['', '2025-04-01', 'normal']];
+  var INFO = {};
+  function idxOf(s) { return Math.max(0, DATA.staff.indexOf(s)); }
+  function infoOf(s) {
+    if (INFO[s.en]) return INFO[s.en];
+    var i = idxOf(s), h = FAKE_HEALTH[i % FAKE_HEALTH.length], n = ('0' + (i % 100)).slice(-2);
+    return INFO[s.en] = { region: s.region, hireDate: s.hireDate || attHire(s.en), phoneWork: '09120000' + n, phoneMobile: i % 2 ? '' : '09870000' + n,
+      email: i % 3 === 2 ? '' : s.en.toLowerCase().replace(/[^a-z0-9]/g, '') + '@example.com', healthStatus: h[2], healthLast: h[1], born: h[0] };
+  }
+  // 已讀假資料：公告 n1 另外 4 人、n2 另外 2 人、n3 0 人；n4 永遠 0 人（測沒人讀過）
+  var FAKE_READ = { n1: 4, n2: 2, n3: 0, n4: 0 };
+  var FAKE_PHOTO = null;
+  function fakePhoto() {
+    if (FAKE_PHOTO) return FAKE_PHOTO;
+    var c = document.createElement('canvas'); c.width = c.height = 128;
+    var g = c.getContext('2d'); g.fillStyle = '#9cc9c3'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#2f6f6a';
+    g.beginPath(); g.arc(64, 50, 24, 0, 7); g.fill(); g.beginPath(); g.arc(64, 128, 46, 0, 7); g.fill();
+    return FAKE_PHOTO = c.toDataURL('image/jpeg', 0.8).split(',')[1];
+  }
+  function faceOf(s, i) {
+    if (s.avatar === 'photo') return { avatar: 'photo', photo: s.photo };
+    if (s.avatar) return { avatar: s.avatar };
+    var keys = ['cat', 'rabbit', 'bear', 'fox', 'dog', ''];
+    return i === 0 ? { avatar: 'photo', photo: fakePhoto() } : { avatar: keys[i % keys.length] };
+  }
   var ready = BM.realApi('testData', { token: ADMIN }).then(function (d) { DATA = d; }).catch(function (e) {
     var err = new Error(e.auth ? '管理員登入已失效，請回管理頁重新登入' : '讀取正式資料失敗：' + e.message);
     throw err;
@@ -51,7 +83,9 @@
   function meView(s) {
     var pages = {};
     ['events', 'records'].forEach(function (k) { pages[k] = canSee(s, k); });
-    return { name: s.en, region: s.region, admin: false, role: s.role, counted: s.counted, pages: pages, avatar: s.avatar || '', hireDate: s.hireDate || attHire(s.en) };
+    var v = { name: s.en, cname: FAKE_CN[idxOf(s) % FAKE_CN.length], region: s.region, admin: false, role: s.role, counted: s.counted, pages: pages, avatar: s.avatar || '', hireDate: s.hireDate || attHire(s.en) };
+    if (s.avatar === 'photo') v.photo = s.photo;
+    return v;
   }
   function remindOf(s) {
     var all = BM.store('test.remind') || {};
@@ -405,7 +439,31 @@
       return { ok: true };
     },
     me: function (d) { var s = userFrom(d.token); return s ? meView(s) : authFail(); },
-    setAvatar: function (d) { var s = userFrom(d.token); if (!s) return authFail(); s.avatar = String(d.avatar || ''); return meView(s); },
+    setAvatar: function (d) { var s = userFrom(d.token); if (!s) return authFail(); s.avatar = String(d.avatar || ''); s.photo = ''; return meView(s); },
+    uploadAvatar: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      var big = String(d.image || ''), small = String(d.small || '');
+      if (!/^\/9j\//.test(big) || !/^\/9j\//.test(small)) return fail('照片格式不對');
+      if (big.length * 3 / 4 > 100 * 1024 || small.length * 3 / 4 > 16 * 1024) return fail('照片太大，請重新選一張');
+      s.avatar = 'photo'; s.photo = small; s.photoBig = big.length;
+      return meView(s);
+    },
+    meInfo: function (d) { var s = userFrom(d.token); if (!s) return authFail(); return JSON.parse(JSON.stringify(infoOf(s))); },
+    updateMyContact: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      var x = infoOf(s);
+      if (d.phoneMobile !== undefined) { var p = String(d.phoneMobile).replace(/[\s\-()]/g, ''); if (p && !/^09\d{8}$/.test(p)) return fail('手機號碼格式：09 開頭共 10 碼'); x.phoneMobile = p; }
+      if (d.email !== undefined) { var e = String(d.email).trim(); if (e && !/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(e)) return fail('email 格式不對'); x.email = e; }
+      return JSON.parse(JSON.stringify(x));
+    },
+    readers: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      var kind = d.kind === 'rule' ? 'rule' : 'news', id = String(d.id || '');
+      var others = DATA.staff.filter(function (p) { return p !== s; }).slice(0, kind === 'news' ? (FAKE_READ[id] || 0) : 0);
+      var list = others.map(function (p, i) { var o = faceOf(p, i); o.en = p.en; return o; });
+      if (READS[s.en + ':' + kind + ':' + id] && id !== 'n4') { var me = s.avatar === 'photo' ? { avatar: 'photo', photo: s.photo } : { avatar: s.avatar || '' }; me.en = s.en; list.push(me); }
+      return list;
+    },
     // 打卡提醒（測試：只存在這台電腦）
     remindGet: function (d) { var s = userFrom(d.token); if (!s) return authFail(); return remindOf(s); },
     remindSave: function (d) {

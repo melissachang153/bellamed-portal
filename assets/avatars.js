@@ -162,5 +162,13 @@
       '<clipPath id="' + id + '"><circle cx="32" cy="32" r="32"/></clipPath><g clip-path="url(#' + id + ')">' +
       '<circle cx="32" cy="32" r="32" fill="' + a[2] + '"/><g' + (a[4] ? '' : ' transform="translate(0 2)"') + '>' + a[3] + '</g></g></svg>';
   }
-  BM.avatars = { list: LIST.map(function (a) { return { key: a[0], name: a[1] }; }), svg: svg, has: function (k) { return !!MAP[k]; } };
+  // o：{ avatar, photo }。avatar＝'photo' 時用自己上傳的照片（128×128 JPEG）；沒有頭像回傳空字串（用預設圖示）
+  function html(o, size) {
+    if (!o) return '';
+    if (o.avatar === 'photo' && /^[A-Za-z0-9+/]+=*$/.test(o.photo || '')) {
+      return '<img class="ava" src="data:image/jpeg;base64,' + o.photo + '" width="' + (size || 32) + '" height="' + (size || 32) + '" alt="">';
+    }
+    return MAP[o.avatar] ? svg(o.avatar, size) : '';
+  }
+  BM.avatars = { list: LIST.map(function (a) { return { key: a[0], name: a[1] }; }), svg: svg, html: html, has: function (k) { return !!MAP[k]; } };
 })();

@@ -32,8 +32,9 @@
     BM.store('adminToken', null);
     BM.store('staffToken', null);
     BM.store('staff', null);
-    BM.clearCache(); // 共用裝置也不會留下別人的資料
+    BM.clearCache(); // 共用裝置也不會留下別人的資料（也清掉記憶體裡的檔案和預先載入）
     P = null;
+    warmed = false;
     showLogin();
   };
   BM.onAuthFail = function () { BM.logout(); };
@@ -146,7 +147,7 @@
     var m = BM.modal('<h2>忘記密碼</h2>' +
       '<p class="small muted" style="margin:0">送出後請等待 1–2 日內管理員通知。</p>' +
       '<label class="f" for="fgAcct">帳號</label><input class="input" id="fgAcct" autocapitalize="off" value="' + esc($('#loginAcct').value.trim()) + '">' +
-      '<div class="btn-row"><button class="btn block" id="fgSend">送出申請</button></div>');
+      '<div class="btn-row"><button class="btn block" id="fgSend">送出</button></div>');
     m.el.querySelector('#fgSend').onclick = async function () {
       var acct = m.el.querySelector('#fgAcct').value.trim();
       if (!acct) return BM.toast('請輸入帳號', true);
@@ -172,10 +173,32 @@
       first = false;
     });
     hideSplash();
+    scheduleWarm();
+  }
+
+  // ---------------- 預先載入 ----------------
+  // 首頁畫好、手機閒下來時，在背景把常用頁的資料先抓好（一次一個；已經有暫存的跳過；失敗不跳錯誤），點進去就馬上出現
+  var warmed = false;
+  function scheduleWarm() {
+    if (warmed || !P) return;
+    warmed = true;
+    var go = function () {
+      if (!P || !token()) return;
+      var me = P.me;
+      ['attendance', 'news', 'apply', 'events', 'repair', 'rules'].forEach(function (k) {
+        var it = moduleOf(k);
+        if (!it || !it.ready) return;
+        if (k === 'events') return BM.warm('ev_' + (me.admin ? 'admin' : String(me.name).toLowerCase()), function () { return BM.api('events', { token: token() }); });
+        var mod = BM.modules[k];
+        if (mod && mod.warm) mod.warm(me);
+      });
+    };
+    var idle = window.requestIdleCallback || function (f) { return setTimeout(f, 300); };
+    setTimeout(function () { idle(go, { timeout: 4000 }); }, 1200);
   }
 
   function roleLabel(me) {
-    return me.admin ? '管理員' : me.role === 'manager' ? '主管' : me.role === 'finance' ? '財務' : '';
+    return me.admin ? '管理員' : me.role === 'manager' ? '主管' : me.role === 'finance' ? '財務' : '員工';
   }
 
   // 外框：頁首、左側選單、手機下方常用列
@@ -211,9 +234,9 @@
     $('#who').textContent = me.name;
     var av = $('#userBtn .avatar');
     if (!av.dataset.def) av.dataset.def = av.innerHTML;
-    var has = me.avatar && BM.avatars && BM.avatars.has(me.avatar);
-    av.classList.toggle('pic', !!has);
-    av.innerHTML = has ? BM.avatars.svg(me.avatar, 30) : av.dataset.def;
+    var pic = BM.avatars ? BM.avatars.html(me, 30) : '';
+    av.classList.toggle('pic', !!pic);
+    av.innerHTML = pic || av.dataset.def;
     var fold = BM.store('navFold') || {};
     var groups = P.menu.slice();
     if (isAdmin()) groups.push({ name: '後台設定', admin: true, items: [{ key: 'settings', name: '後台設定', ready: true }] });
@@ -298,7 +321,7 @@
   function openUserMenu() {
     var me = P.me;
     var items = [['me', 'me', '我的']];
-    var m = BM.modal('<h2>' + esc(me.name) + (roleLabel(me) ? ' <span class="badge gray">' + roleLabel(me) + '</span>' : '') + '</h2>' +
+    var m = BM.modal('<h2>' + (me.cname && me.cname !== me.name ? esc(me.cname) + ' ' : '') + esc(me.name) + ' <span class="badge gray">' + roleLabel(me) + '</span></h2>' +
       '<div class="menu-list">' + items.map(function (i) {
         return '<button class="menu-row" data-go="' + i[0] + '">' + icon(i[1]) + esc(i[2]) + '</button>';
       }).join('') +
@@ -462,20 +485,70 @@
   // ---------------- 我的 ----------------
   var PEN = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
   function meAvatar(me, size) {
-    return me.avatar && BM.avatars.has(me.avatar) ? BM.avatars.svg(me.avatar, size) : '<span class="ava-def">' + icon('me') + '</span>';
+    return BM.avatars.html(me, size) || '<span class="ava-def">' + icon('me') + '</span>';
+  }
+  // 基本資訊、健檢：只在這次開網頁的記憶體裡（不存進手機）
+  var DASH = '—';
+  function ymdSlash(d) { return /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d.replace(/-/g, '/') : ''; }
+  function kv(label, val, edit) {
+    return '<div class="me-kv-r"><span class="k">' + label + '</span><span class="v">' + (val ? esc(val) : DASH) +
+      (edit ? '<button type="button" class="link-btn" data-ed="' + edit + '">修改</button>' : '') + '</span></div>';
+  }
+  function drawMeInfo(box, d) {
+    var a = $('#meBasic', box), h = $('#meHealth', box);
+    if (!a || !h) return;
+    a.innerHTML = kv('區域', d.region ? d.region + '區' : '') + kv('到職日', ymdSlash(d.hireDate)) + kv('公務機', BM.fmtPhone(d.phoneWork)) +
+      kv('私人手機', BM.fmtPhone(d.phoneMobile), 'phoneMobile') + kv('email', d.email, 'email');
+    var next = BM.healthNext(d.born, d.healthLast);
+    h.innerHTML = d.healthLast ?
+      '<div class="me-kv-r"><span class="k">狀態</span><span class="v">' + (d.healthStatus === 'abnormal' ? '<span class="badge bad">異常</span>' : d.healthStatus === 'normal' ? '<span class="badge">正常</span>' : DASH) + '</span></div>' +
+      kv('上次健檢', ymdSlash(d.healthLast)) + kv('下次建議', ymdSlash(next)) :
+      '<div class="me-kv-r"><span class="k">狀態</span><span class="v">' + DASH + '</span></div>' + kv('上次健檢', '尚無紀錄');
+    $$('[data-ed]', a).forEach(function (b) { b.onclick = function () { openContact(box, b.dataset.ed, d); }; });
+  }
+  function openContact(box, field, d) {
+    var phone = field === 'phoneMobile';
+    var m = BM.modal('<h2>' + (phone ? '私人手機' : 'email') + '</h2>' +
+      '<input class="input" id="ctV" ' + (phone ? 'type="tel" inputmode="numeric" maxlength="12" autocomplete="tel"' : 'type="email" inputmode="email" maxlength="100" autocomplete="email" autocapitalize="off"') +
+      ' value="' + esc(phone ? d.phoneMobile : d.email) + '"><div class="ct-err" id="ctErr"></div>' +
+      '<div class="btn-row pv-btns two"><button class="btn ghost" id="ctNo">取消</button><button class="btn" id="ctOk">儲存</button></div>');
+    var inp = $('#ctV', m.el), err = $('#ctErr', m.el);
+    var bad = function () {
+      var v = inp.value.trim();
+      if (!v) return '';
+      if (phone) return /^09\d{8}$/.test(v.replace(/[\s\-()]/g, '')) ? '' : '手機號碼格式：09 開頭共 10 碼';
+      return /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(v) ? '' : 'email 格式不對';
+    };
+    inp.oninput = function () { if (err.textContent) err.textContent = bad(); };
+    inp.focus();
+    $('#ctNo', m.el).onclick = m.close;
+    $('#ctOk', m.el).onclick = async function () {
+      var e = bad();
+      err.textContent = e;
+      if (e) return;
+      var o = { token: token() };
+      o[field] = inp.value.trim();
+      var d2 = await BM.run(function () { return BM.api('updateMyContact', o); });
+      BM.memCache('meInfo', d2);
+      m.close();
+      BM.toast('已儲存');
+      if (document.body.contains(box)) drawMeInfo(box, d2);
+    };
   }
   function renderMe(box) {
     var me = P.me;
-    var hire = /^\d{4}-\d{2}-\d{2}$/.test(me.hireDate || '') ? me.hireDate.replace(/-/g, '/') : '';
     var canRemind = moduleOf('attendance') && BM.remind;
     box.innerHTML = '<div class="page-head"><h2>我的</h2></div>' +
       '<div class="card me-card"><button type="button" class="me-ava" id="meAva" aria-label="換頭像">' + meAvatar(me, 64) + '<span class="pen">' + PEN + '</span></button>' +
-      '<div><div class="me-name"><b>' + esc(me.name) + '</b>' + (me.region ? '<span class="rg">' + esc(me.region) + '區</span>' : '') +
-      (roleLabel(me) ? '<span class="badge gray">' + roleLabel(me) + '</span>' : '') + '</div>' +
-      (hire ? '<div class="me-hire">' + hire + '</div>' : '') + '</div></div>' +
-      '<div class="card me-rows"><button type="button" class="menu-row" id="mePw">修改密碼<span class="r">›</span></button>' +
-      (canRemind ? '<button type="button" class="menu-row" id="meRemind">打卡提醒<span class="r"><span id="meRemindSum">' + esc(BM.remind.summary(BM.store('remind'))) + '</span> ›</span></button>' : '') + '</div>' +
+      '<div class="me-name"><b>' + esc(me.cname || me.name) + '</b>' + (me.cname && me.cname !== me.name ? '<span class="en">' + esc(me.name) + '</span>' : '') +
+      '<span class="badge gray">' + roleLabel(me) + '</span></div></div>' +
+      '<div class="me-sec">基本資訊</div><div class="card me-kv" id="meBasic"><div class="muted small">讀取中…</div></div>' +
+      '<div class="me-sec">健檢紀錄</div><div class="card me-kv" id="meHealth"></div>' +
+      '<div class="me-sec">設定</div><div class="card me-rows">' +
+      (canRemind ? '<button type="button" class="menu-row" id="meRemind">打卡提醒<span class="r"><span id="meRemindSum">' + esc(BM.remind.summary(BM.store('remind'))) + '</span> ›</span></button>' : '') +
+      '<button type="button" class="menu-row" id="mePw">修改密碼<span class="r">›</span></button></div>' +
       '<div class="btn-row"><button class="btn danger block" id="mOut">登出</button></div>';
+    BM.swr('meInfo', function () { return BM.api('meInfo', { token: token() }); }, function (d) { drawMeInfo(box, d); }, { mem: true });
     $('#meAva').onclick = function () { openAvatar(box); };
     $('#mePw').onclick = openPassword;
     if (canRemind) {
@@ -485,21 +558,113 @@
     }
     $('#mOut').onclick = async function () { if (await BM.ask('確定要登出？', { ok: '登出' })) BM.logout(); };
   }
+  function showMe(me2, box) {
+    P.me = me2; BM.store('staff', me2); BM.cache('portal', P);
+    drawFrame();
+    if (currentRoute() === 'me' && document.body.contains(box)) renderMe(box);
+  }
   function openAvatar(box) {
     var me = P.me;
-    var m = BM.modal('<h2>頭像</h2><div class="ava25" id="avaGrid">' + BM.avatars.list.map(function (a) {
+    var m = BM.modal('<h2>頭像</h2>' +
+      '<div class="btn-row pv-btns two ava-top"><button type="button" class="btn" id="avUp">上傳照片</button>' +
+      '<button type="button" class="btn ghost" id="avDef"' + (me.avatar ? '' : ' disabled') + '>換回預設</button></div>' +
+      '<input type="file" id="avFile" accept="image/*" hidden>' +
+      '<div class="ava25" id="avaGrid">' + BM.avatars.list.map(function (a) {
       return '<button type="button" class="ava-pick' + (me.avatar === a.key ? ' on' : '') + '" data-ava="' + a.key + '" title="' + a.name + '">' + BM.avatars.svg(a.key, 48) + '<span>' + a.name + '</span></button>';
     }).join('') + '</div>');
-    $$('[data-ava]', m.el).forEach(function (b) {
-      b.onclick = async function () {
-        var me2 = await BM.run(function () { return BM.api('setAvatar', { token: token(), avatar: b.dataset.ava }); });
-        P.me = me2; BM.store('staff', me2); BM.cache('portal', P);
-        drawFrame();
+    var file = $('#avFile', m.el);
+    $('#avUp', m.el).onclick = function () { file.click(); };
+    file.onchange = function () {
+      var f = file.files[0];
+      file.value = '';
+      if (!f) return;
+      m.close();
+      openCrop(f, box);
+    };
+    // 畫面先換、背景送出；沒存成功就換回原本的並提示
+    var pick = function (want) {
+      var old = P.me;
+      m.close();
+      if (want === old.avatar) return;
+      var tmp = Object.assign({}, old, { avatar: want });
+      delete tmp.photo;
+      showMe(tmp, box);
+      BM.api('setAvatar', { token: token(), avatar: want }).then(function (me2) {
+        if (P && P.me.avatar === want) showMe(me2, box);
+      }).catch(function (e) {
+        if (e.auth) return BM.onAuthFail();
+        if (P && P.me.avatar === want) showMe(old, box);
+        BM.toast('頭像沒有換成功：' + e.message, true);
+      });
+    };
+    $('#avDef', m.el).onclick = function () { pick(''); };
+    $$('[data-ava]', m.el).forEach(function (b) { b.onclick = function () { pick(b.dataset.ava); }; });
+  }
+  // 上傳照片：裁成正方形（拖曳移動、滑桿或兩指縮放），存 256×256（< 100 KB）和 128×128 兩張 JPEG
+  function openCrop(f, box) {
+    var url = URL.createObjectURL(f), img = new Image();
+    img.onerror = function () { URL.revokeObjectURL(url); BM.toast('這張照片讀不出來，請換一張', true); };
+    img.onload = function () {
+      var m = BM.modal('<h2>調整照片</h2><div class="crop-box"><canvas id="cpC"></canvas><i class="crop-ring"></i></div>' +
+        '<input type="range" class="crop-zoom" id="cpZ" min="1" max="4" step="0.01" value="1" aria-label="縮放">' +
+        '<div class="btn-row pv-btns two"><button type="button" class="btn ghost" id="cpRe">重選</button><button type="button" class="btn" id="cpOk">使用</button></div>' +
+        '<input type="file" id="cpFile" accept="image/*" hidden>', { onClose: function () { URL.revokeObjectURL(url); } });
+      var c = $('#cpC', m.el), zr = $('#cpZ', m.el);
+      var W = c.parentNode.clientWidth, dpr = window.devicePixelRatio || 1;
+      var iw = img.naturalWidth, ih = img.naturalHeight, base = W / Math.min(iw, ih);
+      var z = 1, x = 0, y = 0;
+      c.width = c.height = Math.round(W * dpr);
+      var draw = function (ctx, size) {
+        var k = size / W, s = base * z * k;
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, size, size);
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, size / 2 + x * k - iw * s / 2, size / 2 + y * k - ih * s / 2, iw * s, ih * s);
+      };
+      var paint = function () {
+        var s = base * z, hx = Math.max(0, iw * s / 2 - W / 2), hy = Math.max(0, ih * s / 2 - W / 2);
+        x = Math.max(-hx, Math.min(hx, x)); y = Math.max(-hy, Math.min(hy, y));
+        draw(c.getContext('2d'), c.width);
+      };
+      var zoom = function (v) { z = Math.max(1, Math.min(4, v)); zr.value = z; paint(); };
+      paint();
+      zr.oninput = function () { zoom(Number(zr.value)); };
+      c.addEventListener('wheel', function (e) { e.preventDefault(); zoom(z * Math.exp(-e.deltaY * 0.002)); }, { passive: false });
+      var pts = {}, gap = 0;
+      var two = function () { var k = Object.keys(pts); return k.length === 2 ? Math.hypot(pts[k[0]].x - pts[k[1]].x, pts[k[0]].y - pts[k[1]].y) : 0; };
+      c.onpointerdown = function (e) { c.setPointerCapture(e.pointerId); pts[e.pointerId] = { x: e.clientX, y: e.clientY }; gap = two(); };
+      c.onpointermove = function (e) {
+        var p = pts[e.pointerId];
+        if (!p) return;
+        var n = Object.keys(pts).length;
+        if (n === 1) { x += e.clientX - p.x; y += e.clientY - p.y; }
+        p.x = e.clientX; p.y = e.clientY;
+        if (n === 2) { var g = two(); if (gap) zoom(z * g / gap); gap = g; } else paint();
+      };
+      c.onpointerup = c.onpointercancel = function (e) { delete pts[e.pointerId]; gap = two(); };
+      var out = function (size, max) {
+        var cv = document.createElement('canvas');
+        cv.width = cv.height = size;
+        draw(cv.getContext('2d'), size);
+        for (var q = 0.85; q > 0.3; q -= 0.1) {
+          var d = cv.toDataURL('image/jpeg', q).split(',')[1] || '';
+          if (d.length * 3 / 4 < max) return d;
+        }
+        return '';
+      };
+      var re = $('#cpFile', m.el);
+      $('#cpRe', m.el).onclick = function () { re.click(); };
+      re.onchange = function () { var f2 = re.files[0]; if (!f2) return; m.close(); openCrop(f2, box); };
+      $('#cpOk', m.el).onclick = async function () {
+        var big = out(256, 100 * 1024), small = out(128, 16 * 1024);
+        if (!big || !small) return BM.toast('照片處理失敗，請換一張', true);
+        var me2 = await BM.run(function () { return BM.api('uploadAvatar', { token: token(), image: big, small: small }); });
         m.close();
-        renderMe(box);
+        showMe(me2, box);
         BM.toast('頭像已更新');
       };
-    });
+    };
+    img.src = url;
   }
   function openPassword() {
     var me = P.me;
@@ -649,7 +814,7 @@
               '<select class="input mini" data-move="' + gi + ',' + ii + '"><option value="">移到…</option>' +
               menu.map(function (g2, gj) { return gj === gi ? '' : '<option value="' + gj + '">' + esc(g2.name) + '</option>'; }).join('') + '</select></div>';
           }).join('') + '</div>';
-      }).join('') + '<div class="btn-row"><button class="btn small ghost" id="gAdd">＋ 新增分組</button></div>';
+      }).join('') + '<div class="btn-row"><button class="btn small ghost" id="gAdd">＋ 新增</button></div>';
     }
     function bindMenuEditor(el) {
       var at = function (s) { return s.split(',').map(Number); };
