@@ -6,7 +6,7 @@
   var D = null; // adminData
   var S = { tab: 'events', year: String(new Date().getFullYear()) };
   var REG = ['北', '中', '南'];
-  var ALL_TABS = [['events', '活動'], ['records', '參加紀錄'], ['staff', '人員'], ['settings', '醫學會設定']];
+  var ALL_TABS = [['events', '活動'], ['records', '參加紀錄'], ['staff', '人事卡'], ['settings', '醫學會設定']];
 
   function token() { return BM.store('adminToken'); }
   function call(action, data) {

@@ -59,7 +59,7 @@ var ATT_MOCK = function (opts) {
     service: svc,
     handlers: {
       attToday: function (d) { return svc.today(me(d)); },
-      attPunch: function (d) { return svc.punch(me(d), d.kind, !!d.overwrite); },
+      attPunch: function (d) { return svc.punch(me(d), d.kind, !!d.overwrite, String(d.date || '')); },
       attMonth: function (d) {
         var m = me(d);
         var r = String(d.staffId) === 'all' ? svc.monthAll(m, String(d.ym || '')) : svc.month(m, String(d.ym || ''), String(d.staffId || ''));

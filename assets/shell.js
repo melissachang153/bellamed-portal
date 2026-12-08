@@ -15,11 +15,13 @@
     var S = {
       events: [['events', '活動報名'], ['records', '參加紀錄'], ['history', '歷年活動']].concat(isAdmin() ? [['settings', '設定']] : []),
       attendance: [['detail', '出勤明細'], ['apply', '休假申請']].concat(isHR() ? [['settings', '出勤設定']] : []),
-      repair: [['apply', '申請報修'], ['status', '進度查詢']],
-      settings: [['staff', '人員'], ['perm', '選單與權限'], ['line', 'LINE 與推播'], ['fb', '問題回報']]
+      // 設備維修：美敦力維修發票給主管和管理員，設定只給管理員（角色在設備維修的設定頁設定）
+      repair: [['apply', '申請報修'], ['status', '進度查詢']].concat(rpRole() === 'admin' || rpRole() === 'manager' ? [['mdt', '美敦力維修發票']] : []).concat(rpRole() === 'admin' ? [['settings', '設定']] : []),
+      settings: [['staff', '人事卡'], ['perm', '選單與權限'], ['line', 'LINE 與推播'], ['fb', '問題回報']]
     };
     return S[key] || [];
   }
+  function rpRole() { return (P && P.me && P.me.repairRole) || (isAdmin() ? 'admin' : ''); }
   BM.subsOf = subsOf;
   function isApprover() { return isAdmin() || !!(P && P.me && ['admin', 'manager', 'finance'].indexOf(P.me.role) >= 0); }
 
@@ -260,8 +262,10 @@
       }).join('');
     $$('#sideNav .nav-mod').forEach(function (b) {
       b.onclick = function () {
-        var open = BM.store('navOpen') || {}, k = b.dataset.mod;
+        // 一次只展開一個功能：展開這個，其他的都收起來
+        var open = {}, k = b.dataset.mod;
         var now = !b.parentNode.querySelector('[data-subs="' + k + '"]').classList.contains('open');
+        $$('#sideNav .nav-mod').forEach(function (x) { open[x.dataset.mod] = 0; });
         open[k] = now ? 1 : 0;
         BM.store("navOpen", open);
         paintNav(); // 只展開／收起子選單，不關掉手機的選單抽屜
@@ -291,11 +295,12 @@
     setSide(mobile.matches ? !document.body.classList.contains('side-open') : document.body.classList.contains('side-closed'));
   };
   $('#sideMask').onclick = function () { setSide(false); };
+  var navMod = null;
   function markNav() {
     document.body.classList.remove("side-open");
-    // 換到某個功能時，那個功能的子選單一律展開
-    var open = BM.store('navOpen') || {}, r = currentRoute().split('/')[0];
-    if (open[r] === 0) { delete open[r]; BM.store('navOpen', open); }
+    // 換到另一個功能時，只展開那個功能的子選單（其他收起來）；同一個功能內換頁或重新整理資料，維持目前的展開狀態
+    var r = currentRoute().split('/')[0];
+    if (r !== navMod) { navMod = r; BM.store('navOpen', null); }
     paintNav();
   }
   function paintNav() {
@@ -688,7 +693,7 @@
   }
 
   // ---------------- 系統設定（只有管理員） ----------------
-  var SET_TABS = [['staff', '人員'], ['perm', '選單與權限'], ['line', 'LINE 與推播'], ['fb', '問題回報']];
+  var SET_TABS = [['staff', '人事卡'], ['perm', '選單與權限'], ['line', 'LINE 與推播'], ['fb', '問題回報']];
   function renderSettings(box, tab) {
     if (!SET_TABS.some(function (t) { return t[0] === tab; })) tab = 'staff';
     var cur = SET_TABS.filter(function (t) { return t[0] === tab; })[0];

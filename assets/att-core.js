@@ -596,9 +596,14 @@ var ATT = (function () {
         return gapsOf(at, at + 1, lv).length > 0;
       },
       // 打卡：今天已經有同一種卡時，先回傳 needConfirm，使用者確認後帶 overwrite 再送一次（舊的作廢）
-      punch: function (me, kind, overwrite) {
+      // 防誤打：date＝畫面上卡片的日期，不是今天（畫面還停在昨天）就不打卡，回傳 stale＋今天的資料讓畫面更新；
+      // 早上 5:00–12:00 今天還沒有上班卡卻送來下班卡，當成上班卡（凌晨 5 點前的下班卡照舊，跨夜加班不受影響）
+      punch: function (me, kind, overwrite, date) {
         var now = env.now();
+        if (date && date !== now.date) { var st = this.today(me); st.stale = true; return st; }
         kind = kind === 'out' ? 'out' : 'in';
+        var hm = now.time.slice(0, 5);
+        if (kind === 'out' && hm >= '05:00' && hm < '12:00' && !effective(punchesOf(me.id, now.date, now.date), 'in')) kind = 'in';
         var prev = punchesOf(me.id, now.date, now.date).filter(function (x) { return x.kind === kind; });
         var prevEff = effective(prev, kind);
         if (prevEff && !overwrite) {

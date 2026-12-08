@@ -41,11 +41,11 @@
     return '<div class="hc-title">' + BM.icon('attendance') + '今日出勤<small class="pc-date">' + md(d.date) + '（' + wd(d.date) + '）</small>' +
       (opts && opts.link ? '<a class="small hc-all" href="#/attendance/detail">出勤明細 ›</a>' : '') + '</div>' +
       '<div class="pc-tiles">' + tile('上班', d.inTime) + tile('下班', d.outTime) + '</div>' +
-      '<button type="button" class="pc-btn ' + next + '" data-punch="' + next + '">打卡<small id="attClock">' + esc(t.now) + '</small></button>';
+      '<button type="button" class="pc-btn ' + next + '" data-punch="' + next + '" data-date="' + esc(d.date) + '">打卡<small id="attClock">' + esc(t.now) + '</small></button>';
   }
   function punchButton() { return ''; }
   function bindPunch(root, after) {
-    $$('[data-punch]', root).forEach(function (btn) { btn.onclick = function () { doPunch(btn.dataset.punch, after); }; });
+    $$('[data-punch]', root).forEach(function (btn) { btn.onclick = function () { doPunch(btn.dataset.punch, after, btn.dataset.date); }; });
   }
   var tickTimer = null;
   function tpeNow() {
@@ -61,14 +61,21 @@
       c.textContent = tpeNow();
     }, 10000);
   }
-  async function doPunch(kind, after) {
-    var t = await api('attPunch', { kind: kind });
+  // 防誤打：卡片還是昨天（背景還沒更新）就先不打，抓今天的資料更新畫面，請使用者再按一次
+  async function doPunch(kind, after, date) {
+    var stale = function (t) { BM.toast('畫面已更新，請再按一次'); if (after) after(t); };
+    if (date && date !== BM.today()) return stale(await api('attToday', {}));
+    var t = await api('attPunch', { kind: kind, date: date || '' });
+    if (t.stale) return stale(t);
     if (t.needConfirm) {
       var ok = await BM.ask('要覆蓋今天的' + t.kindLabel + '卡嗎？\n今天已在 ' + t.prev + ' 打過' + t.kindLabel + '卡', { ok: '確定覆蓋' });
       if (!ok) return;
-      t = await api('attPunch', { kind: kind, overwrite: true });
+      kind = t.kind;
+      t = await api('attPunch', { kind: kind, overwrite: true, date: date || '' });
+      if (t.stale) return stale(t);
     }
     var d = t.day, tm = t.done.time;
+    kind = t.done.kind;
     if (kind === 'in' && d.reasons && d.reasons.length) BM.notice(tm + ' 上班打卡成功', '已超過 9:30', { tone: 'warn' });
     else if (kind === 'out' && d.status === 'abnormal') BM.notice(tm + ' 下班打卡成功', d.reasons.join('、'), { tone: 'warn' });
     else BM.toast((kind === 'in' ? '上班' : '下班') + '打卡成功 ' + tm);
