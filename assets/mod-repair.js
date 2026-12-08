@@ -95,13 +95,14 @@
   }
 
   // ======================= 進度查詢 =======================
-  // 清單先顯示上次的，背景更新
-  function listKey(me, done) { return 'rp_' + String((me || R.me).name).toLowerCase() + '_' + (done ? 1 : 0); }
+  // 清單先顯示上次的，背景更新；「完成」預設今年，可選以前的年份
+  function thisYear() { return String(new Date().getFullYear()); }
+  function listKey(me, done, year) { return 'rp_' + String((me || R.me).name).toLowerCase() + '_' + (done ? year : 0); }
   function renderList() {
     title('進度查詢');
-    var done = R.done;
-    return BM.swr(listKey(null, done), function () { return BM.api('repairList', { token: token(), done: done }); }, function (r) {
-      if (R.done === done) drawList(r);
+    var done = R.done, year = R.year || thisYear();
+    return BM.swr(listKey(null, done, year), function () { return BM.api('repairList', { token: token(), done: done, year: year }); }, function (r) {
+      if (R.done === done && (!done || (R.year || thisYear()) === year)) drawList(r);
     });
   }
   function drawList(r) {
@@ -116,18 +117,28 @@
       var q = R.f.q.toLowerCase();
       var show = list.filter(function (x) {
         return (!R.f.who || x.reporter === R.f.who) && (!R.f.hosp || x.hospital === R.f.hosp) &&
-          (!q || (x.model + ' ' + x.serial + ' ' + x.hospital).toLowerCase().indexOf(q) >= 0);
+          (!q || (x.model + ' ' + x.serial + ' ' + x.hospital + ' ' + (x.mpxr || '')).toLowerCase().indexOf(q) >= 0);
       });
-      $('#rpList', box).innerHTML = show.length ? '<div class="card">' + show.map(function (x) {
-        return '<a class="req-row" href="#/repair/status/' + encodeURIComponent(x.id) + '"><div class="rh"><span class="grow"><b>' + esc(x.model + '・' + x.serial) + '</b>' +
-          '<small class="muted" style="display:block">' + esc([x.hospital, x.reporter, String(x.date).slice(5)].filter(Boolean).join('・')) + '</small></span>' + chip(x) + '</div></a>';
-      }).join('') + '</div>' : '<div class="card empty">—</div>';
+      var href = function (x) { return '#/repair/status/' + encodeURIComponent(x.id); };
+      // 電腦：表格；手機：每筆兩行（CSS 依寬度切換）
+      $('#rpList', box).innerHTML = show.length ? '<div class="card rp-tbl scroll-x"><table class="grid"><thead><tr><th>報修日期</th><th>型號</th><th>序號</th><th>醫院</th><th>業務</th><th>mPXR</th><th>狀態</th></tr></thead><tbody>' +
+        show.map(function (x) {
+          return '<tr data-h="' + href(x) + '"><td>' + esc(x.date) + '</td><td>' + esc(x.model) + '</td><td>' + esc(x.serial) + '</td><td>' + esc(x.hospital) + '</td><td>' + esc(x.reporter) +
+            '</td><td>' + esc(x.mpxr || '—') + '</td><td>' + chip(x) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        '<div class="card rp-rows">' + show.map(function (x) {
+          return '<a class="req-row" href="' + href(x) + '"><div class="rh"><span class="grow"><b>' + esc(x.model + '・' + x.serial) + '</b>' +
+            '<small class="muted" style="display:block">' + esc([String(x.date).slice(5), x.hospital, x.reporter, x.mpxr || '—'].filter(Boolean).join('・')) + '</small></span>' + chip(x) + '</div></a>';
+        }).join('') + '</div>' : '<div class="card empty">—</div>';
+      $$('tr[data-h]', box).forEach(function (tr) { tr.onclick = function () { location.hash = tr.dataset.h; }; });
     };
+    var yearSel = R.done ? '<select class="input mini rp-year" id="rpYear">' + (r.years || [thisYear()]).map(function (y) { return '<option' + (y === r.year ? ' selected' : '') + '>' + esc(y) + '</option>'; }).join('') + '</select>' : '';
     box.innerHTML = '<div class="att-types rp-seg"><button type="button" data-d="0" class="' + (R.done ? '' : 'on') + '">進行</button><button type="button" data-d="1" class="' + (R.done ? 'on' : '') + '">完成</button></div>' +
-      (r.hr ? '<div class="att-month-bar">' + sel('rpWho', '全部人', people, R.f.who) + sel('rpHosp', '醫院', hosp, R.f.hosp) +
-        '<input class="input mini" id="rpQ" placeholder="型號／序號" value="' + esc(R.f.q) + '"></div>' : '') +
+      (R.done || r.hr ? '<div class="att-month-bar">' + yearSel + (r.hr ? sel('rpWho', '全部業務', people, R.f.who) + sel('rpHosp', '醫院', hosp, R.f.hosp) +
+        '<input class="input mini" id="rpQ" placeholder="型號／序號／mPXR" value="' + esc(R.f.q) + '">' : '') + '</div>' : '') +
       '<div id="rpList"></div>';
     $$('[data-d]', box).forEach(function (b) { b.onclick = function () { R.done = b.dataset.d === '1'; box.innerHTML = '<div class="card empty">讀取中…</div>'; renderList(); }; });
+    if ($('#rpYear', box)) $('#rpYear', box).onchange = function () { R.year = this.value; box.innerHTML = '<div class="card empty">讀取中…</div>'; renderList(); };
     if ($('#rpWho', box)) {
       $('#rpWho', box).onchange = function () { R.f.who = this.value; draw(); };
       $('#rpHosp', box).onchange = function () { R.f.hosp = this.value; draw(); };

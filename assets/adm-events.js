@@ -516,7 +516,8 @@
       '<label class="f">備註</label><input class="input" id="sNote" value="' + esc(s.note) + '">' +
       '<h3 class="st-sec">聯絡資料</h3>' +
       '<div class="row2"><div><label class="f">公務機</label><input class="input" id="sPhW" type="tel" inputmode="tel" value="' + esc(s.phoneWork || '') + '"></div>' +
-      '<div><label class="f">私人手機</label><input class="input" id="sPhM" type="tel" inputmode="numeric" maxlength="12" value="' + esc(s.phoneMobile || '') + '"></div></div>' +
+      '<div><label class="f">私人手機</label><input class="input" id="sPhM" type="tel" inputmode="numeric" maxlength="12" value="' + esc(s.phoneMobile || '') + '">' +
+      '<label class="chk' + (s.mobilePublic ? ' on' : '') + '" style="margin-top:6px"><input type="checkbox" id="sPub"' + (s.mobilePublic ? ' checked' : '') + '>公開</label></div></div>' +
       '<label class="f">email</label><input class="input" id="sMail" type="email" autocapitalize="off" maxlength="100" value="' + esc(s.email || '') + '">' +
       '<h3 class="st-sec">健檢</h3>' +
       '<div class="row2"><div><label class="f">狀態</label>' + radios('sHs', [['normal', '正常'], ['abnormal', '異常'], ['', '未填']], s.healthStatus || '') + '</div>' +
@@ -536,6 +537,7 @@
         $$('input[name="' + x.name + '"]', r).forEach(function (y) { y.parentElement.classList.toggle('on', y.checked); });
       };
     });
+    $('#sPub', r).onchange = function () { this.parentElement.classList.toggle('on', this.checked); };
     var picked = function (name) { var x = $('input[name="' + name + '"]:checked', r); return x ? x.value : ''; };
     // 下次建議健檢日：依出生年＋生日（MMDD）和上次健檢日自動算
     var nextHint = function () {
@@ -562,6 +564,7 @@
         active: isNew || s.admin ? true : $('#sActive', r).checked, hireDate: $('#sHire', r).value, managerId: $('#sMgr', r).value,
         gender: picked('sGender'), aboriginal: picked('sAbo') === '1',
         phoneWork: $('#sPhW', r).value.trim(), phoneMobile: $('#sPhM', r).value.trim(), email: $('#sMail', r).value.trim(),
+        mobilePublic: $('#sPub', r).checked,
         healthStatus: picked('sHs'), healthLast: $('#sHl', r).value, birthYear: $('#sBy', r).value.trim() };
       if (!s.admin) st.role = picked('sRole');
       if (!st.region) return BM.toast('請選擇地區', true);

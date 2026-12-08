@@ -265,8 +265,8 @@ var BM = (function () {
   }
 
   // ---- 版本與問題回報 ----
-  var VERSION = '2.11.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
-  var UPDATED = '2026/12/03';
+  var VERSION = '2.12.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
+  var UPDATED = '2026/12/07';
 
   function footer(pageName, whoFn) {
     var f = document.createElement('footer');
@@ -530,13 +530,58 @@ var BM = (function () {
       };
     }).catch(function () { });
   }
-  // ---------------- 時間欄位：點了從下方跳出滑動選單；中間的數字點一下可直接輸入 ----------------
+  // ---------------- 時間欄位 ----------------
+  // 手機、平板（手指操作）：點了從下方跳出滑動選單；中間的數字點一下可直接輸入
+  // 電腦（滑鼠操作）：間隔 30 分鐘以上用下拉選單，其他直接打字（0850、8:50 都會變成 08:50）
   // o.step 分鐘間隔、o.min／o.max 範圍（HH:MM）、o.clear 可清空
+  function useWheel() { return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); }
   function timeInput(attrs, value, o) {
     o = o || {};
-    return '<input class="input tp" type="text" readonly ' + (attrs || '') + ' value="' + esc(value || '') + '" placeholder="--:--" data-step="' + (o.step || 1) + '"' +
-      ' data-min="' + (o.min || '00:00') + '" data-max="' + (o.max || '23:59') + '"' + (o.clear ? ' data-clear="1"' : '') + '>';
+    var step = o.step || 1, mn = o.min || '00:00', mx = o.max || '23:59';
+    var rng = ' data-min="' + mn + '" data-max="' + mx + '"' + (o.clear ? ' data-clear="1"' : '');
+    if (useWheel()) return '<input class="input tp" type="text" readonly ' + (attrs || '') + ' value="' + esc(value || '') + '" placeholder="--:--" data-step="' + step + '"' + rng + '>';
+    if (step >= 30) {
+      var toM = function (s) { var a = String(s).split(':'); return (+a[0]) * 60 + (+a[1] || 0); };
+      var list = [];
+      for (var t = toM(mn); t <= toM(mx); t += step) list.push(p2(Math.floor(t / 60)) + ':' + p2(t % 60));
+      if (value && list.indexOf(value) < 0) { list.push(value); list.sort(); }
+      return '<select class="input tp-sel" ' + (attrs || '') + '>' + (o.clear || !value ? '<option value="">--:--</option>' : '') +
+        list.map(function (v) { return '<option' + (v === value ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select>';
+    }
+    return '<input class="input tp-type" type="text" inputmode="numeric" maxlength="5" autocomplete="off" ' + (attrs || '') + ' value="' + esc(value || '') + '" placeholder="--:--"' + rng + '>';
   }
+  // 打字的時間欄位：離開欄位時整理成 HH:MM；格式不對或超出範圍就紅框＋說明，存檔按鈕先擋下
+  function typedTime(s) {
+    s = String(s || '').trim().replace(/[：.]/g, ':');
+    var m = /^(\d{1,2}):(\d{1,2})$/.exec(s) || /^(\d{1,2})(\d{2})$/.exec(s) || /^(\d{1,2})()$/.exec(s);
+    if (!m) return null;
+    var h = +m[1], mi = +(m[2] || 0);
+    return h > 23 || mi > 59 ? null : p2(h) + ':' + p2(mi);
+  }
+  function checkTyped(inp) {
+    var raw = inp.value.trim(), msg = '';
+    if (raw) {
+      var v = typedTime(raw);
+      if (!v) msg = '時間格式不對';
+      else if (v < inp.dataset.min || v > inp.dataset.max) { inp.value = v; msg = '時間要在 ' + inp.dataset.min + '–' + inp.dataset.max; }
+      else if (v !== raw) { inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); }
+    }
+    inp.classList.toggle('bad', !!msg);
+    var e = inp.nextElementSibling && inp.nextElementSibling.classList.contains('tp-err') ? inp.nextElementSibling : null;
+    if (msg && !e) { e = document.createElement('div'); e.className = 'tp-err'; inp.insertAdjacentElement('afterend', e); }
+    if (e) { if (msg) e.textContent = msg; else e.remove(); }
+    return !msg;
+  }
+  document.addEventListener('focusout', function (e) { if (e.target.classList && e.target.classList.contains('tp-type')) checkTyped(e.target); });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button.btn');
+    if (!b || b.classList.contains('ghost')) return;
+    var scope = b.closest('.modal, .content, main') || document;
+    var bad = scope.querySelector('input.tp-type.bad:not(:disabled)');
+    if (!bad) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    bad.focus();
+  }, true);
   var TP_H = 52;
   function p2(n) { return ('0' + n).slice(-2); }
   function openTime(inp) {
@@ -622,7 +667,7 @@ var BM = (function () {
   });
 
   return {
-    timeInput: timeInput,
+    timeInput: timeInput, useWheel: useWheel,
     steps: steps, FILE_ACCEPT: FILE_ACCEPT, mimeOf: mimeOf, fileKind: fileKind, fileThumb: fileThumb, openFile: openFile, previewFile: previewFile, keepLocal: keepLocal, fileChip: fileChip, bindChips: bindChips, b64Blob: b64Blob,
     healthNext: healthNext, fmtPhone: fmtPhone, readStack: readStack,
     fileGet: fileGet, fileSrc: fileSrc, memCache: memSet, memCached: memGet, warm: warm,

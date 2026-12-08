@@ -41,8 +41,13 @@
     if (INFO[s.en]) return INFO[s.en];
     var i = idxOf(s), h = FAKE_HEALTH[i % FAKE_HEALTH.length], n = ('0' + (i % 100)).slice(-2);
     return INFO[s.en] = { region: s.region, hireDate: s.hireDate || attHire(s.en), phoneWork: '09120000' + n, phoneMobile: i % 2 ? '' : '09870000' + n,
-      email: i % 3 === 2 ? '' : s.en.toLowerCase().replace(/[^a-z0-9]/g, '') + '@example.com', healthStatus: h[2], healthLast: h[1], born: h[0] };
+      email: i % 3 === 2 ? '' : s.en.toLowerCase().replace(/[^a-z0-9]/g, '') + '@example.com', healthStatus: h[2], healthLast: h[1], born: h[0],
+      mobilePublic: i % 4 !== 1 };
   }
+  // 通訊錄的公司地址（測試：假地址）
+  var CT_OFFICES = [{ region: '北', name: '台北', addr: '10000 臺北市○○區○○路 1 號 3 樓', tel: '0200000001', fax: '0200000002' },
+    { region: '中', name: '台中', addr: '40000 臺中市○○區○○路 2 號 4 樓', tel: '0400000001', fax: '0400000002' },
+    { region: '南', name: '高雄', addr: '80000 高雄市○○區○○街 3 號', tel: '070000001', fax: '070000002' }];
   // 已讀假資料：公告 n1 另外 4 人、n2 另外 2 人、n3 0 人；n4 永遠 0 人（測沒人讀過）
   var FAKE_READ = { n1: 4, n2: 2, n3: 0, n4: 0 };
   var FAKE_PHOTO = null;
@@ -200,7 +205,9 @@
         else if (r === 'applicant') mine.push(caseSum(c, r, s));
         else if (r === 'party') (CaseCore.partyInfo(c, { id: s.en }, CASE_GM).pending ? todo : mine).push(caseSum(c, r, s));
       });
-      return { mine: mine.reverse(), todo: todo.reverse(), canNotice: s.role === 'manager' || s.role === 'admin', gm: CASE_GM };
+      var out = { mine: mine.reverse(), todo: todo.reverse(), canNotice: s.role === 'manager' || s.role === 'admin', gm: CASE_GM };
+      if (s.role === 'admin') { out.canImport = true; out.staff = attPeople().filter(function (p) { return p.en.toLowerCase() !== s.en.toLowerCase(); }).map(function (p) { return { id: p.en, en: p.en }; }); }
+      return out;
     },
     caseGet: function (d) {
       var s = userFrom(d.token); if (!s) return authFail();
@@ -220,7 +227,8 @@
         v.applicantFull = c.en; v.applicantId = c.en;
         if (c.kind !== 'cert') {
           v.rows = CaseCore.rows(c);
-          v.staff = attPeople().filter(function (p) { return p.en.toLowerCase() !== s.en.toLowerCase(); }).map(function (p) { return { id: p.en, en: p.en }; });
+          v.staff = attPeople().filter(function (p) { return p.en.toLowerCase() !== s.en.toLowerCase(); }).map(function (p) { return { id: p.en, en: p.en, email: caseEmail(p.en) }; });
+          v.applicantEmail = caseEmail(c.en);
           v.gmEn = CASE_GM; v.gmOk = c.to !== 'gm';
         }
       }
@@ -299,6 +307,45 @@
       saveCases();
       return CASE_H.caseGet(d);
     },
+    // 紙本匯入（HR）：從第一步開始，期限從紙本收件日起算
+    caseImport: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      if (s.role !== 'admin') return fail('只有 HR 可以匯入紙本');
+      var kind = d.kind === 'notice' ? 'notice' : 'complaint', to = d.to === 'gm' ? 'gm' : 'hr';
+      if (!d.staffId) return fail(kind === 'notice' ? '請選擇通報人' : '請選擇申訴人');
+      if (receiverEn(to).toLowerCase() === String(d.staffId).toLowerCase()) return fail('受理人不能是' + (kind === 'notice' ? '通報人' : '申訴人'));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.received || ''))) return fail('請選擇紙本收件日');
+      if (d.received > today()) return fail('紙本收件日不能是未來的日期');
+      if (!(d.paper || []).length) return fail('請上傳紙本掃描檔');
+      var data = JSON.parse(JSON.stringify(d.data || {})); data.confirm = true;
+      var prefix = kind === 'notice' ? 'KN' : data.type === 'harass' ? 'SH' : 'BL', at = d.received + 'T00:00:00';
+      var n = CASES.filter(function (c) { return c.no.indexOf(prefix) === 0; }).length + 1;
+      var c = { id: 'case' + (++caseSeq), no: prefix + '-' + today().slice(0, 4) + '-' + ('0' + n).slice(-2) + '（測試）', kind: kind, en: d.staffId, staffId: d.staffId, to: to, data: data,
+        status: kind === 'notice' ? 'received' : 'submitted', history: [{ t: stamp(), who: s.en, act: 'submit', note: '紙本匯入（收件日 ' + d.received.replace(/-/g, '/') + '）' }], createdAt: at };
+      if (kind === 'notice') c.history.push({ t: at, who: s.en, act: 'receive', note: '紙本' });
+      var f = CaseCore.flow(c);
+      f.method = kind === 'notice' ? 'paper' : (['paper', 'email', 'phone', 'oral'].indexOf(d.method) >= 0 ? d.method : 'paper');
+      f.paper = { files: d.paper.map(function (x) { return { id: x.id, name: x.name, mime: x.mime }; }), date: d.received, by: s.en };
+      CASES.push(c);
+      saveCases();
+      if (to === 'gm') return { list: CASE_H.caseList(d), no: c.no };
+      return CASE_H.caseGet({ token: d.token, id: c.id });
+    },
+    // 測試模式不寄信：標成已寄出
+    caseMail: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      var c = CASES.filter(function (x) { return x.id === d.id; })[0];
+      if (!c || caseRole(c, s) !== 'receiver') return fail('找不到這個案件');
+      var tg = CaseCore.dlTarget(c, d.doc), e = tg && tg.dl && tg.dl.email;
+      if (!e) return fail('這份通知沒有勾 Email');
+      if (e.sent) return fail('這份通知已經寄出');
+      if (!d.subject || !d.body) return fail('請填寫主旨和內容');
+      e.sent = stamp();
+      c.history.push({ t: e.sent, who: s.en, act: 'mail', note: e.to.join(', ') });
+      saveCases();
+      BM.toast('（測試）正式版會寄 Email 給 ' + e.to.join(', ') + '，附件：' + d.fileName + '.pdf');
+      return CASE_H.caseGet(d);
+    },
     caseSign: function (d) {
       var s = userFrom(d.token); if (!s) return authFail();
       var c = CASES.filter(function (x) { return x.id === d.id; })[0], role = c && caseRole(c, s);
@@ -320,6 +367,7 @@
     caseUpload: function (d) { var id = 'cf' + (++caseSeq); CASE_FILES[id] = { name: d.name, mime: d.mimeType, base64: d.base64 }; return { id: id, name: d.name, mime: d.mimeType }; },
     caseFile: function (d) { return CASE_FILES[d.fileId] || fail('測試附件只在上傳的那個分頁看得到'); }
   };
+  function caseEmail(en) { var p = staffByEn(en); return p ? infoOf(p).email || '' : ''; }
   // 正式文件上的中文姓名（只給文件裡出現的人）
   function caseZh(v, extra) {
     var want = {}, add = function (x) { if (x && typeof x === 'string') want[x.trim().toLowerCase()] = 1; };
@@ -363,7 +411,7 @@
   function rpMine(r, s) { return String(r['填寫人'] || '').toLowerCase().indexOf(s.en.toLowerCase()) >= 0; }
   function rpView(r, full) {
     var st = rpStatus(r);
-    var v = { id: r.id, status: st.key, statusLabel: st.label, model: r['型號'], serial: r['序號/批號'], hospital: r['使用醫院'], reporter: r['填寫人'], date: r['時間戳記'], kind: r['申報類別'] };
+    var v = { id: r.id, status: st.key, statusLabel: st.label, model: r['型號'], serial: r['序號/批號'], hospital: r['使用醫院'], reporter: String(r['填寫人'] || '').replace('（測試）', ''), mpxr: r['mPXR'], date: r['時間戳記'], kind: r['申報類別'] };
     if (full) { v.steps = rpSteps(r); v.fields = {}; Object.keys(r).forEach(function (k) { if (k !== 'id' && r[k] && k !== 'MDT報價') v.fields[k] = r[k]; }); v.mdtQuoted = !!r['MDT報價']; }
     return v;
   }
@@ -384,7 +432,11 @@
       var hr = s.role === 'admin';
       var list = REPAIRS.filter(function (r) { return hr || rpMine(r, s); }).map(function (r) { return rpView(r); }).reverse();
       var closed = list.filter(function (x) { return x.status === 'closed'; });
-      return { hr: hr, open: list.filter(function (x) { return x.status !== 'closed'; }), closed: d.done ? closed : [], closedCount: closed.length };
+      var yr = String(d.year || new Date().getFullYear()), years = [String(new Date().getFullYear())];
+      closed.forEach(function (x) { var y = String(x.date).slice(0, 4); if (years.indexOf(y) < 0) years.push(y); });
+      years.sort().reverse();
+      return { hr: hr, open: list.filter(function (x) { return x.status !== 'closed'; }), closed: d.done ? closed.filter(function (x) { return String(x.date).slice(0, 4) === yr; }) : [],
+        closedCount: closed.length, year: yr, years: years };
     },
     repairGet: function (d) {
       var s = userFrom(d.token); if (!s) return authFail();
@@ -452,9 +504,51 @@
     updateMyContact: function (d) {
       var s = userFrom(d.token); if (!s) return authFail();
       var x = infoOf(s);
-      if (d.phoneMobile !== undefined) { var p = String(d.phoneMobile).replace(/[\s\-()]/g, ''); if (p && !/^09\d{8}$/.test(p)) return fail('手機號碼格式：09 開頭共 10 碼'); x.phoneMobile = p; }
-      if (d.email !== undefined) { var e = String(d.email).trim(); if (e && !/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(e)) return fail('email 格式不對'); x.email = e; }
+      // 本人只能改私人手機（必填）和是否公開
+      var p = String(d.phoneMobile || '').replace(/[\s\-()]/g, '');
+      if (!p) return fail('請填寫私人手機');
+      if (!/^09\d{8}$/.test(p)) return fail('手機號碼格式：09 開頭共 10 碼');
+      x.phoneMobile = p;
+      if (d.mobilePublic !== undefined) x.mobilePublic = !!d.mobilePublic;
       return JSON.parse(JSON.stringify(x));
+    },
+    // 通訊錄（測試：假名字、假電話、假地址；不公開的私人手機只給管理員和本人）
+    contactsList: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      var admin = s.role === 'admin';
+      var people = DATA.staff.map(function (p) {
+        var x = infoOf(p), mine = p === s;
+        var o = { id: p.en, en: p.en, zh: x.zh || FAKE_CN[idxOf(p) % FAKE_CN.length], region: x.region || p.region,
+          phoneWork: x.phoneWork, email: x.email, me: mine };
+        if (x.mobilePublic || admin || mine) o.phoneMobile = x.phoneMobile;
+        if (admin || mine) o.mobilePublic = !!x.mobilePublic;
+        return o;
+      }).sort(function (a, b) { return a.en.localeCompare(b.en); });
+      return { offices: CT_OFFICES.map(function (o) { return Object.assign({}, o); }), people: people, admin: admin };
+    },
+    contactSave: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      if (s.role !== 'admin') return fail('只有管理員可以修改');
+      var x = d.person || {}, p = staffByEn(x.id); if (!p) return fail('找不到這位同仁');
+      var digits = function (v) { return String(v || '').replace(/[\s\-()]/g, ''); };
+      if (!String(x.zh || '').trim()) return fail('請填寫中文名');
+      if (String(x.en || '').trim() !== p.en) return fail('測試模式不能改英文名（登入帳號）');
+      if (['北', '中', '南'].indexOf(x.region) < 0) return fail('請選擇地區');
+      var m = digits(x.phoneMobile); if (m && !/^09\d{8}$/.test(m)) return fail('手機號碼格式：09 開頭共 10 碼');
+      var e = String(x.email || '').trim(); if (e && !/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(e)) return fail('email 格式不對');
+      var i = infoOf(p);
+      i.zh = String(x.zh).trim(); i.region = x.region; i.phoneWork = digits(x.phoneWork);
+      i.phoneMobile = m; i.mobilePublic = !!x.mobilePublic; i.email = e;
+      return H.contactsList(d);
+    },
+    officeSave: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      if (s.role !== 'admin') return fail('只有管理員可以修改');
+      var x = d.office || {}, o = CT_OFFICES.filter(function (y) { return y.region === x.region; })[0];
+      if (!o) return fail('請選擇地區');
+      if (!String(x.addr || '').trim()) return fail('請填寫地址');
+      o.addr = String(x.addr).trim(); o.tel = String(x.tel || '').replace(/\D/g, ''); o.fax = String(x.fax || '').replace(/\D/g, '');
+      return H.contactsList(d);
     },
     readers: function (d) {
       var s = userFrom(d.token); if (!s) return authFail();
@@ -481,8 +575,8 @@
       if (!s) return authFail();
       var me = meView(s);
       var M = { events: ['醫學會', '🏥', true], repair: ['設備維修', '🔧', true], training: ['教育訓練', '🎓'], attendance: ['出勤管理', '⏰', true],
-        apply: ['申請與通報', '📝', true], assets: ['辦公設備管理', '🖨️'], news: ['公告', '📢', true], rules: ['規章', '📘', true] };
-      var groups = [['業務事項', ['events', 'repair', 'training']], ['行政事項', ['attendance', 'apply', 'assets']], ['公司資訊', ['news', 'rules']]];
+        apply: ['申請與通報', '📝', true], assets: ['辦公設備管理', '🖨️'], news: ['公告', '📢', true], rules: ['規章', '📘', true], contacts: ['通訊錄', '📇', true] };
+      var groups = [['業務事項', ['events', 'repair', 'training']], ['行政事項', ['attendance', 'apply', 'assets']], ['公司資訊', ['news', 'rules', 'contacts']]];
       var canEv = me.pages.events || me.pages.records;
       var menu = groups.map(function (g) {
         return { name: g[0], items: g[1].filter(function (k) { return k !== 'events' || canEv; }).map(function (k) {

@@ -98,7 +98,7 @@
       if (!alive() || S.tab !== 'detail') return;
       var people = m.people || [];
       var mineView = !S.who || S.who === myId(people);
-      var bar = '<div class="att-month-bar">' + ymSelects('m', S.ym) +
+      var bar = '<div class="att-month-bar">' + (isPhone() ? '<input class="input mini att-ym" id="mYm" type="text" readonly aria-label="年月" style="width:118px;cursor:pointer" value="' + ymText(S.ym) + '">' : ymSelects('m', S.ym)) +
         (people.length ? '<select class="input mini att-who" id="mWho"><option value="all"' + (S.who === 'all' ? ' selected' : '') + '>全部</option>' +
           people.map(function (p) { return '<option value="' + esc(p.id) + '"' + ((S.who || myId(people)) === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>' : '') +
         '<span class="grow"></span>' +
@@ -109,7 +109,8 @@
         body.innerHTML = bar +
           (m.days.length ? '<div class="card att-days"><div class="att-day v2 att-hd"><div>日期</div><div>上班</div><div>下班</div><div class="ad-st">狀態</div></div>' + m.days.map(function (d) { return dayRow(d, m.detail, mine); }).join('') + '</div>' : '<div class="card empty">—</div>');
       }
-      bindYm('m', function (ym) { S.ym = ym; renderDetail(body); });
+      if ($('#mYm', body)) $('#mYm', body).onclick = function () { openYm(BM.today().slice(0, 7), function (ym) { S.ym = ym; renderDetail(body); }); };
+      else bindYm('m', function (ym) { S.ym = ym; renderDetail(body); });
       if ($('#mWho')) $('#mWho').onchange = function () { S.who = this.value === myId(people) ? '' : this.value; renderDetail(body); };
       if ($('#mXlsx')) $('#mXlsx').onclick = function () { openExport(m); };
       $$('[data-fix]', body).forEach(function (b) {
@@ -168,11 +169,49 @@
           '<td class="ad-st">' + stCell(r, false) + '</td></tr>';
       }).join('') : '<tr><td colspan="5" class="muted">—</td></tr>') + '</tbody></table></div>';
   }
-  function stText(d) {
-    if (!d.workday && !d.inTime && !d.outTime) return d.holiday || '休假日';
-    return (ST_LABEL[d.status] || [''])[0] + (d.reasons && d.reasons.length && d.status !== 'ok' ? '：' + d.reasons.join('、') : '');
+  // 匯出 Excel 的備註：只寫「審核中」和國定假日／停班的名稱（週末、正常、異常都不寫）
+  function noteText(d) {
+    return [d.pendingFix ? '審核中' : '', !d.workday && d.holiday ? d.holiday : ''].filter(Boolean).join('、');
   }
-  // 年、月分開的下拉選單（月份只到這個月）
+  // 出勤明細的年月：點了從下方跳出滑動選單（和時間欄位同一種），年、月一起選；月份只到這個月
+  // 手指操作用滑動選單、滑鼠用下拉選單：用外框共用的 BM.useWheel()（還沒上線時用同一個判斷 pointer: coarse）
+  function isPhone() { return BM.useWheel ? BM.useWheel() : window.matchMedia('(pointer: coarse)').matches; }
+  function ymText(ym) { return ym.slice(0, 4) + ' 年 ' + Number(ym.slice(5, 7)) + ' 月'; }
+  function openYm(ym, cb) {
+    if (document.querySelector('.tp-wrap')) return;
+    var H = 52, now = BM.today().slice(0, 7), y0 = Number(now.slice(0, 4));
+    var lists = { y: [y0 - 2, y0 - 1, y0], m: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] };
+    var val = { y: Number(ym.slice(0, 4)), m: Number(ym.slice(5, 7)) };
+    var wrap = document.createElement('div');
+    wrap.className = 'tp-wrap';
+    wrap.innerHTML = '<div class="tp-sheet" role="dialog" aria-modal="true"><div class="tp-head"><b>年月</b><button type="button" class="btn small" data-ok>確定</button></div>' +
+      '<div class="tp-body" style="gap:10px"><div class="tp-line"></div><div class="tp-col" data-c="y" style="width:120px"></div><span class="tp-colon" style="font-size:20px;margin-right:18px">年</span>' +
+      '<div class="tp-col" data-c="m"></div><span class="tp-colon" style="font-size:20px">月</span></div></div>';
+    document.body.appendChild(wrap);
+    var sheet = wrap.firstChild, cols = {};
+    var close = function () { wrap.remove(); };
+    wrap.addEventListener('click', function (e) { if (e.target === wrap) close(); });
+    ['y', 'm'].forEach(function (c) {
+      var col = $('[data-c="' + c + '"]', sheet);
+      col.innerHTML = '<div class="tp-list">' + lists[c].map(function (n) { return '<div class="tp-it" data-n="' + n + '">' + n + '</div>'; }).join('') + '</div>';
+      var list = col.firstChild, t = 0, user = false;
+      ['touchstart', 'pointerdown', 'wheel', 'keydown'].forEach(function (ev) { list.addEventListener(ev, function () { user = true; }, { passive: true }); });
+      var pick = function () { return lists[c][Math.max(0, Math.min(lists[c].length - 1, Math.round(list.scrollTop / H)))]; };
+      var mark = function () { $$('.tp-it', list).forEach(function (x) { x.classList.toggle('on', +x.dataset.n === val[c]); }); };
+      var go = function (smooth) { list.scrollTo({ top: Math.max(0, lists[c].indexOf(val[c])) * H, behavior: smooth ? 'smooth' : 'auto' }); mark(); };
+      list.addEventListener('scroll', function () { clearTimeout(t); t = setTimeout(function () { val[c] = pick(); mark(); }, 90); });
+      list.addEventListener('click', function (e) { var it = e.target.closest('.tp-it'); if (it) { val[c] = +it.dataset.n; go(true); } });
+      cols[c] = { sync: function () { if (user) val[c] = pick(); } };
+      go(false); setTimeout(function () { go(false); }, 0);
+    });
+    $('[data-ok]', sheet).onclick = function () {
+      cols.y.sync(); cols.m.sync();
+      var v = val.y + '-' + ('0' + val.m).slice(-2);
+      close();
+      cb(v > now ? now : v);
+    };
+  }
+  // 年、月分開的下拉選單（匯出 Excel 用；月份只到這個月）
   function ymSelects(p, ym, allYear) {
     var now = BM.today().slice(0, 7), y0 = Number(now.slice(0, 4)), y = ym.slice(0, 4), mo = ym.slice(5, 7);
     var years = [y0, y0 - 1, y0 - 2];
@@ -215,14 +254,17 @@
       var months = [];
       if (ym.slice(5) === 'all') { for (var i = 1; i <= 12; i++) { var k = y + '-' + ('0' + i).slice(-2); if (k <= now) months.push(k); } }
       else months.push(ym);
-      var head = ['日期', '星期', '姓名', '上班', '下班', '狀態'], rows = [], name = '';
+      var head = ['姓名', '日期', '星期', '上班', '下班', '備註'], list = [], name = '';
       for (var j = 0; j < months.length; j++) {
         var r = await api('attMonth', { ym: months[j], staffId: staffId });
-        if (staffId === 'all') r.rows.slice().sort(function (a, b) { return a.date.localeCompare(b.date) || a.staff.localeCompare(b.staff); }).forEach(function (x) {
-          rows.push([x.date, wd(x.date), x.staff, x.inTime + (x.inFix ? '（補登）' : ''), x.outTime + (x.outFix ? '（補登）' : ''), stText(x)]);
-        });
-        else { name = r.staff; r.days.slice().reverse().forEach(function (d) { rows.push([d.date, wd(d.date), r.staff, d.inTime + (d.inFix ? '（補登）' : ''), d.outTime + (d.outFix ? '（補登）' : ''), stText(d)]); }); }
+        if (staffId === 'all') list = list.concat(r.rows);
+        else { name = r.staff; list = list.concat(r.days.slice().reverse().map(function (d) { return Object.assign({ staff: r.staff }, d); })); }
       }
+      // 依姓名、日期排序
+      list.sort(function (a, b) { return a.staff.localeCompare(b.staff) || a.date.localeCompare(b.date); });
+      var rows = list.map(function (x) {
+        return [x.staff, x.date, wd(x.date), x.inTime + (x.inFix ? '（補登）' : ''), x.outTime + (x.outFix ? '（補登）' : ''), noteText(x)];
+      });
       var label = ym.slice(5) === 'all' ? y : ym;
       BM.xlsx('出勤明細_' + label + (staffId === 'all' ? '_全部' : '_' + String(name).split(' ').pop()) + '.xlsx', [{ name: label, rows: [head].concat(rows) }]);
       mm.close();
@@ -539,7 +581,7 @@
   function renderSettings(body) {
     S.setSeg = S.setSeg || 'cal';
     body.innerHTML = '<div class="seg-tabs"><button type="button" data-seg="cal" class="' + (S.setSeg === 'cal' ? 'on' : '') + '">工作日曆</button>' +
-      '<button type="button" data-seg="quota" class="' + (S.setSeg === 'quota' ? 'on' : '') + '">額度</button></div><div id="setBody"></div>';
+      '<button type="button" data-seg="quota" class="' + (S.setSeg === 'quota' ? 'on' : '') + '">休假額度</button></div><div id="setBody"></div>';
     $$('[data-seg]', body).forEach(function (b) { b.onclick = function () { S.setSeg = b.dataset.seg; renderSettings(body); }; });
     if (S.setSeg === 'quota') return renderQuota($('#setBody', body));
     return renderCalendar($('#setBody', body));
@@ -644,7 +686,8 @@
     var k = key('cal_' + y);
     var draw = function (c) {
       if (!alive() || S.tab !== 'settings' || S.setSeg !== 'cal' || !body.isConnected) return;
-      var days = ATT.monthDays(S.calYm), first = ATT.weekday(days[0]);
+      // 週一排第一個、週日排最後
+      var days = ATT.monthDays(S.calYm), first = (ATT.weekday(days[0]) + 6) % 7;
       var cells = [];
       for (var i = 0; i < first; i++) cells.push('<div class="cal-d empty"></div>');
       days.forEach(function (d) {
@@ -652,13 +695,13 @@
         var g = c.days[d], w = ATT.weekday(d);
         var cls = 'cal-d', label = '';
         if (ov.length) { cls += ov.some(function (o) { return o.off; }) ? ' ty' : ' work'; label = ov.map(function (o) { return o.note + (o.region === '全' ? '' : '（' + o.region + '）'); }).join('、'); }
-        else if (g) { cls += g.off ? ' hol' : ' work'; label = g.name; }
+        else if (g) { cls += g.off ? ' off' : ' work'; label = g.name; }
         else if (w === 0 || w === 6) cls += ' off';
         cells.push('<button type="button" class="' + cls + '" data-day="' + d + '"><b>' + Number(d.slice(8)) + '</b>' + (label ? '<small>' + esc(label) + '</small>' : '') + '</button>');
       });
       body.innerHTML = '<div class="att-month-bar"><button class="btn small ghost" id="cPrev">‹</button><b>' + S.calYm.replace('-', ' 年 ') + ' 月</b>' +
         '<button class="btn small ghost" id="cNext">›</button></div>' +
-        '<div class="card"><div class="cal-grid">' + '日一二三四五六'.split('').map(function (x) { return '<div class="cal-h">' + x + '</div>'; }).join('') + cells.join('') + '</div></div>';
+        '<div class="card"><div class="cal-grid">' + '一二三四五六日'.split('').map(function (x) { return '<div class="cal-h">' + x + '</div>'; }).join('') + cells.join('') + '</div></div>';
       $('#cPrev').onclick = function () { S.calYm = shiftYm(S.calYm, -1); renderCalendar(body); };
       $('#cNext').onclick = function () { S.calYm = shiftYm(S.calYm, 1); renderCalendar(body); };
       $$('[data-day]', body).forEach(function (b) { b.onclick = function () { openDay(b.dataset.day, c, body); }; });

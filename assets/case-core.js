@@ -26,14 +26,14 @@ var CaseCore = (function () {
   var L = {
     protect: { seat: '調整座位', shift: '錯開班表', report: '暫時改變匯報對象', meet: '避免單獨相處的會議', client: '調整拜訪客戶安排', resource: '提供或轉介諮詢資源', none: '申訴人表示暫不需要' },
     reject: { notbully: '非屬職業安全衛生法第 22 條之 1 所稱職場霸凌事項', nocontent: '無具體之內容', noname: '未具真實姓名或足以辨別身分之資訊', done: '同一事件已不受理或已作成終局實體處理', withdrawn: '已撤回申訴', expired: '已逾申訴期限' },
-    via: { site: '網站', hand: '親自交付', email: 'Email', mail: '掛號郵寄' },
+    via: { site: '公司系統', email: 'Email', mail: '掛號郵寄', hand: '親自交付' },
     ivRole: { applicant: '申訴人', accused: '被申訴人', witness: '關係人／證人' },
     told: { purpose: '調查目的', secret: '保密義務', norec: '不得自行錄音錄影', noretal: '禁止報復', avoid: '迴避權利' },
     yesno: { yes: '是', no: '否' },
     result: { yes: '申訴成立', no: '申訴不成立', malicious: '經證實申訴人惡意虛構事實' },
     elem: [['power', '利用職務或權勢等關係'], ['beyond', '逾越業務上必要且合理範圍'], ['persist', '持續發生（或情節重大）'], ['harm', '致身心健康遭受危害']],
-    method: { online: '書面（網站）', notice: '主管通報', oral: '口頭', email: 'Email', phone: '電話' },
-    will: { complain: '願意提出申訴', mediate: '希望協調', adjust: '僅希望調整工作安排', none: '暫無意願', notasked: '尚未詢問' }
+    method: { online: '書面（網站）', paper: '書面', notice: '主管通報', oral: '口頭', email: 'Email', phone: '電話' },
+    will: { complain: '願意提出申訴', mediate: '希望協調', adjust: '僅希望調整工作安排', none: '暫無意願', notasked: '尚未詢問', other: '其他' }
   };
   function keys(m) { return Object.keys(m); }
   function txt(v, n) { return String(v == null ? '' : v).trim().slice(0, n || 200); }
@@ -61,6 +61,63 @@ var CaseCore = (function () {
   }
   function closed(c) { return c.status === 'closed' || c.status === 'rejected'; }
 
+  // ---------------- 送達（表 2、3、6） ----------------
+  // dl：有勾的方式才有 key；{ site:{date}, email:{to:[...], date, sent}, mail:{no, date}, hand:{date} }。舊資料只有 via（單選）
+  var EMAIL_RE = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/;
+  function dlOf(x) {
+    if (!x) return {};
+    if (x.dl) return x.dl;
+    var o = {}; o[L.via[x.via] ? x.via : 'site'] = { date: d10(x.t) };
+    return o;
+  }
+  // 寄送日期：公司系統、Email 沒填就是今天；掛號、親自交付可以之後再補。Email 寄出後收件人不能改
+  function cleanDl(p, today, old) {
+    p = p || {}; old = old || {};
+    var o = {};
+    keys(L.via).forEach(function (k) {
+      var x = p[k];
+      if (!x) return;
+      var y = { date: /^\d{4}-\d{2}-\d{2}$/.test(String(x.date || '')) ? x.date : '' };
+      need(!y.date || y.date <= today, '寄送日期不能是未來的日期');
+      if (!y.date && (k === 'site' || k === 'email')) y.date = today;
+      if (k === 'email') {
+        var oe = old.email || {};
+        if (oe.sent) { y.to = oe.to || []; y.sent = oe.sent; }
+        else {
+          var to = [];
+          (Array.isArray(x.to) ? x.to : []).forEach(function (e) {
+            e = txt(e, 100); if (!e) return;
+            need(EMAIL_RE.test(e), 'Email 格式不對：' + e);
+            if (to.indexOf(e) < 0) to.push(e);
+          });
+          need(to.length, '請填寫 Email 收件人');
+          need(to.length <= 5, 'Email 收件人最多 5 位');
+          y.to = to;
+        }
+      }
+      if (k === 'mail') y.no = txt(x.no, 40);
+      o[k] = y;
+    });
+    need(keys(o).length, '請選擇送達方式');
+    return o;
+  }
+  // doc：'acc' 表 2、'dec' 表 6、'iv:<id>' 表 3
+  function dlTarget(c, doc) {
+    var f = flow(c), m = /^iv:(\w+)$/.exec(String(doc || ''));
+    if (doc === 'acc') return f.accept || null;
+    if (doc === 'dec') return f.decide || null;
+    return m ? ivOf(c, m[1]) || null : null;
+  }
+  function dlText(dl) {
+    return keys(L.via).filter(function (k) { return dl[k]; }).map(function (k) {
+      var x = dl[k]; return L.via[k] + (x.date ? ' ' + md(x.date) : '') + (x.no ? '（' + x.no + '）' : '');
+    }).join('・');
+  }
+  function willText(f, d) {
+    var w = f.will || d.will, o = f.will ? f.willOther : d.willOther;
+    return w === 'other' ? '其他' + (o ? '：' + o : '') : (L.will[w] || '');
+  }
+
   // ---------------- 表 7：處理時程（受理人看） ----------------
   function rows(c, isOff) {
     var f = flow(c), out = [];
@@ -69,7 +126,7 @@ var CaseCore = (function () {
     if (c.kind === 'notice') {
       add('receive', '收件', [], D0(c), hist(c, 'receive') ? d10(hist(c, 'receive').t) : '');
       add('protect', '立即保護措施', [], '', f.protect[0] ? d10(f.protect[0].t) : '', { dueText: '立即' });
-      add('will', '當事人意願', [], '', '', { value: L.will[f.will || (c.data || {}).will] || '' });
+      add('will', '當事人意願', [], '', '', { value: willText(f, c.data || {}) });
       add('rights', '告知權益與管道', [], '', f.rights ? d10(f.rights) : '');
       add('res', '提供／轉介資源', [], '', f.res[0] ? d10(f.res[0].t) : '');
       add('ivs', '訪談相關人員', ['表3', '表4'], '', '', { count: ivDone + '/' + f.ivs.length });
@@ -79,7 +136,7 @@ var CaseCore = (function () {
       return out;
     }
     var acc = acceptAt(c), rej = c.status === 'rejected', dec = decideAt(c), clo = hist(c, 'close') || hist(c, 'appealDecide');
-    add('rec', '申訴紀錄', ['表1'], D0(c), f.sig['rec.r'] ? d10(f.sig['rec.r'].t) : '', { warn: f.sig['rec.a'] ? '' : '缺申訴人簽名' });
+    add('rec', '申訴紀錄', ['表1'], D0(c), f.paper ? D0(c) : f.sig['rec.r'] ? d10(f.sig['rec.r'].t) : '', { warn: f.paper || f.sig['rec.a'] ? '' : '缺申訴人簽名', value: f.paper ? '紙本' : '' });
     add('protect', '立即保護措施', [], '', f.protect[0] ? d10(f.protect[0].t) : '', { dueText: '立即' });
     add('accept', rej ? '不受理通知' : '受理通知', ['表2'], addWorkdays(D0(c), 10, isOff), acc);
     if (rej) return out;
@@ -137,11 +194,14 @@ var CaseCore = (function () {
   function canSign(c, slot, role, me, gmId) {
     var f = flow(c), m = /^iv\.(\w+)\.(rcpt|a|r)$/.exec(slot), iv = m && ivOf(c, m[1]);
     if (f.sig[slot]) return false;
-    if (slot === 'rec.a') return role === 'receiver' || role === 'applicant';
-    if (slot === 'rec.r' || slot === 'rp.i') return role === 'receiver';
-    if (slot === 'acc.rcpt') return !!f.accept && (role === 'applicant' || (role === 'receiver' && f.accept.via !== 'site'));
-    if (slot === 'dec.rcpt') return !!f.decide && (role === 'applicant' || (role === 'receiver' && f.decide.via !== 'site'));
-    if (slot === 'dec.rcpt2') return !!f.decide && !!f.decide.accusedId && ((me && me.id === f.decide.accusedId) || (role === 'receiver' && f.decide.via !== 'site'));
+    // 紙本匯入：表 1 的簽名在紙本上
+    if (slot === 'rec.a') return !f.paper && (role === 'receiver' || role === 'applicant');
+    if (slot === 'rec.r') return !f.paper && role === 'receiver';
+    if (slot === 'rp.i') return role === 'receiver';
+    // 收受人在公司系統自己簽收；勾「親自交付」才能在受理人手機上當面簽收
+    if (slot === 'acc.rcpt') return !!f.accept && (role === 'applicant' || (role === 'receiver' && !!dlOf(f.accept).hand));
+    if (slot === 'dec.rcpt') return !!f.decide && (role === 'applicant' || (role === 'receiver' && !!dlOf(f.decide).hand));
+    if (slot === 'dec.rcpt2') return !!f.decide && !!f.decide.accusedId && ((me && me.id === f.decide.accusedId) || (role === 'receiver' && !!dlOf(f.decide).hand));
     if (slot === 'rp.k') {
       if (!f.report || !f.report.sent || !f.sig['rp.i']) return false;
       return f.report.approver === 'gm' ? !!(me && me.id === gmId) : role === 'receiver';
@@ -166,16 +226,18 @@ var CaseCore = (function () {
   // ---------------- 通知文件（表 2、3、5、6 和延長通知） ----------------
   function docs(c, role, me, gmId) {
     var f = flow(c), out = [];
+    // 送達紀錄：受理人以外的人看不到 Email 收件人
+    var dlv = function (x) { var d = JSON.parse(JSON.stringify(dlOf(x))); if (role !== 'receiver' && d.email) delete d.email.to; return d; };
     var mine = function (iv) { return role === 'receiver' || (me && iv.staffId && iv.staffId === me.id); };
-    if (role !== 'party' && f.accept) out.push({ type: 't2', ok: f.accept.ok, reasons: f.accept.reasons || [], note: f.accept.note || '', t: f.accept.t, via: f.accept.via, filed: D0(c), slot: 'acc.rcpt' });
+    if (role !== 'party' && f.accept) out.push({ type: 't2', ok: f.accept.ok, reasons: f.accept.reasons || [], note: f.accept.note || '', t: f.accept.t, dl: dlv(f.accept), filed: D0(c), slot: 'acc.rcpt' });
     if (role !== 'party' && f.extend) out.push({ type: 'ext', t: f.extend.t, note: f.extend.note, due: decideDue(c) });
     f.ivs.forEach(function (iv) {
-      if (mine(iv)) out.push({ type: 't3', iv: { id: iv.id, name: iv.name, role: iv.role, when: iv.when, place: iv.place, by: iv.by, resched: iv.resched || null }, t: iv.t, slot: 'iv.' + iv.id + '.rcpt' });
+      if (mine(iv)) out.push({ type: 't3', iv: { id: iv.id, name: iv.name, role: iv.role, when: iv.when, place: iv.place, by: iv.by, resched: iv.resched || null }, t: iv.t, dl: dlv(iv), slot: 'iv.' + iv.id + '.rcpt' });
     });
     var isGm = me && me.id === gmId;
     if (f.report && f.report.sent && (role === 'receiver' || (f.report.approver === 'gm' && isGm))) out.push(Object.assign({ type: 't5', process: process(c) }, f.report));
     var isAcc = f.decide && me && f.decide.accusedId === me.id;
-    if (f.decide && (role !== 'party' || isAcc)) out.push({ type: 't6', ok: f.decide.ok, fact: f.decide.fact, reason: f.decide.reason, measures: f.decide.measures, t: f.decide.t, accepted: acceptAt(c), via: f.decide.via, slot: isAcc && role === 'party' ? 'dec.rcpt2' : 'dec.rcpt', until: appealUntil(c) });
+    if (f.decide && (role !== 'party' || isAcc)) out.push({ type: 't6', ok: f.decide.ok, fact: f.decide.fact, reason: f.decide.reason, measures: f.decide.measures, t: f.decide.t, accepted: acceptAt(c), dl: dlv(f.decide), slot: isAcc && role === 'party' ? 'dec.rcpt2' : 'dec.rcpt', until: appealUntil(c) });
     return out;
   }
   // 表 5 的「調查訪談過程」：從訪談紀錄自動帶入
@@ -203,7 +265,8 @@ var CaseCore = (function () {
   // 申請人要簽收的通知
   function applicantPending(c) {
     var f = flow(c);
-    return !!((f.accept && f.accept.via === 'site' && !f.sig['acc.rcpt']) || (f.decide && f.decide.via === 'site' && !f.sig['dec.rcpt']) ||
+    var sys = function (x) { var d = dlOf(x); return !!(d.site || d.email); };
+    return !!((f.accept && sys(f.accept) && !f.sig['acc.rcpt']) || (f.decide && sys(f.decide) && !f.sig['dec.rcpt']) ||
       f.ivs.some(function (v) { return v.staffId === c.staffId && !f.sig['iv.' + v.id + '.rcpt']; }));
   }
 
@@ -223,7 +286,7 @@ var CaseCore = (function () {
       need(R && cpl && c.status === 'submitted', '目前不能受理');
       var ok = a === 'accept', reasons = ok ? [] : picks(p.reasons, L.reject);
       need(ok || reasons.length, '請選擇不受理的理由');
-      f.accept = { t: now, ok: ok, reasons: reasons, note: txt(p.note, 1000), via: pick(p.via, L.via) || 'site', by: ctx.me.en };
+      f.accept = { t: now, ok: ok, reasons: reasons, note: txt(p.note, 1000), dl: cleanDl(p.dl || { site: {} }, d10(now)), by: ctx.me.en };
       c.status = ok ? 'accepted' : 'rejected';
       if (!ok) c.decision = reasons.map(function (k) { return L.reject[k]; }).join('；') + (f.accept.note ? '\n' + f.accept.note : '');
       note = ok ? '' : c.decision;
@@ -250,8 +313,9 @@ var CaseCore = (function () {
       need(nm, '請選擇受訪者');
       need(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(p.when || '')), '請選擇訪談日期和時間');
       need(txt(p.place, 60), '請填寫地點');
+      var dl = cleanDl(p.dl || (sid ? { site: {} } : { hand: {} }), d10(now));
       var id = 'v' + (f.ivSeq = (f.ivSeq || 0) + 1);
-      f.ivs.push({ id: id, staffId: sid, name: nm, role: role, when: p.when, place: txt(p.place, 60), by: txt(p.by, 40) || ctx.me.en, t: now });
+      f.ivs.push({ id: id, staffId: sid, name: nm, role: role, when: p.when, place: txt(p.place, 60), by: txt(p.by, 40) || ctx.me.en, t: now, dl: dl });
       note = L.ivRole[role] + ' ' + nm + ' ' + p.when.replace('T', ' ');
       if (sid) out.notify.push({ to: sid, text: '📅 您有一份訪談通知（' + c.no + '），請到「申請與通報」查看並簽收。' });
     } else if (a === 'ivDel') {
@@ -308,7 +372,7 @@ var CaseCore = (function () {
       need(f.report && f.report.appr, '調查報告核定後才能作成決定');
       need(p.ok === true || p.ok === false, '請選擇申訴成立或不成立');
       need(txt(p.fact, 2000) && txt(p.reason, 2000), '請填寫事實和理由');
-      f.decide = { t: now, ok: p.ok, fact: txt(p.fact, 2000), reason: txt(p.reason, 2000), measures: txt(p.measures, 1500), via: pick(p.via, L.via) || 'site', accusedId: txt(p.accusedId, 40) };
+      f.decide = { t: now, ok: p.ok, fact: txt(p.fact, 2000), reason: txt(p.reason, 2000), measures: txt(p.measures, 1500), dl: cleanDl(p.dl || { site: {} }, d10(now)), accusedId: txt(p.accusedId, 40) };
       c.status = 'decided';
       c.decision = (p.ok ? '申訴成立' : '申訴不成立') + '\n事實：' + f.decide.fact + '\n理由：' + f.decide.reason + (f.decide.measures ? '\n處理措施：' + f.decide.measures : '');
       note = p.ok ? '申訴成立' : '申訴不成立';
@@ -321,7 +385,8 @@ var CaseCore = (function () {
       need(R && cpl && !!f.decide && f.care.length < 3, '目前不能紀錄關懷');
       f.care.push(now); note = '第 ' + f.care.length + ' 個月' + (txt(p.note, 300) ? '：' + txt(p.note, 300) : '');
     } else if (a === 'will') {
-      need(R && ntc && open, '目前不能修改'); f.will = pick(p.v, L.will); need(f.will, '請選擇'); note = L.will[f.will];
+      need(R && ntc && open, '目前不能修改'); f.will = pick(p.v, L.will); need(f.will, '請選擇');
+      f.willOther = f.will === 'other' ? txt(p.other, 200) : ''; need(f.will !== 'other' || f.willOther, '請填寫其他意願'); note = willText(f, {});
     } else if (a === 'rights') {
       need(R && ntc && open && !f.rights, '目前不能紀錄'); f.rights = now;
     } else if (a === 'res') {
@@ -330,6 +395,11 @@ var CaseCore = (function () {
       need(R && ntc && open, '目前不能紀錄');
       var v = pick(p.v, L.yesno); need(v, '請選擇'); need(txt(p.note, 500), '請填寫評估理由');
       f.meet = { v: v, note: txt(p.note, 500), t: now }; note = (v === 'yes' ? '約談行為人：' : '先不約談行為人：') + f.meet.note;
+    } else if (a === 'deliver') {
+      // 之後補郵局單號、寄送日期，或加勾送達方式
+      need(R, '只有受理人可以修改送達紀錄');
+      var tg = dlTarget(c, p.doc); need(tg, '找不到這份通知');
+      tg.dl = cleanDl(p.dl, d10(now), dlOf(tg)); note = dlText(tg.dl);
     } else if (a === 'withdraw') {
       need(ctx.role === 'applicant' && cpl && (c.status === 'submitted' || c.status === 'accepted') && !f.withdrawn, '目前不能撤回');
       f.withdrawn = now; note = txt(p.note, 500);
@@ -359,13 +429,13 @@ var CaseCore = (function () {
       var f = flow(c);
       v.withdrawn = f.withdrawn || '';
       v.canWithdraw = c.kind === 'complaint' && (c.status === 'submitted' || c.status === 'accepted') && !f.withdrawn;
-      v.needSign = !f.sig['rec.a'] ? 'rec.a' : '';
+      v.needSign = !f.sig['rec.a'] && !f.paper ? 'rec.a' : '';
     }
     return v;
   }
 
   return {
-    L: L, SIG: SIG, keys: keys, addDays: addDays, addMonths: addMonths, addWorkdays: addWorkdays, flow: flow, rows: rows, steps: steps,
+    L: L, SIG: SIG, keys: keys, dlOf: dlOf, cleanDl: cleanDl, dlTarget: dlTarget, dlText: dlText, willText: willText, addDays: addDays, addMonths: addMonths, addWorkdays: addWorkdays, flow: flow, rows: rows, steps: steps,
     canSign: canSign, sigVisible: sigVisible, docs: docs, act: act, isParty: isParty, partyInfo: partyInfo, applicantPending: applicantPending,
     fromNotice: fromNotice, view: view, appealUntil: appealUntil, decideDue: decideDue
   };

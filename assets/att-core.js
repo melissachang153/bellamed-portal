@@ -648,7 +648,7 @@ var ATT = (function () {
             if (!d.workday && !d.inTime && !d.outTime) return;
             if (d.status === 'before') return;
             rows.push({ date: dt, staff: fullName(p), staffId: p.id, region: p.region, inTime: d.inTime, outTime: d.outTime, inFix: d.inFix, outFix: d.outFix,
-              status: d.status, holiday: d.holiday, workday: d.workday, reasons: me.role === 'admin' ? d.reasons : [] });
+              status: d.status, holiday: d.holiday, workday: d.workday, pendingFix: d.pendingFix, reasons: me.role === 'admin' ? d.reasons : [] });
           });
         });
         return { ym: ym, rows: rows, detail: me.role === 'admin' };

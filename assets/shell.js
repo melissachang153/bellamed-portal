@@ -219,6 +219,7 @@
     admin: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
     test: '<path d="M9.5 3.5h5M10.5 3.5v5.2L5.3 18a1.6 1.6 0 0 0 1.4 2.5h10.6a1.6 1.6 0 0 0 1.4-2.5l-5.2-9.3V3.5M7.8 14h8.4"/>',
     logout: '<path d="M14 4.5H7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h7M10.5 12H20M16.5 8.5 20 12l-3.5 3.5"/>',
+    contacts: '<rect x="5" y="3.5" width="14" height="17" rx="2.5"/><circle cx="12" cy="10" r="2.6"/><path d="M8 16.5a4 4 0 0 1 8 0M3 8h2M3 12h2M3 16h2"/>',
     other: '<rect x="5" y="5" width="14" height="14" rx="3"/>'
   };
   function icon(key) {
@@ -491,14 +492,14 @@
   var DASH = '—';
   function ymdSlash(d) { return /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d.replace(/-/g, '/') : ''; }
   function kv(label, val, edit) {
-    return '<div class="me-kv-r"><span class="k">' + label + '</span><span class="v">' + (val ? esc(val) : DASH) +
-      (edit ? '<button type="button" class="link-btn" data-ed="' + edit + '">修改</button>' : '') + '</span></div>';
+    return '<div class="me-kv-r"><span class="k">' + label + '</span><span class="v">' +
+      (edit ? '<button type="button" class="link-btn" data-ed="' + edit + '">修改</button>' : '') + (val ? esc(val) : DASH) + '</span></div>';
   }
   function drawMeInfo(box, d) {
     var a = $('#meBasic', box), h = $('#meHealth', box);
     if (!a || !h) return;
     a.innerHTML = kv('區域', d.region ? d.region + '區' : '') + kv('到職日', ymdSlash(d.hireDate)) + kv('公務機', BM.fmtPhone(d.phoneWork)) +
-      kv('私人手機', BM.fmtPhone(d.phoneMobile), 'phoneMobile') + kv('email', d.email, 'email');
+      kv('私人手機', BM.fmtPhone(d.phoneMobile), 'phoneMobile') + kv('email', d.email);
     var next = BM.healthNext(d.born, d.healthLast);
     h.innerHTML = d.healthLast ?
       '<div class="me-kv-r"><span class="k">狀態</span><span class="v">' + (d.healthStatus === 'abnormal' ? '<span class="badge bad">異常</span>' : d.healthStatus === 'normal' ? '<span class="badge">正常</span>' : DASH) + '</span></div>' +
@@ -506,28 +507,29 @@
       '<div class="me-kv-r"><span class="k">狀態</span><span class="v">' + DASH + '</span></div>' + kv('上次健檢', '尚無紀錄');
     $$('[data-ed]', a).forEach(function (b) { b.onclick = function () { openContact(box, b.dataset.ed, d); }; });
   }
+  // 私人手機：必填；「公開」關掉的話，通訊錄上只有管理員看得到
   function openContact(box, field, d) {
-    var phone = field === 'phoneMobile';
-    var m = BM.modal('<h2>' + (phone ? '私人手機' : 'email') + '</h2>' +
-      '<input class="input" id="ctV" ' + (phone ? 'type="tel" inputmode="numeric" maxlength="12" autocomplete="tel"' : 'type="email" inputmode="email" maxlength="100" autocomplete="email" autocapitalize="off"') +
-      ' value="' + esc(phone ? d.phoneMobile : d.email) + '"><div class="ct-err" id="ctErr"></div>' +
+    var pub = d.mobilePublic !== false;
+    var m = BM.modal('<h2>私人手機</h2>' +
+      '<input class="input" id="ctV" type="tel" inputmode="numeric" maxlength="12" autocomplete="tel" value="' + esc(d.phoneMobile) + '"><div class="ct-err" id="ctErr"></div>' +
+      '<div class="me-pub"><span>公開</span><button type="button" class="sw' + (pub ? ' on' : '') + '" id="ctPub" role="switch" aria-checked="' + pub + '" aria-label="公開"></button></div>' +
       '<div class="btn-row pv-btns two"><button class="btn ghost" id="ctNo">取消</button><button class="btn" id="ctOk">儲存</button></div>');
-    var inp = $('#ctV', m.el), err = $('#ctErr', m.el);
+    var inp = $('#ctV', m.el), err = $('#ctErr', m.el), sw = $('#ctPub', m.el);
     var bad = function () {
       var v = inp.value.trim();
-      if (!v) return '';
-      if (phone) return /^09\d{8}$/.test(v.replace(/[\s\-()]/g, '')) ? '' : '手機號碼格式：09 開頭共 10 碼';
-      return /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(v) ? '' : 'email 格式不對';
+      if (!v) return '請填私人手機';
+      return /^09\d{8}$/.test(v.replace(/[\s\-()]/g, '')) ? '' : '手機號碼格式：09 開頭共 10 碼';
     };
-    inp.oninput = function () { if (err.textContent) err.textContent = bad(); };
+    inp.oninput = function () { if (err.textContent) { err.textContent = bad(); inp.classList.toggle('bad', !!err.textContent); } };
+    sw.onclick = function () { var on = !sw.classList.contains('on'); sw.classList.toggle('on', on); sw.setAttribute('aria-checked', on); };
     inp.focus();
     $('#ctNo', m.el).onclick = m.close;
     $('#ctOk', m.el).onclick = async function () {
       var e = bad();
       err.textContent = e;
+      inp.classList.toggle('bad', !!e);
       if (e) return;
-      var o = { token: token() };
-      o[field] = inp.value.trim();
+      var o = { token: token(), phoneMobile: inp.value.trim(), mobilePublic: sw.classList.contains('on') };
       var d2 = await BM.run(function () { return BM.api('updateMyContact', o); });
       BM.memCache('meInfo', d2);
       m.close();
