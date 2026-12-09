@@ -66,7 +66,7 @@
       var when = n.status === 'scheduled' ? '<span class="badge warn">排定 ' + esc(fmtWhen(n.publishAt)) + '</span>' :
         (n.status === 'published' && n.pushLine && !n.pushedAt && n.pushAt ? '<span class="badge warn">推播 ' + esc(fmtWhen(n.pushAt)) + '</span>' : '');
       return '<a href="#" class="ann-row' + (unread ? ' unread' : '') + '" data-n="' + esc(n.id) + '">' +
-        (n.status === 'draft' ? '<span class="tag gray">草稿</span>' : n.pinned ? '<span class="tag pin">置頂</span>' : '<span class="tag">公告</span>') +
+        (n.status === 'draft' ? '<span class="tag gray">草稿</span>' : n.pinned ? '<span class="tag pin">置頂</span>' : '<span class="tag">' + (n.eventId ? '活動' : '公告') + '</span>') +
         '<span class="grow">' + esc(n.title) + '</span>' + when + '<span class="d">' + (n.status === 'published' ? ymd(n.publishedAt).slice(5) : '') + '</span>' +
         '<span class="new' + (unread ? '' : ' off') + '"' + (unread ? ' aria-label="未讀"' : '') + '></span></a>';
     }).join('') + '</div>' : '<div class="card empty">—</div>';
@@ -78,10 +78,14 @@
     if (!n) return;
     var sent = n.status === 'published' && !n.read ? markRead(n.id) : null;
     if (sent) n.read = true;
+    // 「活動」公告：同事點了直接打開活動報名；管理員先看到公告，可以刪除或按「前往活動報名」
+    if (n.eventId && !isAdmin() && BM.modules.events) return BM.modules.events.openFromNews(n.eventId);
     var m = BM.modal('<div class="art-h"><h2>' + esc(n.title) + '</h2><span id="nReaders"></span></div><div class="small muted">' + ymd(n.publishedAt || n.createdAt) + '</div>' +
       (n.body ? '<div class="news-body">' + BM.linkify(n.body) + '</div>' : '') +
       (n.files.length ? thumbs(n.files) : '') +
-      (isAdmin() ? '<div class="btn-row"><button class="btn danger ghost" id="nDel">刪除</button><span class="grow"></span><button class="btn" id="nEdit">編輯</button></div>' : ''));
+      (isAdmin() ? '<div class="btn-row"><button class="btn danger ghost" id="nDel">刪除</button><span class="grow"></span>' +
+        (n.eventId ? '<button class="btn" id="nEv">前往活動報名</button>' : '<button class="btn" id="nEdit">編輯</button>') + '</div>' : ''));
+    if ($('#nEv', m.el)) $('#nEv', m.el).onclick = function () { m.close(); BM.modules.events.openFromNews(n.eventId); };
     bindThumbs(m.el, 'newsFile', function (fid) { return { fileId: fid }; });
     // 讀過的人（自己剛讀的，送出後再查）
     if (n.status === 'published') Promise.resolve(sent).then(function () { BM.readStack($('#nReaders', m.el), 'news', n.id, token()); });
@@ -157,7 +161,10 @@
       m.close(); drawNews();
     };
     if ($('#neD', el)) $('#neD', el).onclick = function () { save(false); };
-    if ($('#neUn', el)) $('#neUn', el).onclick = function () { save(false, true); };
+    if ($('#neUn', el)) $('#neUn', el).onclick = async function () {
+      if (!await BM.ask('確定撤回「' + (n.title || '這則公告') + '」？\n撤回後變回草稿，' + (n.status === 'scheduled' ? '時間到也不會發布。' : '同仁就看不到這則公告。'), { ok: '撤回', cancel: '返回' })) return;
+      save(false, true);
+    };
     // 已發布的公告按「儲存」：只改內容；如果還沒推播又勾了推播，就照設定推播
     $('#neOk', el).onclick = function () { save(n.status === 'published' ? !!(($('#neL', el) && $('#neL', el).checked) || ($('#neM', el) && $('#neM', el).checked)) : true); };
   }

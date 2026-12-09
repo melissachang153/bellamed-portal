@@ -262,10 +262,9 @@
       }).join('');
     $$('#sideNav .nav-mod').forEach(function (b) {
       b.onclick = function () {
-        // 一次只展開一個功能：展開這個，其他的都收起來
-        var open = {}, k = b.dataset.mod;
+        // 每個功能各自展開／收起，不影響其他的
+        var open = BM.store('navOpen') || {}, k = b.dataset.mod;
         var now = !b.parentNode.querySelector('[data-subs="' + k + '"]').classList.contains('open');
-        $$('#sideNav .nav-mod').forEach(function (x) { open[x.dataset.mod] = 0; });
         open[k] = now ? 1 : 0;
         BM.store("navOpen", open);
         paintNav(); // 只展開／收起子選單，不關掉手機的選單抽屜
@@ -298,9 +297,13 @@
   var navMod = null;
   function markNav() {
     document.body.classList.remove("side-open");
-    // 換到另一個功能時，只展開那個功能的子選單（其他收起來）；同一個功能內換頁或重新整理資料，維持目前的展開狀態
+    // 換到某個功能時，那個功能的子選單一律展開；其他已展開的維持原樣
     var r = currentRoute().split('/')[0];
-    if (r !== navMod) { navMod = r; BM.store('navOpen', null); }
+    if (r !== navMod) {
+      navMod = r;
+      var open = BM.store('navOpen') || {};
+      if (open[r] === 0) { delete open[r]; BM.store('navOpen', open); }
+    }
     paintNav();
   }
   function paintNav() {
@@ -415,7 +418,7 @@
         (h.news.length ? h.news.map(function (n) {
           var unread = isUnread(n);
           return '<a class="ann-row' + (unread ? ' unread' : '') + '" href="#/' + (n.kind === 'rule' ? 'rules/' : 'news/') + esc(n.id) + '">' +
-            (n.pinned ? '<span class="tag pin">置頂</span>' : '<span class="tag">' + (n.kind === 'rule' ? '規章' : '公告') + '</span>') +
+            (n.pinned ? '<span class="tag pin">置頂</span>' : '<span class="tag">' + (n.kind === 'rule' ? '規章' : n.eventId ? '活動' : '公告') + '</span>') +
             '<span class="grow">' + esc(n.title) + '</span><span class="d">' + esc(n.date.slice(5).replace('-', '/')) + '</span><span class="new' + (unread ? '' : ' off') + '"></span></a>';
         }).join('') : '<div class="hl-empty">—</div>') + '</div>';
     }

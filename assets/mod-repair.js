@@ -46,7 +46,9 @@
       }).join('') + (f.other ? '<button type="button" data-v="__other">其他</button><input class="input rp-other" hidden maxlength="60">' : '') + '</div>';
     }
     // 下拉選單＋其他（使用醫院）
-    if (f.t === 'sel') return lab + '<select class="input" id="' + id + '"><option value=""></option>' + f.o.map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('') +
+    // 有 groups 的（使用醫院）依北區、中區、南區分組
+    var opt = function (o) { return '<option>' + esc(o) + '</option>'; };
+    if (f.t === 'sel') return lab + '<select class="input" id="' + id + '"><option value=""></option>' + (f.groups && f.groups.length ? f.groups.map(function (g) { return '<optgroup label="' + esc(g[0]) + '">' + g[1].map(opt).join('') + '</optgroup>'; }).join('') : f.o.map(opt).join('')) +
       (f.other ? '<option value="__other">其他</option>' : '') + '</select>' + (f.other ? '<input class="input rp-other" id="' + id + '_o" hidden maxlength="60" placeholder="醫院名稱" style="margin-top:6px">' : '');
     if (f.t === 'long') return lab + '<textarea class="input" id="' + id + '" rows="3" maxlength="2000"></textarea>';
     if (f.t === 'date') return lab + '<input class="input" type="date" id="' + id + '" max="' + BM.today() + '" value="' + BM.today() + '">';
@@ -386,8 +388,10 @@
     var d = await api('repairRolesGet', {}, { silent: true });
     if (!alive() || R.view !== 'settings') return;
     var box = $('#modRepair');
-    var ROLES = ['sales', 'engineer', 'manager', 'admin'];
-    var people = d.people, hosps = d.hosps.slice();
+    var ROLES = ['sales', 'engineer', 'manager', 'office', 'admin'];
+    var HAS_HOSP = function (p) { return p.role === 'sales' || p.role === 'engineer'; }; // 業務、工程師有負責院區
+    var people = d.people, hosps = d.hosps.slice(), areas = Object.assign({}, d.areas || {}), newArea = '', renames = [];
+    var AREAS = d.areaNames || [];
     var ALL = '全部';
     var hospTxt = function (p) { return !p.hosp.length ? '未設定' : p.hosp.join('、'); };
     var draw = function () {
@@ -395,22 +399,49 @@
         people.map(function (p, i) {
           return '<tr><td style="white-space:nowrap">' + esc(p.name) + '</td><td>' + (p.fixed ? '<span class="muted">' + esc(d.roleNames.admin) + '</span>' :
             '<select class="input mini" data-p="' + i + '">' + ROLES.map(function (k) { return '<option value="' + k + '"' + (p.role === k ? ' selected' : '') + '>' + esc(d.roleNames[k]) + '</option>'; }).join('') + '</select>') +
-            '</td><td>' + (p.role === 'sales' ? '<button type="button" class="btn ghost small" data-h="' + i + '">' + esc(hospTxt(p)) + '</button>' : '') + '</td></tr>';
+            '</td><td>' + (HAS_HOSP(p) ? '<button type="button" class="btn ghost small" data-h="' + i + '">' + esc(hospTxt(p)) + '</button>' : '') + '</td></tr>';
         }).join('') + '</tbody></table>' +
-        '<div class="rp-sh" style="margin-top:16px">院區</div><div class="rp-opts">' + hosps.map(function (h) { return '<span class="badge gray" style="font-size:14px">' + esc(h) + '</span>'; }).join('') +
-        '<input class="input mini" id="rsNew" placeholder="新增院區" maxlength="30" style="max-width:160px"><button type="button" class="btn ghost small" id="rsAdd">新增</button></div>' +
+        '<div class="rp-sh" style="margin-top:16px">院區 <span class="muted" style="font-weight:400;font-size:13px">點院區可以改名</span></div>' + AREAS.concat(['其他院區']).map(function (a) {
+          var list = hosps.filter(function (h) { return (areas[h] || '其他院區') === a; });
+          return list.length ? '<div class="rp-opts" style="align-items:center"><span class="muted" style="min-width:4em">' + esc(a) + '</span>' + list.map(function (h) { return '<button type="button" data-r="' + esc(h) + '">' + esc(h) + '</button>'; }).join('') + '</div>' : '';
+        }).join('') +
+        // 新增院區：打名稱、選分區（北區／中區／南區）
+        '<div class="rp-opts" id="rsArea" style="align-items:center;margin-top:8px"><input class="input mini" id="rsNew" placeholder="新增院區" maxlength="30" style="max-width:160px">' +
+        AREAS.map(function (a) { return '<button type="button" data-a="' + esc(a) + '" class="' + (newArea === a ? 'on' : '') + '">' + esc(a) + '</button>'; }).join('') +
+        '<button type="button" class="btn ghost small" id="rsAdd">新增</button></div>' +
         '<div class="btn-row"><button class="btn block" id="rsSave">儲存</button></div></div>';
-      $$('select[data-p]', box).forEach(function (sl) { sl.onchange = function () { var p = people[+sl.dataset.p]; p.role = sl.value; if (p.role !== 'sales') p.hosp = []; draw(); }; });
+      $$('select[data-p]', box).forEach(function (sl) { sl.onchange = function () { var p = people[+sl.dataset.p]; p.role = sl.value; if (!HAS_HOSP(p)) p.hosp = []; else if (p.role === 'engineer' && !p.hosp.length) p.hosp = ['全部']; draw(); }; });
       $$('[data-h]', box).forEach(function (b) { b.onclick = function () { pickHosp(people[+b.dataset.h]); }; });
+      $$('#rsArea [data-a]', box).forEach(function (b) { b.onclick = function () { newArea = b.dataset.a; var v = $('#rsNew', box).value; draw(); $('#rsNew', box).value = v; }; });
+      // 院區改名：按儲存才生效；負責院區、分區跟著換成新名
+      $$('[data-r]', box).forEach(function (b) {
+        b.onclick = function () {
+          var old = b.dataset.r;
+          var m = BM.modal('<h2>院區改名</h2><input class="input" id="rsRen" maxlength="30" value="' + esc(old) + '"><div class="btn-row"><button class="btn block" id="rsRenOk">確定</button></div>');
+          $('#rsRenOk', m.el).onclick = function () {
+            var v = $('#rsRen', m.el).value.trim();
+            if (!v || v === old) return m.close();
+            if (hosps.indexOf(v) >= 0) return BM.toast('「' + v + '」已經有了', true);
+            hosps[hosps.indexOf(old)] = v;
+            if (areas[old]) { areas[v] = areas[old]; delete areas[old]; }
+            people.forEach(function (p) { p.hosp = p.hosp.map(function (h) { return h === old ? v : h; }); });
+            renames.push([old, v]);
+            m.close();
+            draw();
+          };
+        };
+      });
       $('#rsAdd', box).onclick = function () {
         var v = $('#rsNew', box).value.trim();
         if (!v) return;
-        if (hosps.indexOf(v) < 0) hosps.push(v);
+        if (hosps.indexOf(v) >= 0) return BM.toast('「' + v + '」已經有了', true);
+        if (!newArea) return BM.toast('請選北區、中區或南區', true);
+        hosps.push(v); areas[v] = newArea; newArea = '';
         draw();
       };
       $('#rsSave', box).onclick = async function () {
-        d = await api('repairRolesSave', { people: people.map(function (p) { return { id: p.id, role: p.role, hosp: p.hosp }; }), hosps: hosps });
-        people = d.people; hosps = d.hosps.slice();
+        d = await api('repairRolesSave', { people: people.map(function (p) { return { id: p.id, role: p.role, hosp: p.hosp }; }), hosps: hosps, areas: areas, renames: renames });
+        people = d.people; hosps = d.hosps.slice(); areas = Object.assign({}, d.areas || {}); renames = [];
         BM.toast('已儲存');
         draw();
       };

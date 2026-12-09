@@ -35,11 +35,21 @@
   }
 
   // ---------------- 活動 ----------------
+  function openPending() {
+    if (!S.pendingOpen || !alive() || document.querySelector('.modal-wrap')) return;
+    var id = S.pendingOpen;
+    if (!S.events.some(function (x) { return x.id === id; })) return;
+    S.pendingOpen = null;
+    openEvent(id);
+  }
   async function loadEvents() {
+    openPending();
     await BM.swr('ev_' + myKey(), function () { return BM.api('events', { token: token() }); }, function (evs) {
       S.events = evs;
+      openPending();
       if (alive() && S.tab === 'events' && !document.querySelector('.modal-wrap')) { if (S.me.admin) { if (BM.admin.events.redraw) BM.admin.events.redraw(); } else renderEvents(); } // 正在看活動內容時不打斷
     });
+    if (S.pendingOpen) { S.pendingOpen = null; BM.toast('這個活動已經不開放了', true); } // 從公告點來，但活動已刪除或改回草稿
   }
   // 在背景先抓好其他分頁的資料，切換時就不用等
   function prefetch() {
@@ -160,8 +170,11 @@
     info += row('集合時間', BM.meetTimesHtml(e, S.me.region));
     info += row('建議名額', e.suggested !== '' ? esc(e.suggested) + ' 人' : '');
     info += row('其他說明', e.notes ? BM.linkify(e.notes) : '');
-    if (e.attachments && e.attachments.length) {
-      info += row('附件', e.attachments.map(function (a) {
+    var allFiles = (e.poster ? [{ id: e.poster, name: '活動海報', mime: 'image/jpeg' }] : []).concat(e.attachments || []);
+    var isImg = function (a) { return /^image\//.test(a.mime || ''); };
+    var pics = allFiles.filter(isImg), docs = allFiles.filter(function (a) { return !isImg(a); });
+    if (docs.length) {
+      info += row('附件', docs.map(function (a) {
         return '📎 <button type="button" class="link-btn ev-file" data-evf="' + esc(a.id) + '" data-nm="' + esc(a.name) + '" data-mt="' + esc(a.mime || '') + '">' + esc(a.name) + '</button>';
       }).join('<br>'));
     }
@@ -184,7 +197,7 @@
     var m = BM.modal(
       '<h2>' + esc(e.name) + '</h2>' +
       (cancelled ? '<div class="notice">此活動已取消</div>' : '') +
-      (e.poster ? '<img class="poster ev-poster" data-evf="' + esc(e.poster) + '" data-nm="活動海報" data-mt="image/jpeg" src="' + BM.img(e.poster) + '" alt="活動海報">' : '') +
+      pics.map(function (a) { return '<img class="poster ev-poster" data-evf="' + esc(a.id) + '" data-nm="' + esc(a.name) + '" data-mt="' + esc(a.mime) + '" src="' + BM.img(a.id) + '" alt="' + esc(a.name) + '">'; }).join('') +
       '<dl class="info">' + info + '</dl>' + sess +
       '<h3 style="margin:20px 0 4px">報名名單 <span class="small muted">已報名 ' + e.peopleCount + ' 人' + (e.suggested !== '' ? '／建議 ' + e.suggested + ' 人' : '') + '</span></h3>' +
       '<div class="regs">' + regsHtml(e) + '</div>'
@@ -268,5 +281,11 @@
   }
 
   BM.modules = BM.modules || {};
-  BM.modules.events = { mount: mount, openEvent: function (id, after) { if (S.events.length) openEvent(id, after); }, mineOf: function (id) { var e = S.events.filter(function (x) { return x.id === id; })[0]; return e ? e.mine : []; } };
+  // 公告（標籤「活動」）點了：到活動報名、打開那個活動
+  function openFromNews(id) {
+    S.pendingOpen = id;
+    if (alive() && S.tab === 'events') return openPending();
+    location.replace('#/events'); // 取代公告的網址：按「上一頁」不會又跳回活動
+  }
+  BM.modules.events = { mount: mount, openFromNews: openFromNews, openEvent: function (id, after) { if (S.events.length) openEvent(id, after); }, mineOf: function (id) { var e = S.events.filter(function (x) { return x.id === id; })[0]; return e ? e.mine : []; } };
 })();

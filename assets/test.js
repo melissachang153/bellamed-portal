@@ -389,17 +389,17 @@
   var REPAIRS = (function () { try { return JSON.parse(localStorage.getItem(REPAIR_KEY) || '[]'); } catch (e) { return []; } })();
   function saveRepairs() { try { localStorage.setItem(REPAIR_KEY, JSON.stringify(REPAIRS)); } catch (e) { } }
   // 角色（測試）：存在這台裝置；沒設定的照正式的預設（Andy 主管、Mason 工程師、管理員帳號＝管理員、其他業務）
-  var RP_ROLE_KEY = 'bellamed.test.repairRoles', RP_ROLE_NAMES = { sales: '業務', manager: '主管', engineer: '工程師', admin: '管理員' };
+  var RP_ROLE_KEY = 'bellamed.test.repairRoles', RP_ROLE_NAMES = { sales: '業務', manager: '主管', engineer: '工程師', office: '行政', admin: '管理員' };
   var RP_ROLES = (function () { try { return JSON.parse(localStorage.getItem(RP_ROLE_KEY) || '{}'); } catch (e) { return {}; } })();
   function rpRole(s) {
     if (s.role === 'admin') return 'admin';
     var c = (RP_ROLES.people || {})[s.en];
     if (c && RP_ROLE_NAMES[c.role]) return c.role;
-    return { andy: 'manager', mason: 'engineer' }[String(s.en).toLowerCase()] || 'sales';
+    return { andy: 'manager', mason: 'engineer', laura: 'office', ally: 'office', eva: 'office', raphy: 'office' }[String(s.en).toLowerCase()] || 'sales';
   }
   function rpMyHosp(s) { var c = (RP_ROLES.people || {})[s.en]; return c && c.hosp ? c.hosp : []; }
   // 業務負責的院區：null＝全部；[]＝還沒設定
-  function rpHospOf(s) { if (rpRole(s) !== 'sales') return null; var h = rpMyHosp(s); return h.indexOf('全部') >= 0 ? null : h; }
+  function rpHospOf(s) { var k = rpRole(s); if (k !== 'sales' && k !== 'engineer') return null; var h = rpMyHosp(s); if (k === 'engineer' && !h.length) return null; return h.indexOf('全部') >= 0 ? null : h; }
   function rpInHosp(r, s) { var h = rpHospOf(s); return !h || h.indexOf(r['使用醫院']) >= 0; }
   function rpSeeAll(s) { var k = rpRole(s); return k === 'admin' || k === 'manager'; }
   function rpCanSee(r, s) { return rpSeeAll(s) || rpMine(r, s) || (rpRole(s) === 'sales' && rpInHosp(r, s)); }
@@ -438,6 +438,18 @@
   }
   function rpFind(id) { return REPAIRS.filter(function (x) { return x.id === id; })[0]; }
   var RP_FORM = null, RP_FILES = {}; // 測試附件只存在這次開著的頁面
+  // 分區：正式後端給的北區／中區／南區，加上設定頁新增的院區（RP_ROLES.area：{ 院區: '北區' }，沒選的放「其他院區」）
+  // 院區改名（RP_ROLES.ren：{ 舊名: 新名 }）：正式後端給的院區名稱換成新名
+  function rpRen(n) { var m = RP_ROLES.ren || {}; for (var i = 0; i < 10 && m[n]; i++) n = m[n]; return n; }
+  function rpHospField(f) {
+    var x = f && f.fields.filter(function (y) { return y.k === '使用醫院'; })[0];
+    return x && Object.assign({}, x, { o: x.o.map(rpRen), groups: x.groups && x.groups.map(function (g) { return [g[0], g[1].map(rpRen)]; }) });
+  }
+  function rpGroups(groups, ex) {
+    var area = RP_ROLES.area || {}, out = groups.map(function (g) { return [g[0], g[1].slice()]; }), rest = [];
+    ex.forEach(function (n) { if (groups.some(function (x) { return x[1].indexOf(n) >= 0; })) return; var g = out.filter(function (x) { return x[0] === area[n]; })[0]; if (g) { if (g[1].indexOf(n) < 0) g[1].push(n); } else rest.push(n); });
+    return rest.length ? out.concat([['其他院區', rest]]) : out;
+  }
 
   var REPAIR_H = {
     // 欄位設定直接問正式後端（只讀，不寫資料）；使用醫院照測試角色的負責院區
@@ -446,7 +458,10 @@
       var fit = function (f) {
         var h = s ? rpHospOf(s) : null;
         var o = Object.assign({}, f, { role: s ? rpRole(s) : 'admin', noHosp: !!h && !h.length });
-        o.fields = f.fields.map(function (x) { return x.k === '使用醫院' && h ? Object.assign({}, x, { o: h, other: false }) : x; });
+        var ex = (RP_ROLES.extra || []).filter(function (n) { return !h || h.indexOf(n) >= 0; });
+        o.fields = f.fields.map(function (x) { return x.k === '使用醫院' ? rpHospField(f) : x; });
+        o.fields = o.fields.map(function (x) { return x.k === '使用醫院' && ex.length && x.groups ? Object.assign({}, x, { o: x.o.concat(ex.filter(function (n) { return x.o.indexOf(n) < 0; })), groups: rpGroups(x.groups, ex) }) : x; });
+        o.fields = o.fields.map(function (x) { return x.k === '使用醫院' && h ? Object.assign({}, x, { o: h, other: false, groups: x.groups && x.groups.map(function (g) { return [g[0], g[1].filter(function (n) { return h.indexOf(n) >= 0; })]; }).filter(function (g) { return g[1].length; }) }) : x; });
         return o;
       };
       return RP_FORM ? fit(RP_FORM) : BM.realApi('repairForm', { token: ADMIN }).then(function (f) { RP_FORM = f; return fit(f); });
@@ -517,15 +532,20 @@
     },
     repairRolesGet: function (d) {
       var s = userFrom(d.token); if (!s || rpRole(s) !== 'admin') return fail('只有管理員可以設定');
-      var base = (RP_FORM && RP_FORM.fields.filter(function (f) { return f.k === '使用醫院'; })[0] || { o: [] }).o.slice();
+      // 院區清單和分區來自正式後端的報修表單：還沒抓過就先抓
+      if (!RP_FORM) return BM.realApi('repairForm', { token: ADMIN }).then(function (f) { RP_FORM = f; return REPAIR_H.repairRolesGet(d); });
+      var fh = rpHospField(RP_FORM), base = (fh || { o: [] }).o.slice(), areas = {};
       var hosps = base.concat((RP_ROLES.extra || []).filter(function (h) { return base.indexOf(h) < 0; }));
-      return { people: DATA.staff.map(function (p) { return { id: p.en, name: p.en, role: rpRole(p), fixed: p.role === 'admin', hosp: rpMyHosp(p) }; }), hosps: hosps, base: base, roleNames: RP_ROLE_NAMES };
+      rpGroups(fh && fh.groups || [], RP_ROLES.extra || []).forEach(function (g) { g[1].forEach(function (n) { areas[n] = g[0]; }); });
+      return { people: DATA.staff.map(function (p) { var k = rpRole(p), h = rpMyHosp(p); return { id: p.en, name: p.en, role: k, fixed: p.role === 'admin', hosp: k === 'engineer' && !h.length ? ['全部'] : h }; }), hosps: hosps, areas: areas, areaNames: ['北區', '中區', '南區'], base: base, roleNames: RP_ROLE_NAMES };
     },
     repairRolesSave: function (d) {
       var s = userFrom(d.token); if (!s || rpRole(s) !== 'admin') return fail('只有管理員可以設定');
       var people = {};
-      (d.people || []).forEach(function (x) { if (RP_ROLE_NAMES[x.role]) people[x.id] = { role: x.role, hosp: x.role === 'sales' ? x.hosp || [] : [] }; });
-      RP_ROLES = { people: people, extra: d.hosps || [] };
+      (d.people || []).forEach(function (x) { if (RP_ROLE_NAMES[x.role]) people[x.id] = { role: x.role, hosp: x.role === 'sales' || x.role === 'engineer' ? x.hosp || [] : [] }; });
+      var ren = RP_ROLES.ren || {};
+      (d.renames || []).forEach(function (x) { delete ren[x[1]]; ren[x[0]] = x[1]; });
+      RP_ROLES = { people: people, extra: d.hosps || [], area: d.areas || {}, ren: ren };
       try { localStorage.setItem(RP_ROLE_KEY, JSON.stringify(RP_ROLES)); } catch (e) { }
       BM.toast('（測試）只存在這台裝置；正式版存在後端');
       return REPAIR_H.repairRolesGet(d);
@@ -669,7 +689,7 @@
       var groups = [['業務事項', ['events', 'repair', 'training']], ['行政事項', ['attendance', 'apply', 'assets']], ['公司資訊', ['news', 'rules', 'contacts']]];
       var canEv = me.pages.events || me.pages.records;
       var menu = groups.map(function (g) {
-        return { name: g[0], items: g[1].filter(function (k) { return k !== 'events' || canEv; }).map(function (k) {
+        return { name: g[0], items: g[1].filter(function (k) { return (k !== 'events' || canEv) && (k !== 'repair' || rpRole(s) !== 'office'); }).map(function (k) {
           return { key: k, name: M[k][0], icon: M[k][1], ready: !!M[k][2] };
         }) };
       });

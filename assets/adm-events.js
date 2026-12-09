@@ -105,13 +105,11 @@
     };
     var box = $('#tab-events');
     box.innerHTML =
-      '<div class="adm-bar"><button class="btn" id="newEv">＋ 新增</button><button class="btn ghost" id="pushTest">推播測試</button><button class="btn ghost" id="pushMain">正式推播</button></div>' +
-      '<div class="section-title">即將舉行</div>' + (upcoming.length ? upcoming.map(card).join('') : '<div class="card empty">尚無活動</div>') +
+      '<div class="adm-bar"><div class="section-title" style="flex:1;margin:0">即將舉行</div><button class="btn" id="newEv">＋ 新增</button></div>' +
+      (upcoming.length ? upcoming.map(card).join('') : '<div class="card empty">尚無活動</div>') +
       (drafts.length ? '<div class="section-title">草稿</div>' + drafts.map(card).join('') : '') +
       (past.length ? '<details><summary class="section-title" style="cursor:pointer">' + thisYear + ' 已結束（' + past.length + '）</summary>' + past.map(card).join('') + '</details>' : '');
     $('#newEv').onclick = function () { openEditor(null); };
-    $('#pushTest').onclick = function () { openPush('test'); };
-    $('#pushMain').onclick = function () { openPush('main'); };
     $$('[data-act]', box).forEach(function (b) {
       b.onclick = function () { $$('.more-pop', box).forEach(function (p) { p.hidden = true; }); eventAction(b.dataset.act, b.dataset.id); };
     });
@@ -135,19 +133,29 @@
     if (act === 'edit') return openEditor(e);
     if (act === 'regs') return openRegs(e);
     if (act === 'publish') { await reload(await call('setEventStatus', { id: id, status: 'published' })); BM.toast('已公開，員工可以報名了'); }
-    if (act === 'draft') { await reload(await call('setEventStatus', { id: id, status: 'draft' })); BM.toast('已改回草稿'); }
+    if (act === 'draft') {
+      if (!await BM.ask('確定撤回「' + e.name + '」？\n撤回後變回草稿，員工看不到這個活動，也不能報名。', { ok: '撤回', cancel: '返回' })) return;
+      await reload(await call('setEventStatus', { id: id, status: 'draft' }));
+      BM.toast('已撤回，改回草稿');
+    }
     if (act === 'cancel') {
-      if (!await BM.ask('確定取消「' + e.name + '」？\n取消後此活動的報名不會計入次數，下次推播會標示〔已取消〕。')) return;
+      if (!await BM.ask('確定取消「' + e.name + '」？\n取消後此活動的報名不會計入次數，下次推播會標示〔已取消〕。', { ok: '取消活動', cancel: '返回', danger: true })) return;
       await reload(await call('setEventStatus', { id: id, status: 'cancelled' }));
       BM.toast('已取消活動');
     }
     if (act === 'delete') {
       if (!await BM.ask('確定刪除「' + e.name + '」？\n\n刪除後活動會整個消失' + (e.regCount ? '，' + e.regCount + ' 人的報名紀錄也會一起刪除' : '') +
-        '，無法復原，也不會通知群組。\n（如果要讓大家知道活動取消，請改用「取消活動」）')) return;
+        '，無法復原，也不會通知群組。\n（如果要讓大家知道活動取消，請改用「取消活動」）', { ok: '刪除', cancel: '返回' })) return;
       await reload(await call('deleteEvent', { id: id }));
       BM.toast('已刪除');
     }
   }
+
+  // 附件清單：舊的海報排第一個（海報已併入附件）
+  function evFiles(e) {
+    return (e.poster ? [{ id: e.poster, name: '活動海報', mime: 'image/jpeg', poster: true }] : []).concat(e.attachments || []);
+  }
+  function isImg(a) { return /^image\//.test(a.mime || ''); }
 
   function meetRowHtml(d, m) {
     m = m || { mode: 'all', all: '' };
@@ -186,16 +194,15 @@
       '<div id="fileBox"></div>' +
       (e.status === 'cancelled'
         ? '<div class="btn-row"><button class="btn block" data-save="keep">儲存（此活動已取消）</button></div>'
-        : '<div class="section-title" style="margin-top:20px">儲存方式' + (isNew ? '' : '（目前：' + ({ draft: '草稿', published: '已公開' })[e.status] + '）') + '</div>' +
-          '<div class="save-opts">' +
-          '<button class="btn ghost" data-save="draft"><b>草稿</b><span>只有你看得到</span></button>' +
-          '<button class="btn ghost" data-save="published"><b>公開</b><span>員工可以報名</span></button>' +
-          '<button class="btn" data-save="push"><b>公開並推播</b><span>接著預覽 LINE 推播</span></button>' +
-          '</div>'), { wide: true });
+        : '<label class="f">公開方式</label><div class="choice">' +
+          '<label class="chk"><input type="checkbox" id="pubNews">系統公告</label>' +
+          '<label class="chk"><input type="checkbox" id="pubLine">LINE</label></div>' +
+          '<div class="btn-row" style="justify-content:flex-end"><button class="btn ghost" data-save="draft">草稿</button><button class="btn" data-save="published">公開</button></div>'), { wide: true });
     var root = m.el;
+    $$('#pubNews, #pubLine', root).forEach(function (c) { c.onchange = function () { c.parentElement.classList.toggle('on', c.checked); }; });
 
     function collectMt() {
-      $$('[data-mt]', root).forEach(function (box) {
+      $$('#mtList [data-mt]', root).forEach(function (box) {
         var d = box.dataset.mt;
         var mode = $('input[type=radio]:checked', box).value;
         var o = { mode: mode };
@@ -214,7 +221,7 @@
         a.onclick = function (ev) { ev.preventDefault(); dates = dates.filter(function (x) { return x !== a.dataset.del; }); drawDates(); };
       });
       $('#mtList', root).innerHTML = dates.length ? dates.map(function (d) { return meetRowHtml(d, mt[d]); }).join('') : '<div class="small muted">設定日期後即可填寫</div>';
-      $$('[data-mt]', root).forEach(function (box) {
+      $$('#mtList [data-mt]', root).forEach(function (box) {
         $$('input[type=radio]', box).forEach(function (r) {
           r.onchange = function () {
             $$('input[type=radio]', box).forEach(function (x) { x.parentElement.classList.toggle('on', x.checked); });
@@ -226,14 +233,14 @@
     }
     function drawFiles() {
       var box = $('#fileBox', root);
-      if (!e.id) { box.innerHTML = '<div class="notice">儲存一次後，就可以上傳海報與附件（也可以用 LINE 官方帳號的「上傳活動附件」）。</div>'; return; }
-      box.innerHTML = '<label class="f">海報</label>' +
-        (e.poster ? '<img class="poster ev-poster" style="max-width:220px" data-evf="' + esc(e.poster) + '" data-nm="活動海報" data-mt="image/jpeg" src="' + BM.img(e.poster, 500) + '" alt=""><button class="btn small danger" data-rm="poster">移除</button> ' : '') +
-        '<label class="btn small ghost">' + (e.poster ? '更換海報' : '上傳海報') + '<input type="file" accept="image/*" id="upPoster" hidden></label>' +
-        '<label class="f">附件</label>' +
-        (e.attachments.length ? e.attachments.map(function (a) {
-          return '<div class="list-item" style="margin-bottom:6px"><div class="grow">📎 <button type="button" class="link-btn ev-file" data-evf="' + esc(a.id) + '" data-nm="' + esc(a.name) + '" data-mt="' + esc(a.mime || '') + '">' + esc(a.name) + '</button></div>' +
-            '<button class="btn small danger" data-rm="' + a.id + '">移除</button></div>';
+      if (!e.id) { box.innerHTML = '<div class="notice">儲存一次後，就可以上傳附件（也可以用 LINE 官方帳號的「上傳活動附件」）。</div>'; return; }
+      var files = evFiles(e);
+      box.innerHTML = '<label class="f">附件</label>' +
+        (files.length ? files.map(function (a) {
+          return '<div class="list-item" style="margin-bottom:6px">' +
+            (isImg(a) ? '<img src="' + BM.img(a.id, 120) + '" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:6px">' : '') +
+            '<div class="grow">📎 <button type="button" class="link-btn ev-file" data-evf="' + esc(a.id) + '" data-nm="' + esc(a.name) + '" data-mt="' + esc(a.mime || '') + '">' + esc(a.name) + '</button></div>' +
+            '<button class="btn small danger" data-rm="' + (a.poster ? 'poster' : a.id) + '">移除</button></div>';
         }).join('') : '<div class="small muted">尚無附件</div>') +
         '<label class="btn small ghost" style="margin-top:6px">上傳附件<input type="file" id="upAtt" hidden></label>';
       $$('[data-evf]', box).forEach(function (b) {
@@ -243,7 +250,6 @@
             .catch(function (err) { BM.toast(err.message, true); });
         };
       });
-      $('#upPoster', root).onchange = function () { upload(this.files[0], 'poster'); };
       $('#upAtt', root).onchange = function () { upload(this.files[0], 'attachment'); };
       $$('[data-rm]', root).forEach(function (b) {
         b.onclick = async function () {
@@ -295,8 +301,10 @@
       $('#dateTo', root).value = '';
       drawDates();
     };
-    // 三種儲存方式：草稿 / 公開 / 公開並推播
+    // 草稿：只存檔。公開：存檔後照「公開方式」發系統公告、預覽 LINE（發到正式群組）
     async function save(mode) {
+      var toNews = mode === 'published' && !!$('#pubNews', root) && $('#pubNews', root).checked;
+      var toLine = mode === 'published' && !!$('#pubLine', root) && $('#pubLine', root).checked;
       collectMt();
       var payload = {
         id: e.id || '', name: $('#eName', root).value.trim(), dates: dates, location: $('#eLoc', root).value,
@@ -305,15 +313,16 @@
       };
       if (!payload.name) return BM.toast('請至少填寫活動名稱', true);
       if (mode === 'draft' && e.status === 'published' && !await BM.ask('改成草稿後，員工就看不到這個活動，也不能報名。確定？')) return;
-      if (mode === 'push' && !dates.length) return BM.toast('推播前請先設定日期', true);
-      var status = mode === 'push' ? 'published' : mode === 'keep' ? undefined : mode;
-      var data = await call('saveEvent', { event: payload, status: status });
+      if (toLine && !dates.length) return BM.toast('LINE 推播前請先設定日期', true);
+      var status = mode === 'keep' ? undefined : mode;
+      var data = await call('saveEvent', { event: payload, status: status, toNews: toNews });
+      if (toNews) BM.cache('news', null);
       await reload(data);
       var saved = D.events.filter(function (x) { return x.id === data.savedId; })[0];
       if (saved) e = saved;
-      if (mode === 'push') { m.close(); BM.toast('已公開，請確認推播內容'); openPush(); return; }
-      BM.toast(mode === 'draft' ? '已存成草稿' : mode === 'published' ? '已公開，員工可以報名了' : '已儲存');
-      if (mode === 'draft' && isNew) { isNew = false; drawFiles(); return; } // 新草稿：留在畫面上，方便接著上傳海報
+      BM.toast(mode === 'draft' ? '已存成草稿' : mode === 'published' ? '已公開' + (toNews ? '，並發布公告' : '') : '已儲存');
+      if (toLine) { m.close(); openPush(e.id); return; }
+      if (mode === 'draft' && isNew) { isNew = false; drawFiles(); return; } // 新草稿：留在畫面上，方便接著上傳附件
       m.close();
     }
     $$('[data-save]', root).forEach(function (b) { b.onclick = function () { save(b.dataset.save); }; });
@@ -362,14 +371,14 @@
     bind();
   }
 
-  // ---------- 推播 ----------
-  // target：test＝推播測試（只發測試群組、不改活動的推播狀態）；main＝正式推播
-  async function openPush(target) {
+  // ---------- LINE 推播（編輯活動按「公開」且勾 LINE 時）----------
+  // 先預覽，確定才發到正式群組；這次公開的活動標 ★
+  async function openPush(id) {
     var p = await call('previewPush');
-    p.target = target === 'main' ? 'main' : 'test';
-    if (!p.items.length) return BM.toast('目前沒有已公開、未結束的活動可以推播', true);
-    var stars = p.starIds.slice();
-    var targetName = p.target === 'main' ? '正式群組' : '測試群組';
+    p.target = 'main';
+    if (!p.items.some(function (x) { return x.id === id; })) return BM.toast('這個活動已結束或沒有日期，不能推播', true);
+    var stars = [id];
+    var targetName = '正式群組';
     function text() {
       var lines = ['【活動更新】', ''];
       p.items.forEach(function (e) {
@@ -377,41 +386,29 @@
       });
       return lines.join('\n');
     }
-    var m = BM.modal('<h2>' + (p.target === 'main' ? '正式推播' : '推播測試') + '</h2>' +
-      '<div id="pItems" style="margin:10px 0"></div>' +
-      '<label class="f">推播內容預覽</label><div class="preview" id="pText"></div>' +
+    var m = BM.modal('<h2>LINE 推播預覽</h2>' +
+      '<label class="f">推播內容</label><div class="preview" id="pText"></div>' +
       '<div id="pMissing"></div>' +
-      '<label class="chk to-news"><input type="checkbox" id="pNews">推至公告</label>' +
-      '<div class="btn-row"><button class="btn block' + (p.target === 'main' ? ' danger' : '') + '" id="pSend">推播到' + targetName + '</button></div>');
-    $('#pNews', m.el).onchange = function () { this.parentElement.classList.toggle('on', this.checked); };
+      '<div class="btn-row"><button class="btn ghost" id="pTest">推播測試</button><button class="btn danger" id="pSend" style="flex:1">推播到' + targetName + '</button></div>');
     function draw() {
-      $('#pItems', m.el).innerHTML = p.items.map(function (e) {
-        var on = stars.indexOf(e.id) >= 0;
-        return '<label class="chk' + (on ? ' on' : '') + '" style="display:flex;margin-bottom:6px;border-radius:10px"><input type="checkbox" data-id="' + e.id + '"' + (on ? ' checked' : '') + '>' +
-          '<span>' + esc(BM.fmtRange(e.dates) + ' ' + e.name) + (e.status === 'cancelled' ? ' 〔已取消〕' : '') + '</span></label>';
-      }).join('');
       $('#pText', m.el).textContent = text();
       var miss = p.items.filter(function (e) { return stars.indexOf(e.id) >= 0 && e.missing.length; });
       $('#pMissing', m.el).innerHTML = miss.length ? '<div class="notice">⚠️ 以下標 ★ 的活動還有欄位沒填：<br>' + miss.map(function (e) {
         return '・' + esc(e.name) + '：' + esc(e.missing.join('、'));
       }).join('<br>') + '<br>確認是刻意留空再推播；若是遺漏，請先關閉此視窗補上。</div>' : '';
-      $$('#pItems input', m.el).forEach(function (c) {
-        c.onchange = function () {
-          if (c.checked) stars.push(c.dataset.id); else stars = stars.filter(function (x) { return x !== c.dataset.id; });
-          draw();
-        };
-      });
     }
     draw();
+    $('#pTest', m.el).onclick = async function () {
+      var r = await call('pushUpdate', { starIds: stars, target: 'test' });
+      BM.toast('已推播到' + r.sentTo);
+    };
     $('#pSend', m.el).onclick = async function () {
       var miss = p.items.filter(function (e) { return stars.indexOf(e.id) >= 0 && e.missing.length; });
       var msg = '確定推播到「' + targetName + '」？';
       if (miss.length) msg = '有 ' + miss.length + ' 個活動還有欄位未填寫。\n' + msg;
       if (!await BM.ask(msg)) return;
-      var toNews = $('#pNews', m.el).checked;
-      var r = await call('pushUpdate', { starIds: stars, target: p.target, toNews: toNews });
-      BM.cache('news', null);
-      BM.toast('已推播到' + r.sentTo + (toNews ? '，並發布到公告' : ''));
+      var r = await call('pushUpdate', { starIds: stars, target: p.target });
+      BM.toast('已推播到' + r.sentTo);
       m.close();
       reload(r.data);
     };
@@ -683,14 +680,23 @@
       var p = await call('previewYearEnd');
       var tname = p.target === 'main' ? '正式群組' : '測試群組';
       var m = BM.modal('<h2>年底提醒</h2>' +
-        '<p class="small muted" style="margin:0">' + p.year + ' 年的自動推播日：<b>' + esc(p.date.replace(/-/g, '/')) + '</b> 10:00' + (p.cancelled ? '（這次已取消）' : '') + '</p>' +
-        '<label class="f">推播內容</label><div class="preview">' + esc(p.text) + '</div>' +
+        '<label class="f">' + p.year + ' 年自動推播日（10:00）' + (p.cancelled ? '　這次已取消' : '') + '</label>' +
+        '<input class="input" type="date" id="yeDate" min="' + p.year + '-12-01" max="' + p.year + '-12-31" value="' + esc(p.date) + '" style="max-width:200px">' +
+        '<label class="f">推播內容</label><textarea class="input" id="yeText" rows="4">' + esc(p.text) + '</textarea>' +
+        '<div class="btn-row" style="justify-content:flex-end"><button class="btn small ghost" id="yeSave">儲存</button></div>' +
         '<div class="notice' + (p.target === 'main' ? '' : ' ok') + '">將推播到：<b>' + tname + '</b></div>' +
         '<label class="chk to-news"><input type="checkbox" id="yeNews">推至公告</label>' +
         '<div class="btn-row"><button class="btn block" id="yeSend">現在手動推播</button></div>');
       $('#yeNews', m.el).onchange = function () { this.parentElement.classList.toggle('on', this.checked); };
+      var saveYe = function () { return call('saveYearEnd', { date: $('#yeDate', m.el).value, text: $('#yeText', m.el).value }); };
+      $('#yeSave', m.el).onclick = async function () {
+        var r = await saveYe();
+        $('#yeText', m.el).value = r.text;
+        BM.toast('已儲存，自動推播會用這個內容');
+      };
       $('#yeSend', m.el).onclick = async function () {
         if (!await BM.ask('確定現在推播到「' + tname + '」？')) return;
+        await saveYe();
         var toNews = $('#yeNews', m.el).checked;
         var r = await call('runJobNow', { job: 'yearend', toNews: toNews });
         BM.cache('news', null);
