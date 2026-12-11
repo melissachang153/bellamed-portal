@@ -429,11 +429,12 @@
       return { act: n, state: i < reached ? 'done' : i === reached ? 'cur' : 'todo', date: String(dt || '').slice(5), who: '' };
     });
   }
-  function rpMine(r, s) { return String(r['填寫人'] || '').toLowerCase().indexOf(s.en.toLowerCase()) >= 0; }
+  function rpMine(r, s) { var e = s.en.toLowerCase(); return String(r['業務'] || '').toLowerCase() === e || String(r['填寫人'] || '').toLowerCase().indexOf(e) >= 0; }
   function rpView(r, full) {
     var st = rpStatus(r);
-    var v = { id: r.id, status: st.key, statusLabel: st.label, model: r['型號'], serial: r['序號/批號'], hospital: r['使用醫院'], reporter: String(r['填寫人'] || '').replace('（測試）', ''), mpxr: r['mPXR'], date: r['時間戳記'], kind: r['申報類別'] };
-    if (full) { v.steps = rpSteps(r); v.fields = {}; Object.keys(r).forEach(function (k) { if (k !== 'id' && k !== 'files' && k !== '對帳' && r[k] && k !== 'MDT報價') v.fields[k] = r[k]; }); v.mdtQuoted = !!r['MDT報價']; v.files = r.files || []; }
+    var v = { id: r.id, status: st.key, statusLabel: st.label, model: r['型號'], serial: r['序號/批號'], hospital: r['使用醫院'], reporter: String(r['填寫人'] || '').replace('（測試）', ''), mpxr: r['mPXR'], date: r['時間戳記'], kind: r['申報類別'], hurt: r['病患損傷或死亡'] };
+    v.sales = r['業務'] || v.reporter;
+    if (full) { v.steps = rpSteps(r); v.fields = {}; Object.keys(r).forEach(function (k) { if (k !== 'id' && k !== 'files' && k !== '對帳' && k !== '業務' && r[k] && k !== 'MDT報價') v.fields[k] = r[k]; }); v.mdtQuoted = !!r['MDT報價']; v.files = r.files || []; }
     return v;
   }
   function rpFind(id) { return REPAIRS.filter(function (x) { return x.id === id; })[0]; }
@@ -446,10 +447,29 @@
     return x && Object.assign({}, x, { o: x.o.map(rpRen), groups: x.groups && x.groups.map(function (g) { return [g[0], g[1].map(rpRen)]; }) });
   }
   function rpGroups(groups, ex) {
-    var area = RP_ROLES.area || {}, out = groups.map(function (g) { return [g[0], g[1].slice()]; }), rest = [];
+    var area = RP_ROLES.area || {}, rest = [];
+    // 設定頁改過分區的內建院區：搬到新的分區
+    var out = groups.map(function (g) { return [g[0], g[1].filter(function (n) { return !area[n] || area[n] === g[0]; })]; });
+    groups.forEach(function (g) { g[1].forEach(function (n) { if (area[n] && area[n] !== g[0]) { var t = out.filter(function (x) { return x[0] === area[n]; })[0]; if (t) t[1].push(n); } }); });
     ex.forEach(function (n) { if (groups.some(function (x) { return x[1].indexOf(n) >= 0; })) return; var g = out.filter(function (x) { return x[0] === area[n]; })[0]; if (g) { if (g[1].indexOf(n) < 0) g[1].push(n); } else rest.push(n); });
+    out = out.filter(function (g) { return g[1].length; });
     return rest.length ? out.concat([['其他院區', rest]]) : out;
   }
+
+  // 統一報價（測試）：存在這台裝置；第一次用幾筆範例
+  var RP_QUOTE_KEY = 'bellamed.test.repairQuote';
+  var RP_QUOTE = (function () { try { return JSON.parse(localStorage.getItem(RP_QUOTE_KEY) || 'null'); } catch (e) { return null; } })() ||
+    [{ model: 'NIM4CM01', level: 'L1', mdt: 30000, sug: 42000, low: 38000 }, { model: 'NIM4CM01', level: 'L2', mdt: 52000, sug: 70000, low: 64000 }, { model: 'TEST-PROBE', level: '', mdt: 8000, sug: 12000, low: 10500 }];
+  function rpQuoteOut() { return { rows: RP_QUOTE.map(function (q, i) { return Object.assign({ row: i + 2, raw: q.model + (q.level ? ' ' + q.level : '') }, q); }) }; }
+  function rpQuoteFind(model, mdt) {
+    var n = function (s) { return String(s || '').toUpperCase().replace(/\s+/g, ''); }, amt = Number(String(mdt || '').replace(/[,\s]/g, ''));
+    var list = RP_QUOTE.filter(function (q) { return n(q.model) === n(model); });
+    if (list.length === 1) return list[0];
+    var hit = list.filter(function (q) { return Number(q.mdt) === amt; });
+    return hit.length === 1 ? hit[0] : null;
+  }
+  var RP_QUOTE_NO = /^Q\d+(?:[_-]\S*)?$/i;
+  function rpSales(s) { var me = s.en, out = [me]; DATA.staff.forEach(function (p) { if (p.en !== me && rpRole(p) === 'sales' && out.indexOf(p.en) < 0) out.push(p.en); }); return [me].concat(out.slice(1).sort()); }
 
   var REPAIR_H = {
     // 欄位設定直接問正式後端（只讀，不寫資料）；使用醫院照測試角色的負責院區
@@ -462,6 +482,9 @@
         o.fields = f.fields.map(function (x) { return x.k === '使用醫院' ? rpHospField(f) : x; });
         o.fields = o.fields.map(function (x) { return x.k === '使用醫院' && ex.length && x.groups ? Object.assign({}, x, { o: x.o.concat(ex.filter(function (n) { return x.o.indexOf(n) < 0; })), groups: rpGroups(x.groups, ex) }) : x; });
         o.fields = o.fields.map(function (x) { return x.k === '使用醫院' && h ? Object.assign({}, x, { o: h, other: false, groups: x.groups && x.groups.map(function (g) { return [g[0], g[1].filter(function (n) { return h.indexOf(n) >= 0; })]; }).filter(function (g) { return g[1].length; }) }) : x; });
+        // 取件人、取件窗口的選項照新版（正式後端更新前也一樣）
+        o.hrFields = (f.hrFields || []).map(function (x) { return x.k === '取件人' ? Object.assign({}, x, { o: ['Melissa'] }) : x.k === '取件窗口' ? Object.assign({}, x, { o: ['Ian', 'Joyce'] }) : x; });
+        if (s) { o.me = s.en; o.sales = rpSales(s); }
         return o;
       };
       return RP_FORM ? fit(RP_FORM) : BM.realApi('repairForm', { token: ADMIN }).then(function (f) { RP_FORM = f; return fit(f); });
@@ -469,7 +492,8 @@
     repairSubmit: function (d) {
       var s = userFrom(d.token); if (!s) return authFail();
       var r = JSON.parse(JSON.stringify(d.data || {}));
-      r.id = 'tr' + Date.now(); r['填寫人'] = s.en + '（測試）'; r['時間戳記'] = stamp().slice(0, 10).replace(/-/g, '/');
+      if (d.sales && rpSales(s).indexOf(d.sales) < 0) return fail('「業務」選項不正確');
+      r.id = 'tr' + Date.now(); r['填寫人'] = s.en + '（測試）'; r['業務'] = d.sales || s.en; r['時間戳記'] = stamp().slice(0, 10).replace(/-/g, '/');
       r.files = (d.files || []).map(function (x) { var f = RP_FILES[x.id]; return f ? { id: x.id, name: f.name, mime: f.mime } : null; }).filter(Boolean);
       REPAIRS.push(r); saveRepairs();
       BM.toast('（測試）正式版會寫進報修試算表，並用報修 LINE 帳號通知群組');
@@ -492,7 +516,6 @@
       if (!r || !rpCanSee(r, s)) return fail('找不到這筆報修');
       var v = rpView(r, true), st = rpStatus(r).key, act = rpCanAct(r, s);
       v.role = rpRole(s); v.hr = rpCanEdit(r, s); v.canReply = act && st === 'reply'; v.canInvoice = act && st === 'invoice';
-      v.canRecon = v.role === 'admin' && r['申報類別'] !== '耗材' && !!r['完修取件'] && rpYear(r) >= 2026; v.recon = r['對帳'] === '已對帳';
       return v;
     },
     repairUpload: function (d) {
@@ -510,7 +533,12 @@
       var s = userFrom(d.token); if (!s) return authFail();
       var r = rpFind(d.id); if (!r) return fail('找不到這筆報修');
       if (!rpCanEdit(r, s)) return fail(rpStatus(r).key === 'closed' ? '已結案的報修只有管理員可以修改' : '你不能更新這筆報修');
-      Object.keys(d.values || {}).forEach(function (k) { var v = String(d.values[k] || ''); if (k === 'MDT報價' && !v) return; r[k] = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.replace(/-/g, '/') : v; });
+      var ch = {};
+      Object.keys(d.values || {}).forEach(function (k) { var v = String(d.values[k] || ''); if (k === 'MDT報價' && !v) return; v = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.replace(/-/g, '/') : v; if (v !== (r[k] || '')) ch[k] = 1; r[k] = v; });
+      // 填了 MDT報價：照統一報價自動填建議報價、建議底價
+      if (ch['MDT報價'] && !r['建議報價'] && !r['建議底價']) { var q = rpQuoteFind(r['型號'], r['MDT報價']); if (q) { r['建議報價'] = String(q.sug || ''); r['建議底價'] = String(q.low || ''); } }
+      // 填了醫院發票號碼＋發票日期：自動 Done
+      if ((ch['發票號碼'] || ch['發票日期']) && r['發票號碼'] && r['發票日期'] && !/^done$/i.test(r['完成'] || '')) r['完成'] = 'Done';
       saveRepairs();
       return REPAIR_H.repairGet(d);
     },
@@ -552,22 +580,40 @@
     },
     repairMdtList: function (d) {
       var s = userFrom(d.token); if (!s || !rpSeeAll(s)) return fail('你的帳號沒有這個頁面的權限');
-      var rows = REPAIRS.filter(function (r) { return r['申報類別'] !== '耗材' && r['完修取件'] && rpYear(r) >= 2026; }).map(function (r) {
+      var rows = REPAIRS.filter(function (r) { return r['申報類別'] !== '耗材' && r['完修取件'] && rpYear(r) >= 2026 && RP_QUOTE_NO.test(String(r['MDT報價單'] || '').trim()); }).map(function (r) {
+        var rc = String(r['對帳'] || '');
         return { id: r.id, model: r['型號'], serial: r['序號/批號'], quoteNo: r['MDT報價單'], quote: r['MDT報價'], amount: Number(String(r['MDT報價'] || '').replace(/[^\d.]/g, '')) || 0,
-          pickup: String(r['完修取件']).replace(/-/g, '/'), done: r['對帳'] === '已對帳' };
+          pickup: String(r['完修取件']).replace(/-/g, '/'), done: !!rc, reconDate: /\d{4}/.test(rc) ? rc : '' };
       });
       var open = rows.filter(function (x) { return !x.done; }), done = rows.filter(function (x) { return x.done; }), years = [];
       done.forEach(function (x) { var y = String(x.pickup).slice(0, 4); if (years.indexOf(y) < 0) years.push(y); });
       if (!years.length) years.push(String(new Date().getFullYear()));
       years.sort().reverse();
       var year = String(d.year || years[0]);
-      return { open: d.done ? [] : open, done: d.done ? done.filter(function (x) { return String(x.pickup).slice(0, 4) === year; }) : [], openCount: open.length, year: year, years: years };
+      return { open: d.done ? [] : open, done: d.done ? done.filter(function (x) { return String(x.pickup).slice(0, 4) === year; }) : [], openCount: open.length, year: year, years: years, admin: rpRole(s) === 'admin' };
     },
     repairMdtSet: function (d) {
       var s = userFrom(d.token); if (!s || rpRole(s) !== 'admin') return fail('只有管理員可以改對帳狀態');
-      var r = rpFind(d.id); if (!r) return fail('找不到這筆報修');
-      r['對帳'] = d.on ? '已對帳' : ''; saveRepairs();
-      return REPAIR_H.repairGet(d);
+      if (!(d.ids || []).length) return fail('請先勾選要對帳的報修');
+      (d.ids || []).forEach(function (id) { var r = rpFind(id); if (r) r['對帳'] = d.date ? String(d.date).replace(/-/g, '/') : ''; });
+      saveRepairs();
+      return REPAIR_H.repairMdtList(d);
+    },
+    repairQuoteGet: function (d) {
+      var s = userFrom(d.token); if (!s || rpRole(s) !== 'admin') return fail('只有管理員可以設定');
+      return rpQuoteOut();
+    },
+    repairQuoteSave: function (d) {
+      var s = userFrom(d.token); if (!s || rpRole(s) !== 'admin') return fail('只有管理員可以設定');
+      var num = function (v) { var t = String(v || '').replace(/[,\s]/g, ''); return t === '' ? '' : isNaN(+t) ? t : +t; };
+      (d.rows || []).forEach(function (x) {
+        if (!String(x.model || '').trim()) return;
+        var q = { model: String(x.model).trim(), level: String(x.level || '').trim(), mdt: num(x.mdt), sug: num(x.sug), low: num(x.low) };
+        if (x.row) RP_QUOTE[x.row - 2] = q; else RP_QUOTE.push(q);
+      });
+      try { localStorage.setItem(RP_QUOTE_KEY, JSON.stringify(RP_QUOTE)); } catch (e) { }
+      BM.toast('（測試）只存在這台裝置；正式版寫進報修試算表「統一報價」分頁');
+      return rpQuoteOut();
     }
   };
   var TEST_PDF = btoa('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 44>>stream\nBT /F1 24 Tf 200 420 Td (TEST ONLY) Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF');

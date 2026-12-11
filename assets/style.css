@@ -1019,6 +1019,45 @@ td.ad-st .att-reason { display: block; }
 .rp-tbl td { white-space: nowrap; }
 .rp-rows { display: none; }
 @media (max-width: 700px) { .rp-tbl { display: none; } .rp-rows { display: block; } }
+/* 申請報修：核取方塊（只能勾一個） */
+.rp-ck { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 0; font-size: 15px; cursor: pointer; }
+.rp-ck input { width: 18px; height: 18px; margin: 0; accent-color: var(--brand); }
+.rp-who { margin-bottom: 6px; }
+.rp-who .input:disabled { background: #f1f5f9; color: var(--muted); }
+/* 清單：篩選與搜尋收在右邊的放大鏡 */
+.rp-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.rp-bar .rp-seg { flex: 1; margin-bottom: 0; }
+.rp-bar > .btn { margin-right: auto; }
+.rp-lens { margin-left: auto; flex: none; width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.rp-lens.open { border-color: var(--brand); color: var(--brand); }
+.rp-lens.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.rp-find { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: -2px 0 10px; }
+.rp-find[hidden] { display: none; }
+.rp-find .input.mini { width: auto; max-width: 220px; margin: 0; }
+.rp-pair2 { display: inline-flex; gap: 8px; }
+/* 欄位名稱點了排序：▲ 遞增、▼ 遞減，目前排序的變色 */
+.rp-st { cursor: pointer; user-select: none; white-space: nowrap; }
+.rp-ar { display: inline-flex; flex-direction: column; font-style: normal; font-size: 8px; line-height: 8px; margin-left: 4px; vertical-align: middle; color: #cbd5e1; }
+.rp-ar b { font-weight: 400; }
+.rp-ar b.on { color: var(--brand); }
+.rp-st.on { color: var(--brand); }
+.rp-sorthead { display: flex; align-items: flex-start; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: #f8fafc; font-size: 12.5px; color: var(--muted); }
+.rp-sorthead > span:first-child { flex: 1; line-height: 1.9; }
+.rp-sorthead .rp-st { margin-right: 10px; }
+/* 病患損傷橘底、死亡紅底 */
+.rp-tbl tr.rp-hurt, .req-row.rp-hurt { background: #ffedd5; }
+.rp-tbl tr.rp-dead, .req-row.rp-dead { background: #fee2e2; }
+.rp-tbl tr.rp-hurt:hover { background: #fed7aa; }
+.rp-tbl tr.rp-dead:hover { background: #fecaca; }
+/* 報修內容：「更新」在標題列右邊；流程圖下方填寫人、業務 */
+.page-head #rpEdit { flex: none; }
+.rp-chip { display: flex; justify-content: flex-end; margin-bottom: 4px; }
+.rp-people { display: flex; gap: 22px; margin-top: 10px; font-size: 15px; }
+.rp-people small { color: var(--muted); font-size: 12px; margin-right: 6px; }
+/* 美敦力維修發票：合計下方「確認對帳」 */
+.rp-sum { padding: 10px 14px 0; text-align: right; font-weight: 700; }
+.rp-sum-act { display: flex; justify-content: flex-end; padding: 8px 14px 12px; }
+.rp-settabs { margin-bottom: 10px; }
 .rp-more { margin-top: 10px; }
 .rp-more summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .badge.blue { background: #e0f2fe; color: #075985; }
