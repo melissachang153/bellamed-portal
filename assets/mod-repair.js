@@ -220,7 +220,7 @@
       var q = R.f.q.toLowerCase();
       var show = sortList(list.filter(function (x) {
         return (!R.f.who || x.sales === R.f.who) && (!R.f.hosp || x.hospital === R.f.hosp) &&
-          (!q || (x.model + ' ' + x.serial + ' ' + x.hospital + ' ' + (x.mpxr || '')).toLowerCase().indexOf(q) >= 0);
+          (!q || (x.model + ' ' + x.serial + ' ' + x.hospital + ' ' + (x.sales || '') + ' ' + (x.mpxr || '')).toLowerCase().indexOf(q) >= 0);
       }), st);
       var href = function (x) { return '#/repair/status/' + encodeURIComponent(x.id); };
       // 電腦：表格；手機：每筆兩行，上面一列欄位名稱（都可以點來排序）
@@ -229,13 +229,15 @@
           return '<tr class="' + hurt(x) + '" data-h="' + href(x) + '"><td>' + esc(x.date) + '</td><td>' + esc(x.model) + '</td><td>' + esc(x.serial) + '</td><td>' + esc(x.hospital) + '</td><td>' + esc(x.sales) +
             '</td><td>' + esc(x.mpxr || '—') + '</td><td>' + chip(x) + '</td></tr>';
         }).join('') + '</tbody></table></div>' +
-        '<div class="card rp-rows"><div class="rp-sorthead"><span>' + [['model', '型號'], ['serial', '序號']].map(function (c) { return sortTh(c[1], c[0], st).replace(/^<th/, '<span').replace(/<\/th>$/, '</span>'); }).join('') +
-        '<br>' + [['date', '日期'], ['hospital', '醫院'], ['sales', '業務'], ['mpxr', 'mPXR']].map(function (c) { return sortTh(c[1], c[0], st).replace(/^<th/, '<span').replace(/<\/th>$/, '</span>'); }).join('') +
-        '</span>' + sortTh('狀態', 'statusLabel', st).replace(/^<th/, '<span').replace(/<\/th>$/, '</span>') + '</div>' +
+        // 手機：一筆一列（Melissa 2026/12/12）；不放業務、mPXR（搜尋照樣找得到），點欄位名稱排序，排序中的那欄加箭頭
+        '<div class="card rp-rows"><table class="rp-mt"><colgroup><col class="c-d"><col class="c-m"><col class="c-s"><col><col class="c-st"></colgroup><thead><tr>' +
+        [['date', '日期'], ['model', '型號'], ['serial', '序號'], ['hospital', '醫院'], ['statusLabel', '狀態']].map(function (c) {
+          var on = st.k === c[0];
+          return '<th data-sort="' + c[0] + '"' + (on ? ' class="on"' : '') + '>' + esc(c[1]) + (on ? (st.d > 0 ? '↑' : '↓') : '') + '</th>';
+        }).join('') + '</tr></thead><tbody>' +
         show.map(function (x) {
-          return '<a class="req-row' + hurt(x) + '" href="' + href(x) + '"><div class="rh"><span class="grow"><b>' + esc(x.model + '・' + x.serial) + '</b>' +
-            '<small class="muted" style="display:block">' + esc([String(x.date).slice(5), x.hospital, x.sales, x.mpxr || '—'].filter(Boolean).join('・')) + '</small></span>' + chip(x) + '</div></a>';
-        }).join('') + '</div>' : '<div class="card empty">—</div>';
+          return '<tr class="' + hurt(x) + '" data-h="' + href(x) + '"><td>' + esc(String(x.date).slice(5)) + '</td><td>' + esc(x.model) + '</td><td>' + esc(x.serial) + '</td><td>' + esc(x.hospital) + '</td><td>' + chip(x) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<div class="card empty">—</div>';
       $$('tr[data-h]', box).forEach(function (tr) { tr.onclick = function () { location.hash = tr.dataset.h; }; });
       bindSort($('#rpList', box), st, draw);
     };
@@ -243,7 +245,7 @@
     var seg = '<div class="att-types rp-seg"><button type="button" data-d="0" class="' + (R.done ? '' : 'on') + '">進行</button><button type="button" data-d="1" class="' + (R.done ? 'on' : '') + '">完成</button></div>';
     // 篩選與搜尋：年份（完成）、業務、醫院（看得到全部的人）、文字搜尋
     var panel = yearSel + (r.hr ? '<span class="rp-pair2">' + sel('rpWho', '全部業務', people, R.f.who) + sel('rpHosp', '醫院', hosp, R.f.hosp) + '</span>' : '') +
-      '<input class="input mini" id="rpQ" placeholder="型號／序號／mPXR" value="' + esc(R.f.q) + '">';
+      '<input class="input mini" id="rpQ" placeholder="型號／序號／業務／mPXR" value="' + esc(R.f.q) + '">';
     var on = !!(R.f.who || R.f.hosp || R.f.q || (R.done && R.year && R.year !== thisYear()));
     box.innerHTML = findBar(seg, panel, R.fOpen || typing, on) + '<div id="rpList"></div>';
     $('#rpLens', box).onclick = function () { R.fOpen = !R.fOpen; $('#rpFind', box).hidden = !R.fOpen; this.classList.toggle('open', R.fOpen); if (R.fOpen) $('#rpQ', box).focus(); };

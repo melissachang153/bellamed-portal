@@ -872,6 +872,9 @@ img.ava { display: block; border-radius: 50%; object-fit: cover; }
 .rd-who { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-top: 1px solid var(--line); }
 .rd-who:first-child { border-top: 0; }
 .rd-who .ava-def.sm { width: 32px; height: 32px; }
+/* 數位簽章 */
+.sg-prev { border: 1px dashed var(--line); border-radius: 12px; background: #fafcfb; padding: 12px; margin: 4px 0 12px; text-align: center; }
+.sg-prev img { max-width: 100%; max-height: 110px; }
 .ava25 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .ava25 .ava-pick { padding: 6px 0; font-size: 12px; }
 /* 打卡提醒 */
@@ -1041,12 +1044,20 @@ td.ad-st .att-reason { display: block; }
 .rp-ar b { font-weight: 400; }
 .rp-ar b.on { color: var(--brand); }
 .rp-st.on { color: var(--brand); }
-.rp-sorthead { display: flex; align-items: flex-start; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: #f8fafc; font-size: 12.5px; color: var(--muted); }
-.rp-sorthead > span:first-child { flex: 1; line-height: 1.9; }
-.rp-sorthead .rp-st { margin-right: 10px; }
+/* 手機列表：一筆一列，欄位名稱和內容對齊 */
+.rp-rows { padding: 0; overflow: hidden; }
+.rp-mt { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12.5px; }
+.rp-mt col.c-d { width: 50px; } .rp-mt col.c-m { width: 78px; } .rp-mt col.c-s { width: 70px; } .rp-mt col.c-st { width: 66px; }
+.rp-mt th { background: #f8fafc; color: var(--muted); font-weight: 400; font-size: 12.5px; text-align: left; padding: 10px 3px; border-bottom: 1px solid var(--line); white-space: nowrap; cursor: pointer; user-select: none; }
+.rp-mt th.on { color: var(--brand); font-weight: 600; }
+.rp-mt td { padding: 13px 3px; border-bottom: 1px dashed var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.rp-mt th:first-child, .rp-mt td:first-child { padding-left: 8px; }
+.rp-mt td:last-child { overflow: visible; padding-right: 4px; }
+.rp-mt tr:last-child td { border-bottom: 0; }
+.rp-mt .badge { padding: 2px 6px; white-space: nowrap; }
 /* 病患損傷橘底、死亡紅底 */
-.rp-tbl tr.rp-hurt, .req-row.rp-hurt { background: #ffedd5; }
-.rp-tbl tr.rp-dead, .req-row.rp-dead { background: #fee2e2; }
+.rp-tbl tr.rp-hurt, .rp-mt tr.rp-hurt, .req-row.rp-hurt { background: #ffedd5; }
+.rp-tbl tr.rp-dead, .rp-mt tr.rp-dead, .req-row.rp-dead { background: #fee2e2; }
 .rp-tbl tr.rp-hurt:hover { background: #fed7aa; }
 .rp-tbl tr.rp-dead:hover { background: #fecaca; }
 /* 報修內容：「更新」在標題列右邊；流程圖下方填寫人、業務 */

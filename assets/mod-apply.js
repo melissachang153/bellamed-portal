@@ -44,8 +44,8 @@
         (imp && r.canImport ? '<a class="btn ghost" href="' + imp + '">紙本匯入</a>' : '') + '</div></div>';
     };
     box.innerHTML = '<div class="section-title" style="margin-top:0">申請</div><div class="case-cards">' + card('在職證明', '#/apply/cert', '申請') + '</div>' +
-      '<div class="section-title">通報</div><div class="case-cards">' + card('職場霸凌／性騷擾申訴', '#/apply/complaint', '填寫申訴表', '#/apply/import-complaint') +
-      (r.canNotice ? card('職場霸凌知悉通報單', '#/apply/notice', '填寫通報單', '#/apply/import-notice') : '') + '</div>' +
+      '<div class="section-title">通報</div><div class="case-cards">' + card('職場霸凌／性騷擾申訴', '#/apply/complaint', '填寫申訴表') +
+      (r.canNotice ? card('職場霸凌知悉通報單', '#/apply/notice', '填寫通報單') : '') + '</div>' +
       (r.todo.length ? '<div class="section-title">待我處理</div><div class="card" style="max-width:760px">' + r.todo.map(row).join('') + '</div>' : '') +
       '<div class="section-title">我的申請與通報</div>' +
       (r.mine.length ? '<div class="card" style="max-width:760px">' + r.mine.map(row).join('') + '</div>' : '<div class="card empty" style="max-width:760px">—</div>');
@@ -126,15 +126,15 @@
   function renderForm(kind, imp) {
     var notice = kind === 'notice';
     title('<a class="crumb" href="#/apply">申請與通報 ›</a>' + (imp ? '紙本匯入・' : '') + (notice ? '職場霸凌知悉通報單' : imp ? '申訴表' : '職場霸凌／性騷擾申訴'));
-    if (imp && !(A.list && A.list.staff)) return api('caseList').then(function (r) { A.list = r; if (alive()) renderForm(kind, imp); });
+    if (!A.list || (imp && !A.list.staff)) return api('caseList').then(function (r) { A.list = r; if (alive()) renderForm(kind, imp); });
     var gm = (A.list && A.list.gm) || 'Andy';
     var files = [], paper = [], sig = '';
-    var SIGROW = imp ? tr('紙本掃描檔', '<div class="att-files" id="fPaper"></div>') :
-      tr(notice ? '通報人簽名' : '申訴人簽名', '<button type="button" class="btn ghost" id="fSig">簽名</button> <img id="fSigImg" alt="" hidden style="height:44px;vertical-align:middle">');
+    var SIGROW = imp ? tr('紙本掃描檔', '<div class="att-files" id="fPaper"></div><div style="margin-top:6px"><button type="button" class="btn small" id="fOcr" hidden>自動填入</button> <span class="small muted" id="fOcrNote">上傳 PDF 或照片後，可按「自動填入」讀出內容，請再逐欄核對</span></div>') :
+      tr(notice ? '通報人簽名' : '申訴人簽名', '<div id="fSig" role="button" tabindex="0" style="cursor:pointer;min-height:44px;display:flex;align-items:center"><span id="fSigPh" style="color:#9a9a9a">點選簽名</span><img id="fSigImg" alt="簽名" hidden style="height:44px"></div>');
     var to = radios('fTo', [['hr', 'HR Melissa'], ['gm', '總經理 ' + gm + '（' + (notice ? '涉及 HR 時' : '被申訴人為 HR 時') + '）']], 'hr');
     var who = '<select class="input" id="fWho"><option value="">請選擇</option>' + ((A.list && A.list.staff) || []).map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.en) + '</option>'; }).join('') + '</select>';
     var known = '<input class="input" type="date" id="fKnown" max="' + BM.today() + '" value="' + (imp ? '' : BM.today()) + '">';
-    var html = (imp ? tr2(notice ? '通報人' : '申訴人', who, '紙本收件日', '<input class="input" type="date" id="fRecv" max="' + BM.today() + '">') +
+    var html = (imp ? SIGROW + tr2(notice ? '通報人' : '申訴人', who, '紙本收件日', '<input class="input" type="date" id="fRecv" max="' + BM.today() + '">') +
       (notice ? '' : tr('申訴方式', radios('fMethod', [['paper', '書面'], ['email', 'Email'], ['phone', '電話'], ['oral', '口頭']], 'paper'))) : '') + (notice ?
       (imp ? tr('知悉日期', known) : tr2('通報人', esc(A.me.name), '知悉日期', known)) +
       tr('知悉方式', radios('fHow', [['self', '當事人主動反映'], ['noticed', '自行察覺'], ['told', '他人告知']], 'self') + '<div id="fTellerW" hidden style="margin-top:6px">' + inp('fTeller', '告知人') + '</div>') +
@@ -147,7 +147,7 @@
       tr('已採取的暫時措施', checks('fMeas', [['none', '無'], ['seat', '調整座位'], ['schedule', '調整班表／匯報對象'], ['resource', '告知外部資源'], ['other', '其他']]) + '<div style="margin-top:6px">' + inp('fMeasOther', '其他措施') + '</div>', '可複選') +
       tr('是否需迴避', radios('fAvoid', [['no', '否'], ['yes', '是']], 'no') + '<div style="margin-top:6px">' + inp('fAvoidNote', '原因') + '</div>') +
       tr('附件', '<div class="att-files" id="fFiles"></div>') +
-      tr('送交', to) + SIGROW
+      tr('送交', to) + (imp ? '' : SIGROW)
       :
       tr('申訴類型', radios('fType', [['bully', '職場霸凌'], ['harass', '職場性騷擾'], ['unsure', '不確定（由 HR 協助判斷）']], '')) +
       (imp ? tr('聯絡電話', '<input class="input" id="fPhone" maxlength="30" inputmode="tel">') : tr2('申訴人', esc(A.me.name), '聯絡電話', '<input class="input" id="fPhone" maxlength="30" inputmode="tel">')) +
@@ -169,9 +169,10 @@
       tr('送交', to) +
       (imp ? '' : tr('個人資料蒐集告知', '<div class="notice-txt">' + PRIVACY + '</div>')) +
       tr('醫療資料同意', '<div class="opts"><label><input type="checkbox" id="fMedOk">同意公司為處理本申訴，蒐集、處理及利用我提供的醫療相關資料（個人資料保護法第 6 條第 1 項第 6 款）</label></div>', '選填') +
-      (imp ? '' : tr('確認', '<div class="opts"><label><input type="checkbox" id="fOk">我已閱讀上述告知，以上內容屬實</label></div>')) + SIGROW);
+      (imp ? '' : tr('確認', '<div class="opts"><label><input type="checkbox" id="fOk">我已閱讀上述告知，以上內容屬實</label></div>')) + (imp ? '' : SIGROW));
     var box = $('#modApply');
-    box.innerHTML = '<div class="card" style="max-width:900px;padding:12px"><table class="frm"><tbody>' + html + '</tbody></table>' +
+    var swap = A.list && A.list.canImport ? '<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><a class="btn ghost small" href="#/apply/' + (imp ? '' : 'import-') + kind + '">' + (imp ? '改為線上填寫' : '紙本匯入') + '</a></div>' : '';
+    box.innerHTML = '<div class="card" style="max-width:900px;padding:12px">' + swap + '<table class="frm"><tbody>' + html + '</tbody></table>' +
       '<div class="btn-row" style="justify-content:flex-end"><button class="btn" id="fSend">' + (imp ? '匯入' : notice ? '送出通報' : '送出申訴') + '</button></div></div>';
     var val = function (id) { var e = $('#' + id, box); return e ? e.value.trim() : ''; };
     var rv = function (n) { var e = $('input[name=' + n + ']:checked', box); return e ? e.value : ''; };
@@ -191,13 +192,52 @@
         for (var i = 0; i < list.length; i++) arr.push(BM.keepLocal(await upload(list[i]), list[i]));
         drawFiles(wrap, arr);
       };
+      if (wrap === '#fPaper' && $('#fOcr', box)) $('#fOcr', box).hidden = !arr.length;
     };
     drawFiles('#fFiles', files); drawFiles('#fPaper', paper);
-    if ($('#fSig', box)) $('#fSig', box).onclick = async function () {
-      var png = await sigPad(notice ? '知悉通報單・通報人簽名' : '表 1 申訴紀錄・申訴人簽名', A.me.name);
-      if (!png) return;
-      sig = png; $('#fSigImg', box).src = png; $('#fSigImg', box).hidden = false; this.textContent = '重簽';
+    // 自動填入：Claude 讀紙本掃描檔，把讀到的內容填進欄位（空白的不動），HR 逐欄核對後再匯入
+    if ($('#fOcr', box)) $('#fOcr', box).onclick = async function () {
+      var b = this; b.disabled = true; b.textContent = '讀取中…（約 30 秒）';
+      try {
+        var r = await api('caseOcr', { kind: kind, fileIds: paper.map(function (x) { return x.id; }) });
+        var n = fillForm(r.data || {});
+        BM.toast(n ? '已填入 ' + n + ' 個欄位，請逐欄核對紙本' : '沒有讀到可以填的內容', !n);
+      } catch (e) { BM.toast(e.message || String(e), true); }
+      b.disabled = false; b.textContent = '自動填入';
     };
+    var IDS = { knownDate: 'fKnown', teller: 'fTeller', victim: 'fVictim', actor: 'fActor', story: 'fStory', willOther: 'fWillOther', measureOther: 'fMeasOther', avoidNote: 'fAvoidNote',
+      phone: 'fPhone', accused: 'fAccused', period: 'fPeriod', place: 'fPlace', patternOther: 'fPatOther', evidenceNote: 'fEvNote', witness: 'fWitness', contactedNote: 'fContactNote',
+      workImpact: 'fWork', wantOther: 'fWantOther', other: 'fOther', staffId: 'fWho' };
+    var NAMES = { how: 'fHow', freq: 'fFreq', will: 'fWill', avoid: 'fAvoid', to: 'fTo', method: 'fMethod', type: 'fType', accusedRole: 'fRole', contacted: 'fContact', impact: 'fImpact', medical: 'fMed',
+      evidence: 'fEv', measures: 'fMeas', patterns: 'fPat', wants: 'fWant' };
+    var fillForm = function (d) {
+      var n = 0;
+      Object.keys(d).forEach(function (k) {
+        var v = d[k];
+        if (v === '' || v == null || (Array.isArray(v) && !v.length)) return;
+        if (k === 'medConsent') { if (v && $('#fMedOk', box)) { $('#fMedOk', box).checked = true; n++; } return; }
+        if (IDS[k]) {
+          var e = $('#' + IDS[k], box); if (!e) return;
+          if (e.tagName === 'SELECT' && !$('option[value="' + v + '"]', e)) return;
+          e.value = v; n++; e.dispatchEvent(new Event('input', { bubbles: true }));
+          return;
+        }
+        if (!NAMES[k]) return;
+        var list = Array.isArray(v) ? v : [v], hit = 0;
+        $$('input[name=' + NAMES[k] + ']', box).forEach(function (x) {
+          var on = list.indexOf(x.value) >= 0;
+          if (x.type === 'checkbox' || on) { x.checked = on; if (on) { hit = 1; x.dispatchEvent(new Event('change', { bubbles: true })); } }
+        });
+        n += hit;
+      });
+      return n;
+    };
+    if ($('#fSig', box)) $('#fSig', box).onclick = async function () {
+      var png = await signImg(notice ? '知悉通報單・通報人簽名' : '表 1 申訴紀錄・申訴人簽名', A.me.name, A.me.name);
+      if (!png) return;
+      sig = png; $('#fSigImg', box).src = png; $('#fSigImg', box).hidden = false; $('#fSigPh', box).hidden = true;
+    };
+    if ($('#fSig', box)) $('#fSig', box).onkeydown = function (e) { if (e.key === 'Enter') this.onclick(); };
     $('#fSend', box).onclick = async function () {
       var data = notice ? {
         knownDate: val('fKnown'), how: rv('fHow'), teller: val('fTeller'), victim: val('fVictim'), actor: val('fActor'), freq: rv('fFreq'),
@@ -216,6 +256,8 @@
       if (notice && data.will === 'other' && !data.willOther) return BM.toast('請填寫當事人的其他意願', true);
       if (!data.story) return BM.toast(notice ? '請填寫事件概述' : '請填寫事件經過', true);
       if (imp) {
+        // 紙本掃描檔自動成為附件之一
+        data.files = files.concat(paper.filter(function (x) { return !files.some(function (y) { return y.id === x.id; }); })).slice(0, 10);
         var p = { kind: kind, staffId: val('fWho'), received: val('fRecv'), method: rv('fMethod'), to: rv('fTo'), data: data, paper: paper };
         if (!p.staffId) return BM.toast(notice ? '請選擇通報人' : '請選擇申訴人', true);
         if (!p.received) return BM.toast('請選擇紙本收件日', true);
@@ -237,7 +279,7 @@
   }
   function upload(file) {
     return new Promise(function (resolve, reject) {
-      var mime = file.type || BM.mimeOf(file), mb = /^audio\//.test(mime) ? 25 : 15;
+      var mime = file.type || BM.mimeOf(file), mb = /^audio\//.test(mime) ? 35 : 15;
       if (file.size > mb * 1024 * 1024) { BM.toast('檔案太大（上限 ' + mb + ' MB）', true); return reject(new Error('too big')); }
       var r = new FileReader();
       r.onload = function () { api('caseUpload', { name: file.name, mimeType: mime, base64: String(r.result).split(',')[1] }).then(resolve, reject); };
@@ -259,7 +301,7 @@
     yn: { yes: '是', no: '否' }
   };
   var ACT = { make: '開立', draft: '已備妥', fail: '自動製作失敗', issue: '上傳', submit: '送出', accept: '受理', reject: '不受理', memo: '紀錄', decide: '決定', appeal: '申復', appealDecide: '申復結果', receive: '收件', close: '結案',
-    protect: '保護措施', reg1: '系統登錄受理', reg2: '系統登錄結果', medStart: '開始協調', medEnd: '協調結束', ivAdd: '安排訪談', ivDel: '刪除訪談', ivRec: '訪談紀錄', resched: '改約',
+    protect: '保護措施', reg1: '系統登錄受理', reg2: '系統登錄結果', medStart: '開始協調', medEnd: '協調結束', ivAdd: '安排訪談', ivDel: '刪除訪談', ivRec: '訪談紀錄', ivFin: '訪談紀錄送出', resched: '改約',
     report: '調查報告', reportSend: '送核定', approve: '核定', extend: '延長決定期限', disc: '懲戒／處理', care: '追蹤關懷', will: '當事人意願', rights: '告知權益', res: '提供資源',
     meet: '約談評估', withdraw: '撤回申訴', sign: '簽名', deliver: '送達紀錄', mail: '寄出 Email' };
   // 收件：知悉通報按「收件」（紙本匯入＝紙本收件日）；申訴的收件日＝送出日（紙本匯入＝紙本收件日）
@@ -326,8 +368,9 @@
 
   // ---------- 送達（可複選）：公司系統、Email（收件人＋可編輯的信件內容）、掛號郵寄（單號）、親自交付 ----------
   // dl：目前的送達紀錄（新的就給預設勾選）；mail：{ to:[], subject, body } Email 預設內容
-  function dlFields(dl, mail) {
-    var T = TODAY(), e = dl.email || {}, sent = !!e.sent;
+  // iv：訪談通知書（親自交付下面多「當面簽收／紙本簽收」）
+  function dlFields(dl, mail, iv) {
+    var T = TODAY(), e = dl.email || {}, sent = !!e.sent, how = (dl.hand || {}).how === 'paper' ? 'paper' : 'face';
     var date = function (k) { var x = dl[k] || {}; return '<span>寄送日期</span><input class="input" type="date" data-date="' + k + '" max="' + T + '" value="' + esc(x.date || (k === 'site' || k === 'email' ? T : '')) + '">'; };
     var rcp = function (v) { return '<div class="rcp"><input class="input" type="email" data-to maxlength="100" value="' + esc(v) + '"><button type="button" class="btn ghost small" data-rmto>✕</button></div>'; };
     var body = {
@@ -337,7 +380,7 @@
         date('email') + (sent ? '' : '<span>主旨</span><input class="input" data-subj maxlength="150" value="' + esc(mail.subject || '') + '">' +
           '<span>內容</span><textarea class="input" data-body rows="6" maxlength="5000">' + esc(mail.body || '') + '</textarea>'),
       mail: '<span>郵局單號</span><input class="input" data-no maxlength="40" value="' + esc((dl.mail || {}).no || '') + '">' + date('mail'),
-      hand: date('hand')
+      hand: date('hand') + (iv ? '<span>簽收方式</span>' + chips('dlHow', { face: '當面簽收', paper: '紙本簽收' }, how) + '<div class="small muted">當面簽收：在通知書下方點簽名欄當場簽。紙本簽收：列印後請對方簽名，再按「匯入簽收」上傳掃描檔。</div>' : '')
     };
     return '<div class="dlw">' + Object.keys(CL.via).map(function (k) {
       return '<div class="via-b"><label class="via-h"><input type="checkbox" data-via="' + k + '"' + (dl[k] ? ' checked' : '') + (k === 'email' && sent ? ' disabled' : '') + '>' + esc(CL.via[k]) + '</label>' +
@@ -367,6 +410,7 @@
       var dt = $('[data-date="' + k + '"]', w), y = { date: dt ? dt.value : '' };
       if (y.date && y.date > TODAY()) throw new Error('寄送日期不能是未來的日期');
       if (k === 'mail') y.no = $('[data-no]', w).value.trim();
+      if (k === 'hand') { var hw = $('[name=dlHow]:checked', w); if (hw) y.how = hw.value; }
       if (k === 'email' && !x.disabled) {
         y.to = $$('[data-to]', w).map(function (i) { return i.value.trim(); }).filter(Boolean);
         if (!y.to.length) throw new Error('請填寫 Email 收件人');
@@ -380,7 +424,7 @@
     // 已寄出的 Email 不能取消
     var em = $('[data-via=email]', w);
     if (em && em.disabled) dl.email = { date: ($('[data-date=email]', w) || {}).value || '' };
-    if (!Object.keys(dl).length) throw new Error('請選擇送達方式');
+    if (!Object.keys(dl).length) throw new Error($('[name=dlHow]', w) ? '請選擇送件方式' : '請選擇送達方式');
     return { dl: dl, mail: mail };
   }
   // Email 預設內容：doc＝'acc'／'dec'／'iv:<id>'
@@ -410,12 +454,13 @@
   }
 
   // ---------- 手簽板：全螢幕畫布（手機會試著轉橫向） ----------
-  function sigPad(t, sub) {
+  // stamp：本人簽時傳入數位簽章圖（還沒建立＝'none'），手簽板下方多一個「數位簽章」按鈕；別人簽時不傳，沒有按鈕
+  function sigPad(t, sub, stamp) {
     return new Promise(function (resolve) {
       var w = document.createElement('div');
       w.className = 'sig-wrap';
       w.innerHTML = '<div class="sig-top"><b>' + esc(t) + '</b><span>' + esc(sub || '') + '</span></div><div class="sig-area"><canvas></canvas></div>' +
-        '<div class="sig-btns"><button class="btn ghost" data-c>清除</button><button class="btn ghost" data-x>取消</button><button class="btn" data-ok>完成</button></div>';
+        '<div class="sig-btns">' + (stamp ? '<button class="btn ghost sig-dg" data-dg>數位簽章</button>' : '') + '<button class="btn ghost" data-c>清除</button><button class="btn ghost" data-x>取消</button><button class="btn" data-ok>完成</button></div>';
       document.body.appendChild(w);
       document.body.classList.add('noscroll');
       try {
@@ -444,10 +489,33 @@
         w.remove(); if (!document.querySelector('.modal-wrap')) document.body.classList.remove('noscroll');
         resolve(v);
       };
-      $('[data-c]', w).onclick = function () { g.clearRect(0, 0, cv.width, cv.height); drew = false; };
+      var useStamp = false;
+      $('[data-c]', w).onclick = function () { g.clearRect(0, 0, cv.width, cv.height); drew = false; useStamp = false; };
       $('[data-x]', w).onclick = function () { done(null); };
+      // 手簽板裡的提示（手機全螢幕時一般提示看不到）
+      var say = function (msg) {
+        var old = $('.sig-msg', w); if (old) old.remove();
+        var d = document.createElement('div'); d.className = 'sig-msg'; d.textContent = msg; w.appendChild(d);
+        setTimeout(function () { d.remove(); }, 2200);
+      };
+      // 數位簽章：直接顯示在手簽板上，按「完成」就簽上；要改手寫得先按「清除」（避免誤觸把簽章蓋掉）
+      var down = cv.onpointerdown;
+      cv.onpointerdown = function (e) { if (useStamp) { e.preventDefault(); return; } down(e); };
+      if (stamp) $('[data-dg]', w).onclick = function () {
+        if (stamp === 'none') return say('請先建立數位簽章（我的 → 設定 → 數位簽章）');
+        var im = new Image();
+        im.onload = function () {
+          var r = cv.getBoundingClientRect(), k = Math.min(r.width * 0.7 / im.width, r.height * 0.6 / im.height, 2);
+          var iw = im.width * k, ih = im.height * k;
+          g.clearRect(0, 0, cv.width, cv.height);
+          g.drawImage(im, (r.width - iw) / 2, (r.height - ih) / 2, iw, ih);
+          drew = true; useStamp = true;
+        };
+        im.src = stamp;
+      };
       $('[data-ok]', w).onclick = function () {
-        if (!drew) return BM.toast('請先簽名', true);
+        if (useStamp) return done(stamp);
+        if (!drew) return say('請先簽名');
         // 只留有筆跡的範圍（放進表格才不會太小），再縮到最寬 900px，檔案小一點
         var W = cv.width, H = cv.height, px = cv.getContext('2d').getImageData(0, 0, W, H).data, x0 = W, y0 = H, x1 = -1, y1 = -1;
         for (var y = 0; y < H; y += 2) for (var x = 0; x < W; x += 2) if (px[(y * W + x) * 4 + 3] > 20) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -461,6 +529,12 @@
       };
     });
   }
+  // 本人簽自己的欄位：手簽板下方多「數位簽章」按鈕（還沒建立的話按下會提示）；在 HR 手機上請別人簽：沒有按鈕，只能對方親手簽
+  async function signImg(t, who, sub) {
+    var self = who && A.me && who === A.me.name && BM.digitalStamp;
+    return sigPad(t, sub, self ? (await BM.digitalStamp()) || 'none' : '');
+  }
+  BM.sigPad = sigPad;
   function slotName(slot, kind) {
     var m = /^iv\.\w+\.(rcpt|a|r)$/.exec(slot);
     if (m) return m[1] === 'rcpt' ? '表 3 訪談通知・簽收' : m[1] === 'a' ? '表 4 訪談紀錄・受訪者簽名' : '表 4 訪談紀錄・訪談人簽名';
@@ -474,7 +548,7 @@
     return (f.ivs || []).filter(function (v) { return v.id === id; })[0] || (c.docs || []).map(function (d) { return d.iv; }).filter(function (v) { return v && v.id === id; })[0];
   }
   async function doSign(c, slot, who) {
-    var png = await sigPad(slotName(slot, c.kind), (c.zh && c.zh[who]) || who || '');
+    var png = await signImg(slotName(slot, c.kind), who, (c.zh && c.zh[who]) || who || '');
     if (!png) return null;
     var r = await api('caseSign', { id: c.id, slot: slot, png: png });
     BM.toast('已簽名');
@@ -492,7 +566,8 @@
       '.doc .sig{max-height:60px;max-width:100%;width:auto;height:auto;display:block}.doc .sig-inline .sig{display:inline-block;vertical-align:middle;max-height:44px}' +
       '.sig-wrap{position:fixed;inset:0;z-index:9999;background:#fff;display:flex;flex-direction:column;padding:10px 10px calc(10px + env(safe-area-inset-bottom))}' +
       '.sig-top{display:flex;justify-content:space-between;color:var(--brand);font-size:14px;padding:4px 2px}.sig-top span{color:var(--muted)}' +
-      '.sig-area{flex:1 1 0;min-height:0;position:relative}.sig-wrap canvas{position:absolute;inset:0;width:100%;height:100%;border:1px dashed var(--line);border-radius:10px;touch-action:none;background:#fff}.sig-btns{flex:none}.sig-btns{display:flex;gap:8px;justify-content:flex-end;padding-top:8px}' +
+      '.sig-area{flex:1 1 0;min-height:0;position:relative}.sig-wrap canvas{position:absolute;inset:0;width:100%;height:100%;border:1px dashed var(--line);border-radius:10px;touch-action:none;background:#fff}.sig-btns{flex:none}.sig-btns{display:flex;gap:8px;justify-content:flex-end;padding-top:8px}.sig-btns .sig-dg{margin-right:auto}' +
+      '.sig-msg{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);background:rgba(30,30,30,.88);color:#fff;border-radius:10px;padding:9px 14px;font-size:14px;max-width:90%;text-align:center;pointer-events:none}' +
       '.flow-t{width:100%;border-collapse:collapse;margin-top:8px}.flow-t td,.flow-t th{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;font-size:13px;vertical-align:middle}' +
       '.flow-t th{color:var(--muted);font-weight:400;font-size:12px}.flow-t .sub td{background:#fafcfb;font-size:12px}.flow-t tr.opt>td:nth-child(-n+3){color:#9aa4a0}.flow-t .btn{padding:4px 10px;font-size:12px;margin:1px;min-height:0}' +
       '.flow-t .tag{font-size:11px;background:var(--brand-2);color:var(--brand);border-radius:5px;padding:1px 6px;margin-left:4px;white-space:nowrap}.fd-ok{color:var(--brand);font-weight:600}.fd-due{color:var(--warn);font-weight:600}.fd-late{color:var(--bad);font-weight:600}' +
@@ -509,12 +584,12 @@
   var BLANK = '民國＿＿＿年＿＿＿月＿＿＿日';
   function rocB(s) { return s ? roc(s) : BLANK; }
   // 送達紀錄（可複選）：寄送日期印最早的那天；收受人簽收後補上簽名和簽收日期
-  function deliver(d, S, slot) {
+  function deliver(d, S, slot, lab) {
     var dl = d.dl || CaseCore.dlOf(d), ks = Object.keys(CL.via), t = S && S['_t_' + slot];
     var dates = ks.filter(function (k) { return dl[k] && dl[k].date; }).map(function (k) { return dl[k].date; }).sort();
-    return '<p class="fine">送達紀錄：' + ks.map(function (k) { return ck(!!dl[k], CL.via[k]); }).join('　') +
+    return '<p class="fine">' + (lab || '送達紀錄') + '：' + ks.map(function (k) { return ck(!!dl[k], CL.via[k] + (k === 'hand' && dl.hand && lab ? '（' + (dl.hand.how === 'paper' ? '紙本簽收' : '當面簽收') + '）' : '')); }).join('　') +
       '<br>寄送日期：' + (dates[0] ? roc(dates[0]) : BLANK) + (dl.mail && dl.mail.no ? '　郵局單號：' + esc(dl.mail.no) : '') +
-      '<br>收受人簽名：' + (sigImg(S, slot) ? '<span class="sig-inline">' + sigImg(S, slot) + '</span>　' + roc(t) : '＿＿＿＿＿＿') + '</p>';
+      '<br>收受人簽名：<span data-slot="' + slot + '">' + (sigImg(S, slot) ? '<span class="sig-inline">' + sigImg(S, slot) + '</span>　' + roc(t) : '＿＿＿＿＿＿') + '</span></p>';
   }
   // c：案件；d：文件；S：簽名圖 { 位置: dataUrl, _t_位置: 簽名時間 }
   function docHtml(c, d, S) {
@@ -542,7 +617,7 @@
             ['other', '其他' + ((f.will || x.will) === 'other' ? '：' + esc(f.will ? f.willOther : x.willOther) : '')]], f.will || x.will)) +
           tr('已採取的暫時措施', cks([['none', '無'], ['seat', '調整座位'], ['schedule', '調整班表／匯報對象'], ['resource', '告知外部資源'], ['other', '其他：' + esc(x.measureOther || '')]], x.measures, true)) +
           tr('是否需迴避', ck(x.avoid !== 'yes', '否') + '　' + ck(x.avoid === 'yes', '是，原因：' + esc(x.avoidNote || ''))) +
-          tr('通報人簽名', sigImg(S, 'rec.a') || (f.paper ? '（見紙本）' : '')) +
+          tr('通報人簽名', '<div data-slot="rec.a">' + (sigImg(S, 'rec.a') || (f.paper ? '（見紙本）' : '')) + '</div>') +
           tr('HR 收件欄', '收件日期：' + (recvOf(c) ? roc(recvOf(c).t) : '　　年　　月　　日') + '　收件人：' + (recvOf(c) ? esc(zh(recvOf(c).who)) : '＿＿＿＿') + '　案件編號：' + esc(no)) + '</table>');
       }
       var m = f.method || 'online';
@@ -560,7 +635,7 @@
         tr('相關證據', cks([['email', 'Email'], ['chat', '通訊軟體對話紀錄'], ['meeting', '會議紀錄'], ['record', '錄音'], ['photo', '照片／影片']], x.evidence, true) + '　' + ck(x.medConsent, '就醫／諮商證明（須書面同意）') + '　' + ck((x.evidence || []).indexOf('other') >= 0 || x.evidenceNote, '其他：' + esc(x.evidenceNote || ''))) +
         tr('申訴人需求', cks([['sep', '隔離措施'], ['res', '諮詢資源'], ['med', '協調（須雙方同意）'], ['inv', '調查'], ['keep', '暫時僅留存紀錄（公司仍依法採取適當措施）'], ['other', '其他：' + esc(x.wantOther || '')]], wants, true)) +
         tr('確認方式', '以上紀錄經 ' + ck(m === 'phone' || m === 'oral', '朗讀') + ' ' + ck(m !== 'phone' && m !== 'oral', '閱覽') + '，申訴人確認內容無誤。　■ 已告知個人資料蒐集目的') +
-        '<tr><td>申訴人簽名／蓋章</td><td>' + (sigImg(S, 'rec.a') || (f.paper ? '（見紙本）' : '')) + '</td><td>紀錄人簽名</td><td>' + (sigImg(S, 'rec.r') || (f.paper ? '（見紙本）' : '')) + '</td></tr></table>');
+        '<tr><td>申訴人簽名／蓋章</td><td data-slot="rec.a">' + (sigImg(S, 'rec.a') || (f.paper ? '（見紙本）' : '')) + '</td><td>紀錄人簽名</td><td data-slot="rec.r">' + (sigImg(S, 'rec.r') || (f.paper ? '（見紙本）' : '')) + '</td></tr></table>');
     }
     if (d.type === 't2') {
       var R = d.reasons || [], rs = [['notbully', '非屬職業安全衛生法第 22 條之 1 所稱職場霸凌事項'], ['nocontent', '無具體之內容'], ['noname', '未具真實姓名或足以辨別身分之資訊'], ['done', '同一事件已不受理或已作成終局實體處理'], ['withdrawn', '已撤回申訴'], ['expired', '已逾申訴期限']];
@@ -586,7 +661,7 @@
         '<tr><td>地點</td><td>' + esc(iv.place) + '</td></tr><tr><td>訪談人</td><td>' + esc(zh(iv.by)) + '</td></tr>' +
         '<tr><td>不到場之影響</td><td>無正當理由拒絕配合調查，經通知限期配合仍未配合者，調查人員得不待您的陳述，逕行作成調查報告。</td></tr>' +
         '<tr><td>注意事項</td><td>1. 訪談將以錄音或錄影輔助並作成紀錄，受訪者不得自行錄音或錄影。<br>2. 訪談內容及當事人身分均予保密，請勿對外洩漏。<br>3. 如有相關資料，請於訪談時一併提供。<br>4. 如認為調查人員有應迴避情形，請以書面敘明原因及事實提出。<br>5. 調查過程不會安排當事人對質。</td></tr></table>' +
-        '<p>如時間無法配合，請於' + (before ? (before.getMonth() + 1) + ' 月 ' + before.getDate() + ' 日' : '＿＿月＿＿日') + '前與 HR 聯繫另約時間。</p>' + tail + deliver(d.dl ? d : { dl: { site: { date: String(d.t || '').slice(0, 10) } } }, S, d.slot));
+        '<p>如時間無法配合，請於' + (before ? (before.getMonth() + 1) + ' 月 ' + before.getDate() + ' 日' : '＿＿月＿＿日') + '前與 HR 聯繫另約時間。</p>' + tail + deliver(d.dl ? d : { dl: { site: { date: String(d.t || '').slice(0, 10) } } }, S, d.slot, '送件方式'));
     }
     if (d.type === 't4') {
       var v = d.iv, r = v.rec || {};
@@ -598,7 +673,7 @@
         tr('事前告知', cks([['purpose', '調查目的'], ['secret', '保密義務'], ['norec', '不得自行錄音錄影'], ['noretal', '禁止報復'], ['avoid', '迴避權利']], r.told, true)) +
         tr('問答紀錄<small>不足請使用續頁，每頁由受訪者簽名</small>', '<div class="pre">' + esc(r.qa) + '</div>', 'tall') +
         tr('受訪者提供資料', esc(r.provided || '') + ((r.pfiles || []).length ? (r.provided ? '<br>' : '') + '附件：' + esc(r.pfiles.map(function (x) { return x.name; }).join('、')) : '')) + tr('確認', '以上紀錄經受訪者閱覽，確認內容無誤。') +
-        '<tr><td>受訪者簽名</td><td>' + sigImg(S, 'iv.' + v.id + '.a') + '</td><td>訪談人簽名</td><td>' + sigImg(S, 'iv.' + v.id + '.r') + '</td></tr></table>');
+        '<tr><td>受訪者簽名</td><td data-slot="iv.' + v.id + '.a">' + sigImg(S, 'iv.' + v.id + '.a') + '</td><td>訪談人簽名</td><td data-slot="iv.' + v.id + '.r">' + sigImg(S, 'iv.' + v.id + '.r') + '</td></tr></table>');
     }
     if (d.type === 't5') {
       var el = d.el || {}, ap = d.appr, pr = d.process || [];
@@ -615,7 +690,7 @@
         '<tr><td>五、影響評估</td><td class="pre">申訴人身心影響（自評 1～5 分／就醫諮商情形）：' + esc(d.impSelf) + '\n\n對工作、專案、客戶或業務之影響：' + esc(d.impWork) + '\n\n對團隊或辦公室氣氛之影響：' + esc(d.impTeam) + '\n\n暴露之流程或權責漏洞（供準則§25 檢討）：' + esc(d.impGap) + '</td></tr>' +
         '<tr><td>六、調查結論</td><td>' + cks([['yes', '申訴成立'], ['no', '申訴不成立'], ['malicious', '經證實申訴人惡意虛構事實']], d.result) + '</td></tr>' +
         '<tr><td>七、處理建議</td><td class="pre">對行為人之懲戒或處理：' + esc(d.sugA) + '\n\n對申訴人之保護及協助：' + esc(d.sugB) + '\n\n預防措施改善建議：' + esc(d.sugC) + '</td></tr>' +
-        '<tr><td>調查人簽名／日期</td><td>' + sigImg(S, 'rp.i') + (d.sent ? roc(d.sent) : '') + '</td></tr>' +
+        '<tr><td>調查人簽名／日期</td><td><span data-slot="rp.i">' + sigImg(S, 'rp.i') + '</span>' + (d.sent ? roc(d.sent) : '') + '</td></tr>' +
         '<tr><td>核定</td><td>' + ck(ap && ap.opinion === 'agree', '同意調查結論') + '　' + ck(ap && ap.opinion !== 'agree', '其他意見：' + esc(ap && ap.opinion !== 'agree' ? ap.note : '')) +
         '<br><br>核定人簽名：' + (sigImg(S, 'rp.k') ? '<span class="sig-inline">' + sigImg(S, 'rp.k') + '</span>' : '＿＿＿＿＿＿＿＿') + '　日期：' + (ap ? roc(ap.t) : BLANK) + '</td></tr></table>');
     }
@@ -637,12 +712,24 @@
     return S;
   }
   // extra：文件右下方的按鈕 [[文字, 動作], …]
-  async function showDoc(c, d, extra) {
+  async function showDoc(c, d, extra, sign) {
     if (!d) return;
+    if (d.type === 't3' && d.scan) return showScan(c, d, extra);
     var S = await BM.run(function () { return sigsOf(c); });
-    var m = BM.modal('<div class="no-print btn-row" style="justify-content:flex-end;margin:0 34px 8px 0"><button class="btn ghost small" data-pr>列印</button></div>' + docHtml(c, d, S) +
-      (extra ? '<div class="no-print btn-row" style="justify-content:flex-end;margin-top:12px">' + extra.map(function (x, i) { return '<button class="btn ghost" data-ex="' + i + '">' + esc(x[0]) + '</button>'; }).join('') + '</div>' : ''), { wide: true });
+    var hd = d.type === 't3' && c.role === 'receiver' && (d.dl || {}).hand, paper = hd && hd.how === 'paper';
+    var m = BM.modal('<div class="no-print btn-row" style="justify-content:flex-end;margin:0 34px 8px 0"><button class="btn ghost small" data-pr>列印</button>' + (paper ? '<button class="btn small" data-scan>匯入簽收</button>' : '') + '</div>' + docHtml(c, d, S) +
+      (extra ? '<div class="no-print btn-row" style="justify-content:flex-end;margin-top:12px">' + extra.map(function (x, i) { return '<button class="btn' + (x[2] ? '' : ' ghost') + '" data-ex="' + i + '">' + esc(x[0]) + '</button>'; }).join('') + '</div>' : ''), { wide: true });
     $$('[data-ex]', m.el).forEach(function (b) { b.onclick = function () { m.close(); extra[+b.dataset.ex][1](); }; });
+    if (paper) $('[data-scan]', m.el).onclick = function () { scanImport(c, d.iv.id, m); };
+    // 簽名欄位：空白顯示灰字「點選簽名」（不列印），簽過的點簽名圖可以重簽（後端允許時）
+    if (sign === undefined) sign = autoSign(c, d);
+    if (sign) $$('[data-slot]', m.el).forEach(function (td) {
+      var fn = sign[td.dataset.slot]; if (!fn) return;
+      if (!td.querySelector('img')) td.innerHTML = '<span class="no-print" style="color:#9a9a9a">點選簽名</span>';
+      td.style.cursor = 'pointer'; td.setAttribute('role', 'button'); td.tabIndex = 0;
+      td.onclick = function () { m.close(); fn(); };
+      td.onkeydown = function (e) { if (e.key === 'Enter') td.onclick(); };
+    });
     $('[data-pr]', m.el).onclick = function () {
       document.body.classList.add('print-doc');
       var off = function () { document.body.classList.remove('print-doc'); window.removeEventListener('afterprint', off); };
@@ -650,6 +737,52 @@
       window.print();
       setTimeout(off, 1500);
     };
+  }
+  // 紙本簽收：選 PDF／照片 → 上傳 → 記成已簽收，之後點「訪談通知書」看到的就是這份掃描檔
+  function scanImport(c, ivId, m) {
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'application/pdf,image/*';
+    inp.onchange = async function () {
+      var file = inp.files[0]; if (!file) return;
+      try {
+        var up = await BM.run(function () { return upload(file); });
+        var r = await BM.run(function () { return api('caseAct', { id: c.id, act: 'ivScan', ivId: ivId, file: up }); });
+        if (m) m.close();
+        BM.toast('已匯入簽收'); renderCase(c.id);
+        var d2 = (r.docs || []).filter(function (x) { return x.type === 't3' && x.iv.id === ivId; })[0];
+        if (d2) showScan(r, d2);
+      } catch (e) { if (e && e.message !== 'too big') BM.toast(e.message, true); }
+    };
+    inp.click();
+  }
+  // 已匯入紙本簽收的訪談通知書：顯示掃描檔（取代系統產生的通知書）
+  function showScan(c, d, extra) {
+    var x = d.scan, im = /^image\//.test(x.mime || ''), rc = c.role === 'receiver';
+    var m = BM.modal('<h2>表 3　調查訪談通知書（紙本簽收）</h2><p class="small muted">' + esc(d.iv.name) + '・匯入於 ' + esc(String(x.t || '').slice(0, 10)) + '</p>' +
+      '<div class="att-thumbs"><button type="button" class="att-th ' + (im ? 'img' : 'pdf') + '" data-cf="' + esc(x.id) + '">' + (im ? '' : (/pdf/.test(x.mime || '') ? 'PDF' : '檔案')) + '<small>' + esc(x.name) + '</small></button></div>' +
+      '<div class="btn-row" style="justify-content:flex-end;margin-top:12px">' + (rc ? '<button class="btn ghost" data-scan>重新匯入</button>' : '') +
+      (extra || []).map(function (y, i) { return '<button class="btn' + (y[2] ? '' : ' ghost') + '" data-ex="' + i + '">' + esc(y[0]) + '</button>'; }).join('') + '</div>', { wide: true });
+    bindFiles(c, m.el);
+    $$('[data-ex]', m.el).forEach(function (b) { b.onclick = function () { m.close(); extra[+b.dataset.ex][1](); }; });
+    if (rc) $('[data-scan]', m.el).onclick = function () { scanImport(c, d.iv.id, m); };
+  }
+  // 文件裡這個人現在能簽的位置（核定人簽名在「核定」流程裡簽，不放這裡）；簽完重畫頁面並重開同一份文件
+  function autoSign(c, d) {
+    var map = null;
+    (c.canSign || []).forEach(function (slot) {
+      if (slot === 'rp.k') return;
+      var m = /^iv\.(\w+)\.rcpt$/.exec(slot);
+      var hd = m && CaseCore.dlOf(ivById(c, m[1]) || {}).hand;
+      if (m && c.role === 'receiver' && (!hd || hd.how === 'paper')) return; // 受理人只有「親自交付・當面簽收」才能代簽收
+      map = map || {};
+      map[slot] = async function () { var r = await doSign(c, slot, signWho(c, slot)); if (r) { renderCase(c.id); showDoc(r, d); } else showDoc(c, d); };
+    });
+    return map;
+  }
+  function signWho(c, slot) {
+    if (c.role !== 'receiver') return A.me && A.me.name;
+    var m = /^iv\.(\w+)\.(a|rcpt)$/.exec(slot), iv = m && ivById(c, m[1]);
+    return slot === 'rec.a' ? c.applicant : iv ? iv.name : slot === 'dec.rcpt' || slot === 'acc.rcpt' ? c.applicant : slot === 'dec.rcpt2' ? '' : (A.me && A.me.name);
   }
   // ---------- 念稿：HR 點開直接念給當事人聽（內容依手冊「五、你的權利與保障」「Q3」「申訴管道」「七、外部協助資源」） ----------
   var SAY_RES = [
@@ -729,10 +862,10 @@
   function docRows(c) {
     var can = c.canSign || [], signed = c.sigs || [];
     return (c.docs || []).map(function (d, i) {
-      var st = d.slot ? (signed.indexOf(d.slot) >= 0 ? '<span class="badge gray">已簽收</span>' : can.indexOf(d.slot) >= 0 ? '<button class="btn small" data-sg="' + esc(d.slot) + '">簽收</button>' : '') : '';
+      var st = d.slot && signed.indexOf(d.slot) >= 0 ? '<span class="badge gray">已簽收</span>' : '', canS = d.slot && can.indexOf(d.slot) >= 0;
       var extra = d.type === 't3' && !signed.length && false ? '' : (d.type === 't3' ? '<button class="btn small ghost" data-rs="' + esc(d.iv.id) + '">改約</button>' : '');
       return '<div class="req-row"><b>' + esc(DOCNAME[d.type]) + (d.type === 't3' ? ' ' + esc(whenTxt(d.iv.when)) : '') + '</b><span class="small muted">' + md(d.t || d.sent) + '</span>' +
-        '<button class="btn small ghost" data-dv="' + i + '">檢視</button>' + extra + st + '</div>';
+        '<button class="btn small' + (canS ? '' : ' ghost') + '" data-dv="' + i + '">' + (canS ? '簽收' : '檢視') + '</button>' + extra + st + '</div>';
     }).join('');
   }
   function bindDocs(c, box, again) {
@@ -757,14 +890,13 @@
   }
   function head(c) {
     return '<div class="rh" style="display:flex;gap:10px;align-items:center"><b style="flex:1;font-size:16px">' + esc(c.title + (c.applicant ? '・' + c.applicant : '')) +
-      '</b></div>' + (c.steps && c.steps.length ? BM.steps(c.steps) : '');
+      '</b>' + ((c.history || []).length ? '<a href="#" class="small" data-hist>歷程</a>' : '') + '</div>' + (c.steps && c.steps.length ? BM.steps(c.steps) : '');
   }
   function histHtml(c) {
     return '<div class="case-hist">' + c.history.slice().reverse().map(function (h) {
       return '<div><b>' + ymd(h.t).slice(5) + '</b> ' + esc(h.who) + ' ' + esc(ACT[h.act] || h.act) + (h.note && h.act !== 'sign' ? '：' + esc(h.note) : h.act === 'sign' ? '：' + esc(slotName(h.note, c.kind)) : '') + '</div>';
     }).join('') + '</div>';
   }
-  function histLink() { return '<div style="max-width:900px;text-align:right;margin-top:8px"><a href="#" class="small" data-hist>歷程</a></div>'; }
   function bindHist(c, box) {
     var a = $('[data-hist]', box);
     if (a) a.onclick = function (e) { e.preventDefault(); BM.modal('<h2>歷程</h2>' + histHtml(c), { wide: true }); };
@@ -794,13 +926,14 @@
     if (c.canWithdraw) btn.push(['withdraw', '撤回申訴', 'ghost']);
     box.innerHTML = '<div class="card" style="max-width:900px">' + head(c) +
       (c.withdrawn ? '<div class="small muted">已於 ' + ymd(c.withdrawn) + ' 撤回申訴</div>' : '') +
-      (c.needSign ? '<div class="btn-row"><button class="btn" data-sg="' + esc(c.needSign) + '">申訴人簽名</button></div>' : '') +
+      (c.needSign ? '<div class="btn-row"><button class="btn" data-t1sg>簽名</button></div>' : '') +
       (c.decision ? '<div class="case-dec">' + esc(c.decision) + '</div>' : '') +
       (c.canAppeal ? '<div class="small muted" style="margin-top:6px">申復期限：' + ymd(c.appealUntil) + '</div>' : '') +
       ((c.docs || []).length ? '<div class="doc-list" style="margin-top:10px">' + docRows(c) + '</div>' : '') +
       (btn.length ? '<div class="btn-row">' + btn.map(function (b) { return '<button class="btn ' + b[2] + '" data-act="' + b[0] + '">' + b[1] + '</button>'; }).join('') + '</div>' : '') +
-      '</div>' + formCard(c) + histLink();
+      '</div>' + formCard(c);
     bindFiles(c, box); bindHist(c, box);
+    if ($('[data-t1sg]', box)) $('[data-t1sg]', box).onclick = function () { showDoc(c, { type: 't1', t: c.createdAt }); };
     var again = function () { renderCase(c.id); };
     bindDocs(c, box, again);
     $$('[data-act]', box).forEach(function (b) {
@@ -820,7 +953,7 @@
     box.innerHTML = '<div class="card" style="max-width:760px">' + head(c) + '<div class="doc-list">' + docRows(c) + '</div>' +
       (rp && c.gmApprover && !rp.appr ? '<div class="btn-row"><button class="btn" data-ap="agree">同意調查結論</button><button class="btn ghost" data-ap="other">意見</button></div>' : '') + '</div>';
     var again = function () { renderCase(c.id); };
-    bindDocs(c, box, again);
+    bindDocs(c, box, again); bindHist(c, box);
     $$('[data-ap]', box).forEach(function (b) {
       b.onclick = async function () {
         var p = { opinion: b.dataset.ap, note: '' };
@@ -848,27 +981,27 @@
     var open = st !== 'closed' && st !== 'rejected', cpl = c.kind === 'complaint', acc = cpl && st === 'accepted', work = acc || (!cpl && st === 'received');
     var doc = function (t) { return (c.docs || []).filter(function (d) { return d.type === t; })[0]; };
     var rp = f.report, has = function (s) { return can.indexOf(s) >= 0; };
-    var PP = f.paper ? B('paper', '紙本掃描檔', 1) : '';
+    var PP = f.paper ? B('paper', '紙本', 1) : '';
     var acts = {
-      rec: function () { return B('pr:t1', '檢視', 1) + PP + (has('rec.a') ? B('sg:rec.a', '申訴人簽名', 1) : '') + (has('rec.r') ? B('sg:rec.r', '紀錄人簽名') : ''); },
+      rec: function () { return B('pr:t1', has('rec.a') || has('rec.r') ? '簽名' : '檢視', 1) + PP; },
       protect: function () { return open ? B('protect', '新增', 1) : ''; },
-      accept: function () { return st === 'submitted' ? B('accept', '受理') + B('reject', '不受理', 1) : doc('t2') ? B('pr:t2', '檢視', 1) + B('dl:acc', '送達', 1) + (has('acc.rcpt') ? B('sg:acc.rcpt', '當面簽收', 1) : '') : ''; },
+      accept: function () { return st === 'submitted' ? B('accept', '受理') + B('reject', '不受理', 1) : doc('t2') ? B('pr:t2', has('acc.rcpt') ? '簽收' : '檢視', 1) + B('dl:acc', '送達', 1) : ''; },
       reg1: function () { return acc && !f.reg1 ? B('reg1', '登錄') : ''; },
       med: function () { return !f.med ? (work ? B('medStart', '協調', 1) : '') : !f.med.end ? B('medOk', '成立') + B('medNo', '不成立', 1) : ''; },
       ivs: function () { return work || st === 'appealed' ? B('ivAdd', '新增') : ''; },
       report: function () {
         if (!rp) return acc ? B('report', '撰寫', 1) : '';
-        if (!rp.sent) return B('report', '編輯', 1) + (has('rp.i') ? B('sg:rp.i', '調查人簽名', 1) : sg.indexOf('rp.i') >= 0 ? B('send', '送出審核') : '');
+        if (!rp.sent) return B('report', '編輯', 1) + (has('rp.i') ? B('pv5', '簽名', 1) : sg.indexOf('rp.i') >= 0 ? B('send', '送出') : '');
         return B('pr:t5', '檢視', 1) + (!rp.appr && rp.approver === 'self' ? B('approve', '核定') : '');
       },
       decide: function () { return (f.extend ? B('pr:ext', '通知', 1) : acc ? B('extend', '延長期限', 1) : '') + (acc && rp && rp.appr ? B('decide', '判定') : ''); },
-      dnotice: function () { return doc('t6') ? B('pr:t6', '檢視', 1) + B('dl:dec', '送達', 1) + (has('dec.rcpt') ? B('sg:dec.rcpt', '申訴人當面簽收', 1) : '') + (has('dec.rcpt2') ? B('sg:dec.rcpt2', '被申訴人當面簽收', 1) : '') : ''; },
+      dnotice: function () { return doc('t6') ? B('pr:t6', has('dec.rcpt') ? '簽收' : '檢視', 1) + (has('dec.rcpt2') ? B('pr6b', '被申訴人簽收', 1) : '') + B('dl:dec', '送達', 1) : ''; },
       reg2: function () { return f.decide && !f.reg2 ? B('reg2', '登錄') : ''; },
       disc: function () { return f.decide ? B('disc', '新增', 1) : ''; },
       care: function () { return f.decide && (f.care || []).length < 3 ? B('care', '新增', 1) : ''; },
       appeal: function () { return st === 'appealed' ? B('appealDecide', '申復') : ''; },
       close: function () {
-        if (!cpl) return st === 'received' ? B('toCase', '轉成申訴') + B('close', '結案', 1) : '';
+        if (!cpl) return st === 'received' ? B('toCase', '轉申訴') + B('close', '結案', 1) : '';
         var ok = st === 'decided' || ((f.withdrawn || (f.med && f.med.ok)) && (st === 'submitted' || st === 'accepted'));
         return ok ? B('close', '結案') : '';
       },
@@ -884,9 +1017,9 @@
         (v.resched ? '<br><span class="fd-due">希望改約：' + esc(v.resched.note) + '</span>' : '') +
         '<br><span class="small muted">' + esc(CaseCore.dlText(CaseCore.dlOf(v))) + '</span></td><td>' + (done ? '<span class="fd-ok">✓ 已訪</span>' : '<span class="muted">待訪</span>') +
         (v.staffId ? '<br><span class="small muted">' + (rc ? '已簽收' : '未簽收') + '</span>' : '') + '</td><td>' +
-        B('pr3:' + v.id, '訪談通知書', 1) + (has('iv.' + v.id + '.rcpt') && CaseCore.dlOf(v).hand ? B('sg:iv.' + v.id + '.rcpt', '當面簽收', 1) : '') +
-        (both ? B('pr4:' + v.id, '檢視訪談紀錄', 1) : B('rec4:' + v.id, '填寫訪談紀錄', 1)) +
-        (!v.rec ? B('ivDel:' + v.id, '刪除訪談', 1) : '') + '</td></tr>';
+        B('pr3:' + v.id, has('iv.' + v.id + '.rcpt') && CaseCore.dlOf(v).hand ? '簽收' : '通知書', 1) +
+        (v.fin ? B('pr4:' + v.id, '檢視', 1) : B('rec4:' + v.id, '填寫', 1)) +
+        (!v.rec ? B('ivDel:' + v.id, '刪除', 1) : '') + '</td></tr>';
     }).join('');
     var trs = (c.rows || []).map(function (r, i) {
       var dlx = r.key === 'accept' && f.accept ? f.accept : r.key === 'dnotice' && f.decide ? f.decide : null;
@@ -900,7 +1033,7 @@
       (f.toCase ? '<div class="small"><a href="#/apply/' + esc(f.toCase) + '">已轉成申訴 ›</a></div>' : '') +
       '<div style="overflow-x:auto"><table class="flow-t"><tr><th>#</th><th>作業</th><th>期限</th><th></th></tr>' + trs + '</table></div>' +
       (c.decision ? '<div class="case-dec">' + esc(c.decision) + '</div>' : '') +
-      (open ? '<div class="btn-row">' + B('memo', '新增紀錄', 1) + '</div>' : '') + '</div>' + formCard(c) + histLink();
+      (open ? '<div class="btn-row">' + B('memo', '新增紀錄', 1) + '</div>' : '') + '</div>' + formCard(c);
     bindFiles(c, box); bindHist(c, box);
     var again = function () { renderCase(c.id); };
     var go = async function (a, p) { await api('caseAct', Object.assign({ id: c.id, act: a }, p || {})); BM.toast('已更新'); again(); };
@@ -914,7 +1047,7 @@
       } else BM.toast('已更新');
       again();
     };
-    var dlForm = function (dl, mail) { return fl('送達（可複選）', dlFields(dl, mail)); };
+    var dlForm = function (dl, mail, iv) { return fl(iv ? '送件方式（可複選）' : '送達（可複選）', dlFields(dl, mail, iv)); };
     var dlOk = function (el, o) { var x = dlRead(el); o.dl = x.dl; o.mail = x.mail; return o; };
     var staffSel = function (id) {
       return '<select class="input" id="' + id + '"><option value="">請選擇</option>' + (c.staff || []).map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.en) + '</option>'; }).join('') + '<option value="_x">外部人員</option></select>';
@@ -943,7 +1076,7 @@
       ivAdd: async function () {
         var d = await form('新增訪談（表 3）', fl('受訪者', staffSel('iWho') + '<div id="iExtW" hidden style="margin-top:6px">' + tx('iExt', '', '姓名') + '</div>') + fl('身分', chips('iRole', CL.ivRole, 'witness')) +
           fl('日期', '<input class="input" type="date" id="iDate" min="' + TODAY() + '">') + fl('時間', BM.timeInput('id="iTime"', '', { step: 10 })) + fl('地點', tx('iPlace')) + fl('訪談人', tx('iBy', A.me && A.me.name)) +
-          '<div id="iDlW">' + dlForm({ site: {} }, mailDef(c, 'iv:new', {})) + '</div>', '送出通知', function (el) {
+          '<div id="iDlW">' + dlForm({ site: {} }, mailDef(c, 'iv:new', {}), 1) + '</div>', '送出通知', function (el) {
           var who = val(el, 'iWho'), t = val(el, 'iTime'), dt = val(el, 'iDate');
           if (!who) throw new Error('請選擇受訪者');
           if (who === '_x' && !val(el, 'iExt')) throw new Error('請填寫受訪者姓名');
@@ -956,7 +1089,7 @@
           var redraw = function () {
             var id = $('#iWho', el).value, p = (c.staff || []).filter(function (s) { return s.id === id; })[0];
             var nm = p ? p.en : val(el, 'iExt');
-            $('#iDlW', el).innerHTML = dlForm(id === '_x' ? { hand: {} } : { site: {} }, mailDef(c, 'iv:new', { name: (c.zh && c.zh[nm]) || nm, email: p && p.email }));
+            $('#iDlW', el).innerHTML = dlForm(id === '_x' ? { hand: {} } : { site: {} }, mailDef(c, 'iv:new', { name: (c.zh && c.zh[nm]) || nm, email: p && p.email }), 1);
             dlBind(el);
           };
           $('#iWho', el).onchange = function () { $('#iExtW', el).hidden = this.value !== '_x'; redraw(); };
@@ -1039,7 +1172,8 @@
       if (!tg) return;
       var iv0 = dk.indexOf('iv:') === 0 ? (c.staff || []).filter(function (s) { return s.id === tg.staffId; })[0] : null;
       var md0 = mailDef(c, dk, { ok: dk === 'acc' ? tg.ok : true, name: iv0 ? (c.zh && c.zh[iv0.en]) || iv0.en : tg.name, email: iv0 && iv0.email });
-      var dd = await form('送達紀錄', dlForm(CaseCore.dlOf(tg), md0), '儲存', function (el) { return dlOk(el, { doc: dk }); }, dlBind);
+      var isIv = dk.indexOf('iv:') === 0;
+      var dd = await form(isIv ? '送件方式' : '送達紀錄', dlForm(CaseCore.dlOf(tg), md0, isIv), '儲存', function (el) { return dlOk(el, { doc: dk }); }, dlBind);
       return goMail('deliver', dd, dk);
     };
     var meet = async function (v) {
@@ -1049,28 +1183,27 @@
       go('meet', d);
     };
     // 表 4 訪談紀錄（附表 9 訪談問題指引、告知權益與管道、提供／轉介資源：只給 HR 參考）
-    // 錄音／逐字稿、受訪者提供資料可上傳附件；受訪者、訪談人在這裡簽名（受訪者簽名後內容不能再改）
+    // 錄音／逐字稿、受訪者提供資料可上傳附件；按「儲存並預覽」看表 4，在預覽下方簽名（受訪者簽名後內容不能再改）
     var rec4 = function (id) {
       var v = (f.ivs || []).filter(function (x) { return x.id === id; })[0], r = v.rec || {};
-      var sA = sg.indexOf('iv.' + id + '.a') >= 0, sR = sg.indexOf('iv.' + id + '.r') >= 0, lock = sA;
+      var sA = sg.indexOf('iv.' + id + '.a') >= 0, lock = sA;
       var media = (r.media || []).slice(), pfiles = (r.pfiles || []).slice(), local = {};
       var guide = v.role === 'witness' ? null : GUIDE[v.role === 'accused' ? 'B' : 'A'];
       var ntc = c.kind === 'notice', canR = ntc && open && !f.rights, canS = ntc && open;
       var sec = function (t, body) { return '<details style="margin-top:8px"><summary class="small">' + t + '</summary><div class="say" style="margin-top:6px">' + body + '</div></details>'; };
-      var sig = function (k, t, done) { return done ? '<span class="badge gray">' + t + '已簽名</span>' : '<button type="button" class="btn ghost" data-sig="' + k + '">' + t + '簽名</button>'; };
       var html = (lock ? '<p class="fd-due small">受訪者已簽名，紀錄內容不能再修改。</p>' : '') +
         fl('訪談日期', '<input class="input" type="date" id="rDate" value="' + esc(r.date || String(v.when).slice(0, 10)) + '">') +
         fl('開始時間', BM.timeInput('id="rFrom"', r.from || String(v.when).slice(11, 16), { step: 5 })) + fl('結束時間', BM.timeInput('id="rTo"', r.to, { step: 5 })) +
-        fl('錄音／逐字稿', '<div class="att-files" id="rMedia"></div><div class="small muted" style="margin-top:4px">錄音檔（.m4a，25 MB 以內）、語音轉文字檔（.txt）；點檔名可線上聆聽、查看' + (r.file ? '<br>原檔名：' + esc(r.file) : '') + '</div>') +
-        fl('紀錄人', tx('rRecorder', r.recorder || (A.me && A.me.name))) + fl('事前告知', chips('rTold', CL.told, r.told || Object.keys(CL.told), true)) +
+        fl('紀錄人', tx('rRecorder', r.recorder || (A.me && A.me.name))) +
+        fl('錄音／逐字稿', '<div class="att-files" id="rMedia"></div><div class="small muted" style="margin-top:4px">錄音檔（.m4a、.mp3，35 MB 以內）、語音轉文字檔（.txt）、Word、PDF；點檔名可線上聆聽、查看' + (r.file ? '<br>原檔名：' + esc(r.file) : '') + '</div>') +
         sec('告知權益與管道（念給受訪者聽）', rightsBody(c) + (canR ? '<label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="rRights">已告知</label>' : f.rights ? '<p class="cue">已於 ' + ymd(f.rights) + ' 告知</p>' : '')) +
         sec('提供／轉介資源（念給受訪者聽，勾選需要的資源）', resBody(f.res || [], canS)) +
-        '<div style="display:flex;align-items:flex-end;gap:8px"><label class="f" style="flex:1">問答紀錄</label>' + (lock ? '' : '<button type="button" class="btn ghost small" id="rAuto">自動整理</button>') + '</div>' +
+        fl('事前告知', chips('rTold', CL.told, r.told || Object.keys(CL.told), true)) +
+        '<div style="display:flex;align-items:flex-end;gap:8px;margin-bottom:6px"><label class="f" style="flex:1">問答紀錄</label>' + (lock ? '' : '<button type="button" class="btn ghost small" id="rAuto">自動整理</button>') + '</div>' +
         ta('rQa', r.qa || '', 10, '問：\n答：') +
         (guide ? '<details style="margin-top:6px"><summary class="small">表 9 訪談問題指引（HR 參考，不給受訪者）</summary><div class="small" style="margin-top:6px">' + guide.map(function (g, i) { return (i + 1) + '. ' + esc(g); }).join('<br>') + '</div></details>' : '') +
-        fl('受訪者提供資料', tx('rProv', r.provided) + '<div class="att-files" id="rPfiles" style="margin-top:6px"></div>') +
-        fl('簽名', '<div class="btn-row" style="margin-top:0;justify-content:flex-start">' + sig('a', '受訪者', sA) + sig('r', '訪談人', sR) + '</div>');
-      var m = BM.modal('<h2>' + esc('訪談紀錄（表 4）・' + v.name) + '</h2><div class="cf-form">' + html + '</div><div class="btn-row"><button class="btn block" data-ok>' + (lock ? '關閉' : '儲存') + '</button></div>', { wide: true });
+        fl('受訪者提供資料', tx('rProv', r.provided) + '<div class="att-files" id="rPfiles" style="margin-top:6px"></div>');
+      var m = BM.modal('<h2>' + esc('訪談紀錄（表 4）・' + v.name) + '</h2><div class="cf-form">' + html + '</div><div class="btn-row"><button class="btn block" data-ok>' + (lock ? '預覽' : '儲存並預覽') + '</button></div>', { wide: true });
       var el = m.el;
       $('#rQa', el).maxLength = 6000;
       // 受訪者簽名後：紀錄欄位唯讀（念稿裡的勾選仍可用）
@@ -1093,7 +1226,7 @@
           drawF(sel, arr, accept);
         };
       };
-      drawF('#rMedia', media, 'audio/*,.m4a,.mp3,.txt,text/plain');
+      drawF('#rMedia', media, 'audio/*,.m4a,.mp3,.txt,text/plain,.doc,.docx,.pdf,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document');
       drawF('#rPfiles', pfiles, BM.FILE_ACCEPT);
       // 自動整理：讀上傳的語音轉文字檔（.txt），整理後放進問答紀錄，可再修改
       if ($('#rAuto', el)) $('#rAuto', el).onclick = async function () {
@@ -1137,18 +1270,25 @@
       };
       $('[data-ok]', el).onclick = async function () {
         var c2 = await save(); if (!c2) return;
-        m.close(); if (c2 !== c) BM.toast('已儲存'); again();
+        m.close(); if (c2 !== c) BM.toast('已儲存');
+        pv4(c2, id);
       };
-      // 受訪者簽名：先存，再請受訪者看完整份紀錄後在這支手機簽名；訪談人簽名：先存再簽
-      $$('[data-sig]', el).forEach(function (b) {
-        b.onclick = async function () {
-          var c2 = await save(); if (!c2) return;
-          m.close();
-          if (b.dataset.sig === 'a') { if (await readThenSign(c2, { type: 't4', iv: ivById(c2, id) }, v.name)) await doSign(c2, 'iv.' + id + '.a', v.name); }
-          else await doSign(c2, 'iv.' + id + '.r', A.me && A.me.name);
-          A.reopen = 'rec4:' + id; again();
-        };
-      });
+    };
+    // 表 4 預覽：受訪者看完整份紀錄後點簽名欄位簽名；簽過再點可重簽，直到「送出」（ivFin）；返回修改＝回到填寫畫面
+    var pv4 = function (c2, id) {
+      var s2 = c2.sigs || [], iv = ivById(c2, id), ex = [];
+      var hasA = s2.indexOf('iv.' + id + '.a') >= 0, hasR = s2.indexOf('iv.' + id + '.r') >= 0;
+      var sg2 = null, signAt = function (k, who) { return async function () { await doSign(c2, 'iv.' + id + '.' + k, who); A.reopen = 'pv4:' + id; again(); }; };
+      if (!iv.fin) {
+        sg2 = {}; sg2['iv.' + id + '.a'] = signAt('a', iv.name); sg2['iv.' + id + '.r'] = signAt('r', A.me && A.me.name);
+      }
+      ex.push(['返回修改', function () { A.reopen = 'rec4:' + id; again(); }]);
+      if (!iv.fin && hasA && hasR) ex.push(['送出', async function () {
+        if (!await BM.ask('送出後就不能再重簽，確定嗎？', { ok: '送出' })) { A.reopen = 'pv4:' + id; return again(); }
+        await api('caseAct', { id: c.id, act: 'ivFin', ivId: id });
+        BM.toast('訪談紀錄已送出'); again();
+      }, 1]);
+      showDoc(c2, { type: 't4', iv: iv }, ex, sg2);
     };
     $$('[data-k]', box).forEach(function (b) {
       b.onclick = async function () {
@@ -1171,14 +1311,19 @@
           return bindFiles(c, pm.el);
         }
         if (p[0] === 'pr') return showDoc(c, p[1] === 't1' ? { type: 't1', t: c.createdAt } : doc(p[1]));
-        if (p[0] === 'pr3') return showDoc(c, (c.docs || []).filter(function (d) { return d.type === 't3' && d.iv.id === p[1]; })[0], [['送達', function () { dlEdit('iv:' + p[1]); }]]);
+        if (p[0] === 'pr3') return showDoc(c, (c.docs || []).filter(function (d) { return d.type === 't3' && d.iv.id === p[1]; })[0], [['送件方式', function () { dlEdit('iv:' + p[1]); }]]);
         if (p[0] === 'pr4') return showDoc(c, { type: 't4', iv: ivById(c, p[1]) });
+        if (k === 'pr6b') return showDoc(c, Object.assign({}, doc('t6'), { slot: 'dec.rcpt2' }));
+        if (k === 'pv5') return showDoc(c, Object.assign({ type: 't5', process: CaseCore.process(c) }, f.report));
         if (p[0] === 'rec4') return rec4(p[1]);
         if (p[0] === 'ivDel') { if (await BM.ask('刪除這筆訪談？', { ok: '刪除' })) go('ivDel', { ivId: p[1] }); return; }
         if (H[k]) H[k]();
       };
     });
-    if (A.reopen) { var ro = $('[data-k="' + A.reopen + '"]', box); A.reopen = null; if (ro) ro.click(); }
+    if (A.reopen) {
+      var rk = A.reopen, ro = $('[data-k="' + rk + '"]', box); A.reopen = null;
+      if (/^pv4:/.test(rk)) pv4(c, rk.slice(4)); else if (ro) ro.click();
+    }
   }
   // 表 9 訪談問題指引（HR 內部使用）
   var GUIDE = {
@@ -1193,13 +1338,15 @@
   // 在職證明：HR 按「開立」選公司 → 後端當場套範本（舊案件或沒設範本：HR 電腦上的 Claude 製作＝製作中）→ 已備妥 → HR 按「上傳」申請人才看得到
   function renderCert(c) {
     title('<a class="crumb" href="#/apply">申請與通報 ›</a>' + esc(c.no));
-    var R = c.role === 'receiver', d = c.data, res = d.result, dr = R && d.draft, mk = R && !dr && d.making;
+    var R = c.role === 'receiver', d = c.data, res = d.result && d.result.id ? d.result : null, arc = d.result && d.result.archived, dr = R && d.draft, mk = R && !dr && d.making;
     var box = $('#modApply');
     box.innerHTML = '<div class="card" style="max-width:640px"><div class="rh" style="display:flex;gap:10px;align-items:center"><b style="flex:1;font-size:16px">' +
       esc(c.title + (c.applicant ? '・' + c.applicant : '')) + '</b></div>' +
       BM.steps(c.steps) + formView(c) +
       (c.decision ? '<div class="case-dec">' + esc(c.decision) + '</div>' : '') +
       ((res || dr) ? '<div class="att-thumbs" style="margin-top:12px">' + BM.fileThumb(res || dr, 'data-res="1"') + '</div>' : '') +
+      // 每半年存進 Box 後，雲端那份就刪了：只顯示存檔日期
+      (arc ? '<div class="small muted" style="margin-top:12px">' + (R ? '證明已存進 Box 人員資料夾（' + esc(String(arc).replace(/-/g, '/')) + '）。' : '證明已存進 HR 檔案（' + esc(String(arc).replace(/-/g, '/')) + '），需要檔案請洽 HR。') + '</div>' : '') +
       (dr && d.draftNote ? '<div class="small muted">' + esc(d.draftNote) + '</div>' : '') +
       (R && !dr && !mk && c.status === 'submitted' ? (function () { var f = (c.history || []).filter(function (h) { return h.act === 'fail' || h.act === 'make'; }).pop(); return f && f.act === 'fail' ? '<div class="small muted">自動製作失敗：' + esc(f.note) + '</div>' : ''; })() : '') +
       (R && c.status === 'submitted' ? '<div class="btn-row">' +

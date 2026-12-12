@@ -240,7 +240,7 @@
       }
       var plus = function (days) { return new Date(Date.parse(c.createdAt.slice(0, 10)) + days * 86400000).toISOString().slice(0, 10).replace(/-/g, '/'); };
       v.deadlines = role === 'receiver' && c.kind === 'complaint' ? { accept: plus(14), decide: plus(91) } : {};
-      var inner = ['memo', 'protect', 'reg1', 'reg2', 'ivAdd', 'ivDel', 'ivRec', 'resched', 'report', 'reportSend', 'approve', 'disc', 'care', 'will', 'rights', 'res', 'meet', 'medStart', 'medEnd', 'sign'];
+      var inner = ['memo', 'protect', 'reg1', 'reg2', 'ivAdd', 'ivDel', 'ivRec', 'ivFin', 'resched', 'report', 'reportSend', 'approve', 'disc', 'care', 'will', 'rights', 'res', 'meet', 'medStart', 'medEnd', 'sign'];
       v.history = c.history.filter(function (h) { return role === 'receiver' || inner.indexOf(h.act) < 0; })
         .map(function (h) { return { t: h.t, who: h.who, act: h.act, note: role === 'receiver' || ['appeal', 'decide', 'reject', 'withdraw'].indexOf(h.act) >= 0 ? (h.note || '') : '' }; });
       var until = c.kind === 'complaint' ? CaseCore.appealUntil(c) : '';
@@ -372,6 +372,7 @@
     },
     // 自動整理：測試模式不呼叫 Claude，只把逐字稿原文包成問答格式
     caseTidy: function (d) { return { text: '問：（測試模式：正式版由 Claude 整理第 ' + d.part + '/' + d.parts + ' 段）\n答：' + String(d.text || '').slice(0, d.limit || 6000) }; },
+    caseOcr: function (d) { return { data: d.kind === 'notice' ? { knownDate: '2026-12-05', how: 'told', teller: '測試告知人', victim: '測試被害人', actor: '測試行為人', freq: 'frequent', evidence: ['chat', 'other'], story: '（測試模式：正式版由 Claude 讀掃描檔）', will: 'notasked', willOther: '', measures: ['seat'], measureOther: '', avoid: 'no', avoidNote: '', to: 'hr', staffId: 'Justine' } : { method: 'paper', type: 'bully', phone: '0912000000', accused: '測試被申訴人', accusedRole: 'company', period: '2026/11', place: '辦公室', freq: 'long', patterns: ['isolate'], patternOther: '', story: '（測試模式：正式版由 Claude 讀掃描檔）', evidence: ['email'], evidenceNote: '', witness: '', contacted: 'no', contactedNote: '', impact: '3', medical: '', workImpact: '', wants: ['adjust'], wantOther: '', other: '', medConsent: false, to: 'hr', staffId: 'Justine' } }; },
     caseUpload: function (d) { var id = 'cf' + (++caseSeq); CASE_FILES[id] = { name: d.name, mime: d.mimeType, base64: d.base64 }; return { id: id, name: d.name, mime: d.mimeType }; },
     caseFile: function (d) { return CASE_FILES[d.fileId] || fail('測試附件只在上傳的那個分頁看得到'); }
   };
@@ -663,7 +664,17 @@
       s.avatar = 'photo'; s.photo = small; s.photoBig = big.length;
       return meView(s);
     },
-    meInfo: function (d) { var s = userFrom(d.token); if (!s) return authFail(); return JSON.parse(JSON.stringify(infoOf(s))); },
+    meInfo: function (d) { var s = userFrom(d.token); if (!s) return authFail(); var v = JSON.parse(JSON.stringify(infoOf(s))); v.hasSig = !!s.signature; return v; },
+    // 數位簽章（測試：只存在這個分頁）
+    mySignature: function (d) { var s = userFrom(d.token); if (!s) return authFail(); return { png: s.signature || '' }; },
+    saveSignature: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      var p = String(d.png || '');
+      if (p && !/^iVBORw0KGgo/.test(p)) return fail('簽名格式不對');
+      if (p.length > 40000) return fail('簽名檔太大，請重新簽一次');
+      s.signature = p;
+      return { png: p };
+    },
     updateMyContact: function (d) {
       var s = userFrom(d.token); if (!s) return authFail();
       var x = infoOf(s);

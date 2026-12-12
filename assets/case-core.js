@@ -66,7 +66,8 @@ var CaseCore = (function () {
   function closed(c) { return c.status === 'closed' || c.status === 'rejected'; }
 
   // ---------------- 送達（表 2、3、6） ----------------
-  // dl：有勾的方式才有 key；{ site:{date}, email:{to:[...], date, sent}, mail:{no, date}, hand:{date} }。舊資料只有 via（單選）
+  // dl：有勾的方式才有 key；{ site:{date}, email:{to:[...], date, sent}, mail:{no, date}, hand:{date, how} }。舊資料只有 via（單選）
+  // hand.how（訪談通知書）：face 當面簽收（在受理人手機上簽）、paper 紙本簽收（簽好的紙本掃描後「匯入簽收」）
   var EMAIL_RE = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/;
   function dlOf(x) {
     if (!x) return {};
@@ -100,6 +101,7 @@ var CaseCore = (function () {
         }
       }
       if (k === 'mail') y.no = txt(x.no, 40);
+      if (k === 'hand' && x.how === 'paper') y.how = 'paper';
       o[k] = y;
     });
     need(keys(o).length, '請選擇送達方式');
@@ -114,7 +116,7 @@ var CaseCore = (function () {
   }
   function dlText(dl) {
     return keys(L.via).filter(function (k) { return dl[k]; }).map(function (k) {
-      var x = dl[k]; return L.via[k] + (x.date ? ' ' + md(x.date) : '') + (x.no ? '（' + x.no + '）' : '');
+      var x = dl[k]; return L.via[k] + (k === 'hand' && x.how === 'paper' ? '（紙本簽收）' : '') + (x.date ? ' ' + md(x.date) : '') + (x.no ? '（' + x.no + '）' : '');
     }).join('・');
   }
   function willText(f, d) {
@@ -197,7 +199,8 @@ var CaseCore = (function () {
   // role：receiver／applicant／party；me：{ id }；gmId：總經理的員編
   function canSign(c, slot, role, me, gmId) {
     var f = flow(c), m = /^iv\.(\w+)\.(rcpt|a|r)$/.exec(slot), iv = m && ivOf(c, m[1]);
-    if (f.sig[slot]) return false;
+    // 表 4 的受訪者、訪談人簽名：送出前可以重簽
+    if (f.sig[slot] && !(iv && m[2] !== 'rcpt' && !iv.fin)) return false;
     // 紙本匯入：表 1 的簽名在紙本上
     if (slot === 'rec.a') return !f.paper && (role === 'receiver' || role === 'applicant');
     if (slot === 'rec.r') return !f.paper && role === 'receiver';
@@ -211,8 +214,9 @@ var CaseCore = (function () {
       return f.report.approver === 'gm' ? !!(me && me.id === gmId) : role === 'receiver';
     }
     if (iv) {
-      if (m[2] === 'rcpt') return (me && iv.staffId && me.id === iv.staffId) || role === 'receiver';
-      return role === 'receiver' && !!iv.rec; // 表 4：訪談後在受理人手機上簽
+      // 受理人代簽收：親自交付且選「當面簽收」；「紙本簽收」改用匯入簽收
+      if (m[2] === 'rcpt') { var hd = dlOf(iv).hand; return (me && iv.staffId && me.id === iv.staffId) || (role === 'receiver' && !!hd && hd.how !== 'paper'); }
+      return role === 'receiver' && !!iv.rec && !iv.fin; // 表 4：訪談後在受理人手機上簽；送出後不能再簽
     }
     return false;
   }
@@ -236,7 +240,7 @@ var CaseCore = (function () {
     if (role !== 'party' && f.accept) out.push({ type: 't2', ok: f.accept.ok, reasons: f.accept.reasons || [], note: f.accept.note || '', t: f.accept.t, dl: dlv(f.accept), filed: D0(c), slot: 'acc.rcpt' });
     if (role !== 'party' && f.extend) out.push({ type: 'ext', t: f.extend.t, note: f.extend.note, due: decideDue(c) });
     f.ivs.forEach(function (iv) {
-      if (mine(iv)) out.push({ type: 't3', iv: { id: iv.id, name: iv.name, role: iv.role, when: iv.when, place: iv.place, by: iv.by, resched: iv.resched || null }, t: iv.t, dl: dlv(iv), slot: 'iv.' + iv.id + '.rcpt' });
+      if (mine(iv)) out.push({ type: 't3', iv: { id: iv.id, name: iv.name, role: iv.role, when: iv.when, place: iv.place, by: iv.by, resched: iv.resched || null }, t: iv.t, dl: dlv(iv), slot: 'iv.' + iv.id + '.rcpt', scan: iv.scan || null });
     });
     var isGm = me && me.id === gmId;
     if (f.report && f.report.sent && (role === 'receiver' || (f.report.approver === 'gm' && isGm))) out.push(Object.assign({ type: 't5', process: process(c) }, f.report));
@@ -322,6 +326,14 @@ var CaseCore = (function () {
       f.ivs.push({ id: id, staffId: sid, name: nm, role: role, when: p.when, place: txt(p.place, 60), by: txt(p.by, 40) || ctx.me.en, t: now, dl: dl });
       note = L.ivRole[role] + ' ' + nm + ' ' + p.when.replace('T', ' ');
       if (sid) out.notify.push({ to: sid, text: '📅 您有一份訪談通知（' + c.no + '），請到「申請與通報」查看並簽收。' });
+    } else if (a === 'ivScan') {
+      // 紙本簽收：匯入收受人簽好的訪談通知書掃描檔，取代系統上的通知書，算已簽收（可重新匯入）
+      var sv = ivAt(p.ivId), shd = dlOf(sv).hand; need(R, '只有受理人可以匯入');
+      need(shd && shd.how === 'paper', '送件方式要選「親自交付・紙本簽收」才能匯入簽收');
+      var sf = files([p.file])[0]; need(sf, '請上傳簽收後的掃描檔');
+      sv.scan = { id: sf.id, name: sf.name, mime: sf.mime, t: now };
+      f.sig['iv.' + sv.id + '.rcpt'] = { t: now, by: ctx.me.en, paper: sf.id };
+      note = sv.name + ' 紙本簽收';
     } else if (a === 'ivDel') {
       var dv = ivAt(p.ivId); need(R && !dv.rec, '已有訪談紀錄，不能刪除');
       f.ivs = f.ivs.filter(function (v) { return v !== dv; }); delete f.sig['iv.' + dv.id + '.rcpt'];
@@ -331,6 +343,12 @@ var CaseCore = (function () {
       need(/^\d{4}-\d{2}-\d{2}$/.test(String(p.date || '')), '請選擇訪談日期');
       need(txt(p.qa, 6000), '請填寫問答紀錄');
       rv.rec = { date: p.date, from: txt(p.from, 5), to: txt(p.to, 5), file: txt(p.file, 80), told: picks(p.told, L.told), qa: txt(p.qa, 6000), provided: txt(p.provided, 500), media: files(p.media), pfiles: files(p.pfiles), recorder: txt(p.recorder, 40) || ctx.me.en, t: now };
+    } else if (a === 'ivFin') {
+      // 表 4 送出：兩人都簽名後鎖定，之後不能重簽
+      var fv = ivAt(p.ivId); need(R, '只有受理人可以儲存');
+      need(fv.rec && f.sig['iv.' + fv.id + '.a'] && f.sig['iv.' + fv.id + '.r'], '受訪者和訪談人都簽名後才能送出');
+      need(!fv.fin, '已經送出');
+      fv.fin = now; note = fv.name;
     } else if (a === 'resched') {
       var sv = ivAt(p.ivId); need(ctx.me && sv.staffId === ctx.me.id, '找不到這筆訪談');
       need(txt(p.note, 200), '請填寫方便的時間');
@@ -440,7 +458,7 @@ var CaseCore = (function () {
 
   return {
     L: L, SIG: SIG, keys: keys, dlOf: dlOf, cleanDl: cleanDl, dlTarget: dlTarget, dlText: dlText, willText: willText, addDays: addDays, addMonths: addMonths, addWorkdays: addWorkdays, flow: flow, rows: rows, steps: steps,
-    canSign: canSign, sigVisible: sigVisible, docs: docs, act: act, isParty: isParty, partyInfo: partyInfo, applicantPending: applicantPending,
+    canSign: canSign, sigVisible: sigVisible, docs: docs, process: process, act: act, isParty: isParty, partyInfo: partyInfo, applicantPending: applicantPending,
     fromNotice: fromNotice, view: view, appealUntil: appealUntil, decideDue: decideDue
   };
 })();

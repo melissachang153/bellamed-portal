@@ -514,6 +514,8 @@
       kv('上次健檢', ymdSlash(d.healthLast)) + kv('下次建議', ymdSlash(next)) :
       '<div class="me-kv-r"><span class="k">狀態</span><span class="v">' + DASH + '</span></div>' + kv('上次健檢', '尚無紀錄');
     $$('[data-ed]', a).forEach(function (b) { b.onclick = function () { openContact(box, b.dataset.ed, d); }; });
+    var sg = $('#meSigSum', box);
+    if (sg) sg.textContent = d.hasSig ? '已建立' : '未建立';
   }
   // 私人手機：必填；「公開」關掉的話，通訊錄上只有管理員看得到
   function openContact(box, field, d) {
@@ -556,11 +558,13 @@
       '<div class="me-sec">健檢紀錄</div><div class="card me-kv" id="meHealth"></div>' +
       '<div class="me-sec">設定</div><div class="card me-rows">' +
       (canRemind ? '<button type="button" class="menu-row" id="meRemind">打卡提醒<span class="r"><span id="meRemindSum">' + esc(BM.remind.summary(BM.store('remind'))) + '</span> ›</span></button>' : '') +
+      '<button type="button" class="menu-row" id="meSig">數位簽章<span class="r"><span id="meSigSum"></span> ›</span></button>' +
       '<button type="button" class="menu-row" id="mePw">修改密碼<span class="r">›</span></button></div>' +
       '<div class="btn-row"><button class="btn danger block" id="mOut">登出</button></div>';
     BM.swr('meInfo', function () { return BM.api('meInfo', { token: token() }); }, function (d) { drawMeInfo(box, d); }, { mem: true });
     $('#meAva').onclick = function () { openAvatar(box); };
     $('#mePw').onclick = openPassword;
+    $('#meSig').onclick = function () { openSignature(box); };
     if (canRemind) {
       var sum = function (r) { var e = $('#meRemindSum'); if (e) e.textContent = BM.remind.summary(r); };
       $('#meRemind').onclick = function () { BM.remind.open(sum); };
@@ -568,6 +572,83 @@
     }
     $('#mOut').onclick = async function () { if (await BM.ask('確定要登出？', { ok: '登出' })) BM.logout(); };
   }
+  // ---------------- 數位簽章：本人的手寫簽名；簽在文件上時下方加灰字「日期數位簽章」 ----------------
+  // 只存在這次開網頁的記憶體（不存進手機）；後端只回傳本人自己的
+  function getMySig() {
+    var v = BM.memCached('mySig');
+    if (v !== null) return Promise.resolve(v);
+    return BM.api('mySignature', { token: token() }).then(function (r) { BM.memCache('mySig', r.png || ''); return r.png || ''; });
+  }
+  function loadImg(src) {
+    return new Promise(function (ok, no) { var im = new Image(); im.onload = function () { ok(im); }; im.onerror = function () { no(new Error('簽名讀不出來')); }; im.src = src; });
+  }
+  // 手簽板的圖縮到最寬 600、最高 160，存成 PNG（base64）
+  function shrinkSig(url) {
+    return loadImg(url).then(function (im) {
+      var k = Math.min(1, 600 / im.width, 160 / im.height), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      return c.toDataURL('image/png').split(',')[1];
+    });
+  }
+  // 簽名＋下方灰字（例：2026-12-12數位簽章），回傳 PNG data URL
+  function sigStamp(b64, date) {
+    return loadImg('data:image/png;base64,' + b64).then(function (im) {
+      var k = Math.min(80 / im.height, 480 / im.width), w = Math.round(im.width * k), h = Math.round(im.height * k);
+      var txt = date + '數位簽章', fs = 15, c = document.createElement('canvas'), g = c.getContext('2d');
+      g.font = fs + 'px sans-serif';
+      c.width = Math.max(w, Math.ceil(g.measureText(txt).width)) + 8; c.height = h + 5 + fs + 4;
+      g = c.getContext('2d');
+      g.drawImage(im, Math.round((c.width - w) / 2), 0, w, h);
+      g.font = fs + 'px sans-serif'; g.fillStyle = '#8a918e'; g.textAlign = 'center'; g.textBaseline = 'top';
+      g.fillText(txt, c.width / 2, h + 5);
+      return c.toDataURL('image/png');
+    });
+  }
+  function setHasSig(on) {
+    var d = BM.memCached('meInfo');
+    if (d) { d.hasSig = on; BM.memCache('meInfo', d); }
+    var e = $('#meSigSum'); if (e) e.textContent = on ? '已建立' : '未建立';
+  }
+  function openSignature(box) {
+    var me = P.me;
+    var m = BM.modal('<h2>數位簽章</h2><div id="sgBody"><div class="muted small">讀取中…</div></div>');
+    var save = async function (b64) {
+      var r = await BM.run(function () { return BM.api('saveSignature', { token: token(), png: b64 }); });
+      BM.memCache('mySig', r.png || '');
+      setHasSig(!!r.png);
+      return r.png || '';
+    };
+    var paint = async function (png) {
+      var b = $('#sgBody', m.el);
+      if (!b) return;
+      b.innerHTML = png ? '<div class="sg-prev"><img src="' + await sigStamp(png, BM.today()) + '" alt="數位簽章"></div>' +
+        '<div class="btn-row pv-btns two"><button type="button" class="btn ghost" id="sgNew">重新簽名</button><button type="button" class="btn danger ghost" id="sgDel">刪除</button></div>' :
+        '<div class="btn-row"><button type="button" class="btn block" id="sgNew">建立手寫簽名</button></div>';
+      $('#sgNew', b).onclick = async function () {
+        if (!BM.sigPad) return BM.toast('簽名板讀取失敗，請重新整理', true);
+        var url = await BM.sigPad('數位簽章', me.cname || me.name);
+        if (!url) return;
+        paint(await save(await shrinkSig(url)));
+        BM.toast('數位簽章已儲存');
+      };
+      if ($('#sgDel', b)) $('#sgDel', b).onclick = async function () {
+        if (!await BM.ask('刪除數位簽章？\n已經簽好的文件不受影響。', { ok: '刪除' })) return;
+        paint(await save(''));
+        BM.toast('已刪除');
+      };
+    };
+    getMySig().then(paint).catch(function (e) {
+      if (e.auth) return BM.onAuthFail();
+      var b = $('#sgBody', m.el); if (b) b.innerHTML = '<div class="muted small">讀取失敗：' + esc(e.message) + '</div>';
+    });
+  }
+  // 要簽名時（只有本人簽自己的欄位才會呼叫）：回傳今天的數位簽章圖（簽名＋灰字），沒建立就回傳空字串
+  BM.digitalStamp = function () {
+    return getMySig().catch(function () { return ''; }).then(function (png) {
+      return png ? sigStamp(png, BM.today()).catch(function () { return ''; }) : '';
+    });
+  };
   function showMe(me2, box) {
     P.me = me2; BM.store('staff', me2); BM.cache('portal', P);
     drawFrame();
