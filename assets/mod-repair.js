@@ -300,7 +300,7 @@
     };
     var pair = sec(SECS[2]) + sec(SECS[3]);
     var detail = sec(SECS[0]) + sec(SECS[1]) + (pair ? '<div class="rp-pair">' + pair + '</div>' : '') + SECS.slice(4).map(sec).join('');
-    box.innerHTML = '<div class="card rp-head"><div class="rp-chip">' + chip(v) + '</div>' +
+    box.innerHTML = '<div class="card rp-head">' + // 流程圖上方不顯示狀態（Melissa 2026/12/12）；列表的狀態照舊
       BM.steps(v.steps) +
       '<div class="rp-people"><span><small>填寫人</small>' + esc(v.reporter || '—') + '</span><span><small>業務</small>' + esc(v.sales || v.reporter || '—') + '</span></div></div>' +
       // 業務回報醫院發票（開給醫院的發票，和美敦力的報價單無關）

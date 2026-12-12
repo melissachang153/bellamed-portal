@@ -27,7 +27,7 @@ var CaseCore = (function () {
     protect: { seat: '調整座位', shift: '錯開班表', report: '暫時改變匯報對象', meet: '避免單獨相處的會議', client: '調整拜訪客戶安排', resource: '提供或轉介諮詢資源', none: '申訴人表示暫不需要' },
     reject: { notbully: '非屬職業安全衛生法第 22 條之 1 所稱職場霸凌事項', nocontent: '無具體之內容', noname: '未具真實姓名或足以辨別身分之資訊', done: '同一事件已不受理或已作成終局實體處理', withdrawn: '已撤回申訴', expired: '已逾申訴期限' },
     via: { site: '公司系統', email: 'Email', mail: '掛號郵寄', hand: '親自交付' },
-    ivRole: { applicant: '申訴人', accused: '被申訴人', witness: '關係人／證人' },
+    ivRole: { applicant: '申訴人', accused: '被申訴人', witness: '關係人／證人', unknown: '尚不明確' },
     told: { purpose: '調查目的', secret: '保密義務', norec: '不得自行錄音錄影', noretal: '禁止報復', avoid: '迴避權利' },
     yesno: { yes: '是', no: '否' },
     result: { yes: '申訴成立', no: '申訴不成立', malicious: '經證實申訴人惡意虛構事實' },
@@ -40,6 +40,10 @@ var CaseCore = (function () {
   function pick(v, m) { return m.hasOwnProperty(v) ? v : ''; }
   function picks(a, m) { return (Array.isArray(a) ? a : []).filter(function (v) { return m.hasOwnProperty(v); }); }
   function need(c, msg) { if (!c) throw new Error(msg); }
+  // 附件清單（上傳後後端回傳的 { id, name, mime }），最多 10 個
+  function files(a) {
+    return (Array.isArray(a) ? a : []).slice(0, 10).map(function (x) { return { id: String(x && x.id || '').replace(/[^\w-]/g, '').slice(0, 80), name: txt(x && x.name, 80), mime: txt(x && x.mime, 60) }; }).filter(function (x) { return x.id; });
+  }
 
   function flow(c) {
     var d = c.data || (c.data = {});
@@ -325,8 +329,8 @@ var CaseCore = (function () {
       var rv = ivAt(p.ivId); need(R, '只有受理人可以填寫');
       need(!f.sig['iv.' + rv.id + '.a'], '受訪者已簽名，不能再修改');
       need(/^\d{4}-\d{2}-\d{2}$/.test(String(p.date || '')), '請選擇訪談日期');
-      need(txt(p.qa, 3000), '請填寫問答紀錄');
-      rv.rec = { date: p.date, from: txt(p.from, 5), to: txt(p.to, 5), file: txt(p.file, 80), told: picks(p.told, L.told), qa: txt(p.qa, 3000), provided: txt(p.provided, 500), recorder: txt(p.recorder, 40) || ctx.me.en, t: now };
+      need(txt(p.qa, 6000), '請填寫問答紀錄');
+      rv.rec = { date: p.date, from: txt(p.from, 5), to: txt(p.to, 5), file: txt(p.file, 80), told: picks(p.told, L.told), qa: txt(p.qa, 6000), provided: txt(p.provided, 500), media: files(p.media), pfiles: files(p.pfiles), recorder: txt(p.recorder, 40) || ctx.me.en, t: now };
     } else if (a === 'resched') {
       var sv = ivAt(p.ivId); need(ctx.me && sv.staffId === ctx.me.id, '找不到這筆訪談');
       need(txt(p.note, 200), '請填寫方便的時間');

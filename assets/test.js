@@ -254,6 +254,12 @@
       var kind = d.kind === 'notice' ? 'notice' : d.kind === 'cert' ? 'cert' : 'complaint', to = d.to === 'gm' && kind !== 'cert' ? 'gm' : 'hr';
       if (receiverEn(to).toLowerCase() === s.en.toLowerCase()) return fail('受理人不能是自己，請改選另一位');
       if (kind !== 'cert' && !d.sig) return fail('請先簽名');
+      if (kind === 'cert') {
+        var cd = d.data || {};
+        if (!/^[A-Z][1289]\d{8}$/.test(String(cd.idNo || ''))) return fail('身分證字號不正確');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(cd.birth || ''))) return fail('出生日期不正確');
+        if (!String(cd.title || '').trim()) return fail('請填寫職稱');
+      }
       var prefix = kind === 'notice' ? 'KN' : kind === 'cert' ? 'CE' : d.data.type === 'harass' ? 'SH' : 'BL';
       var n = CASES.filter(function (c) { return c.no.indexOf(prefix) === 0; }).length + 1;
       var c = { id: 'case' + (++caseSeq), no: prefix + '-' + today().slice(0, 4) + '-' + ('0' + n).slice(-2) + '（測試）', kind: kind, en: s.en, staffId: s.en, to: to,
@@ -269,14 +275,13 @@
       var c = CASES.filter(function (x) { return x.id === d.id; })[0], role = c && caseRole(c, s);
       if (!role) return fail('找不到這個案件');
       if (c.kind === 'cert') {
-        // 測試模式沒有電腦上的 Claude：按「開立」直接放一份測試用 PDF，變成「已備妥」
+        // 測試模式不會真的套範本：按「開立」直接放一份測試用 PDF，變成「已備妥」（正式版由後端當場套 Google 文件範本）
         if (d.act === 'make') {
           var fid = 'cf' + (++caseSeq);
           CASE_FILES[fid] = { name: '在職證明（測試）.pdf', mime: 'application/pdf', base64: TEST_PDF };
           c.data.draft = { id: fid, name: '在職證明 - ' + (d.company || '寶漾') + c.en + '（測試）.pdf', mime: 'application/pdf' };
-          BM.toast('（測試）正式版會由 HR 電腦上的 Claude 製作，約 5 分鐘後變「已備妥」');
-        } else if (d.act === 'issue') { c.data.result = d.file || c.data.draft; delete c.data.draft; c.status = 'closed'; }
-        else if (d.act === 'reject') { c.status = 'rejected'; c.decision = d.note; }
+        } else if (d.act === 'issue') { c.data.result = d.file || c.data.draft; delete c.data.draft; c.status = 'closed'; delete c.data.idNo; delete c.data.birth; }
+        else if (d.act === 'reject') { c.status = 'rejected'; c.decision = d.note; delete c.data.idNo; delete c.data.birth; }
         c.history.push({ t: stamp(), who: s.en, act: d.act, note: d.act === 'make' ? (d.company || '寶漾') : (d.note || '') });
         saveCases();
         return CASE_H.caseGet(d);
@@ -365,6 +370,8 @@
       sigList(c, role, { id: s.en }).forEach(function (k) { out[k] = SIGS[f.sig[k].f] || ''; });
       return out;
     },
+    // 自動整理：測試模式不呼叫 Claude，只把逐字稿原文包成問答格式
+    caseTidy: function (d) { return { text: '問：（測試模式：正式版由 Claude 整理第 ' + d.part + '/' + d.parts + ' 段）\n答：' + String(d.text || '').slice(0, d.limit || 6000) }; },
     caseUpload: function (d) { var id = 'cf' + (++caseSeq); CASE_FILES[id] = { name: d.name, mime: d.mimeType, base64: d.base64 }; return { id: id, name: d.name, mime: d.mimeType }; },
     caseFile: function (d) { return CASE_FILES[d.fileId] || fail('測試附件只在上傳的那個分頁看得到'); }
   };

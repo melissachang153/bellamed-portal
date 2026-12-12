@@ -265,7 +265,7 @@ var BM = (function () {
   }
 
   // ---- 版本與問題回報 ----
-  var VERSION = '2.15.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
+  var VERSION = '2.16.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
   var UPDATED = '2026/12/11';
 
   function footer(pageName, whoFn) {
@@ -389,7 +389,8 @@ var BM = (function () {
   var EXT_MIME = {
     pdf: 'application/pdf', doc: 'application/msword', xls: 'application/vnd.ms-excel',
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    m4a: 'audio/mp4', mp3: 'audio/mpeg', txt: 'text/plain'
   };
   function mimeOf(file) {
     var ext = String(file.name || '').split('.').pop().toLowerCase();
@@ -401,6 +402,8 @@ var BM = (function () {
     if (/pdf/.test(m) || /\.pdf$/.test(n)) return { k: 'pdf', tag: 'PDF', name: 'PDF' };
     if (/word|msword/.test(m) || /\.docx?$/.test(n)) return { k: 'word', tag: 'W', name: 'Word' };
     if (/excel|spreadsheet/.test(m) || /\.xlsx?$/.test(n)) return { k: 'excel', tag: 'X', name: 'Excel' };
+    if (/^audio\//.test(m) || /\.(m4a|mp3)$/.test(n)) return { k: 'file', tag: '錄音', name: '錄音' };
+    if (/^text\/plain/.test(m) || /\.txt$/.test(n)) return { k: 'file', tag: 'TXT', name: '文字檔' };
     return { k: 'file', tag: '檔案', name: '檔案' };
   }
   // 縮圖按鈕（attr 例如 'data-fid="..."'）
@@ -408,6 +411,11 @@ var BM = (function () {
     var t = fileKind(f);
     return '<button type="button" class="att-th k-' + t.k + (t.k === 'img' ? ' img' : '') + '" ' + attr + '>' +
       (t.tag ? '<i>' + t.tag + '</i>' : '') + '<small>' + esc(f.name) + '</small></button>';
+  }
+  function txtDecode(buf) {
+    var u = new TextDecoder('utf-8').decode(buf);
+    if (u.indexOf('\uFFFD') >= 0) { try { return new TextDecoder('big5').decode(buf); } catch (e) { } }
+    return u.replace(/^\uFEFF/, '');
   }
   function b64Blob(x) {
     var bin = atob(x.base64), arr = new Uint8Array(bin.length);
@@ -441,23 +449,29 @@ var BM = (function () {
     if (/\.docx$/.test(n) || /wordprocessingml/.test(m)) return 'docx';
     if (/\.xlsx$/.test(n) || /spreadsheetml/.test(m)) return 'xlsx';
     if (/\.xls$/.test(n) || /vnd\.ms-excel/.test(m)) return 'xls';
+    if (/^audio\//.test(m) || /\.(m4a|mp3)$/.test(n)) return 'audio';
+    if (/^text\/plain/.test(m) || /\.txt$/.test(n)) return 'txt';
     return '';
   }
   // blob：檔案內容；opts.noDownload：不顯示「下載」（例如還沒送出的本機檔案）
   function showFile(blob, name, opts) {
     opts = opts || {};
-    var t = pvType(name, blob.type), url = t === 'img' ? URL.createObjectURL(blob) : null, stop = null, closed = false;
+    var t = pvType(name, blob.type), url = t === 'img' || t === 'audio' ? URL.createObjectURL(blob) : null, stop = null, closed = false;
+    var direct = t === 'img' || t === 'audio' || t === 'txt';
     var NONE = '<div class="pv-none">格式無法預覽</div>';
     var m = modal('<h2 class="pv-name">' + esc(name) + '</h2>' +
-      '<div class="pv-body' + (t && t !== 'img' ? ' pv-' + (t === 'xls' ? 'xlsx' : t) : '') + '">' +
-      (t === 'img' ? '<img src="' + url + '" alt="">' : t ? '<div class="pv-wait"></div>' : NONE) + '</div>' +
+      '<div class="pv-body' + (t && !direct ? ' pv-' + (t === 'xls' ? 'xlsx' : t) : '') + '">' +
+      (t === 'img' ? '<img src="' + url + '" alt="">' : t === 'audio' ? '<audio controls preload="metadata" src="' + url + '" style="width:100%;display:block;margin:20px 0"></audio>' :
+        t === 'txt' ? '<pre class="pv-txt" style="white-space:pre-wrap;margin:0;padding:8px;font-size:14px;line-height:1.7;font-family:inherit;background:#fff;border-radius:8px"></pre>' : t ? '<div class="pv-wait"></div>' : NONE) + '</div>' +
       '<div class="btn-row pv-btns two">' + (opts.noDownload ? '' : '<button class="btn" data-dl>下載</button>') +
       '<button class="btn ghost" data-x>關閉</button></div>',
       { wide: true, onClose: function () { closed = true; if (url) URL.revokeObjectURL(url); if (stop) { try { stop(); } catch (e) { } } } });
     var dl = m.el.querySelector('[data-dl]'), body = m.el.querySelector('.pv-body');
     if (dl) dl.onclick = function () { saveBlob(blob, name); };
     m.el.querySelector('[data-x]').onclick = m.close;
-    if (t && t !== 'img') loadPreview().then(function (P) {
+    // 逐字稿（.txt）：UTF-8 讀不出來（亂碼）時改用 Big5
+    if (t === 'txt') blob.arrayBuffer().then(function (buf) { if (!closed) body.querySelector('.pv-txt').textContent = txtDecode(buf); });
+    if (t && !direct) loadPreview().then(function (P) {
       if (closed) return;
       return P.render(t, blob, body).then(function (s) { if (closed) { if (s) s(); } else stop = s; });
     }).catch(function () { if (!closed) { body.className = 'pv-body'; body.innerHTML = NONE; } });
@@ -668,7 +682,7 @@ var BM = (function () {
 
   return {
     timeInput: timeInput, useWheel: useWheel,
-    steps: steps, FILE_ACCEPT: FILE_ACCEPT, mimeOf: mimeOf, fileKind: fileKind, fileThumb: fileThumb, openFile: openFile, previewFile: previewFile, keepLocal: keepLocal, fileChip: fileChip, bindChips: bindChips, b64Blob: b64Blob,
+    steps: steps, FILE_ACCEPT: FILE_ACCEPT, mimeOf: mimeOf, fileKind: fileKind, fileThumb: fileThumb, openFile: openFile, previewFile: previewFile, txtDecode: txtDecode, keepLocal: keepLocal, fileChip: fileChip, bindChips: bindChips, b64Blob: b64Blob,
     healthNext: healthNext, fmtPhone: fmtPhone, readStack: readStack,
     fileGet: fileGet, fileSrc: fileSrc, memCache: memSet, memCached: memGet, warm: warm,
     VERSION: VERSION, UPDATED: UPDATED, footer: footer, cache: cache, cached: cached, clearCache: clearCache, swr: swr,
