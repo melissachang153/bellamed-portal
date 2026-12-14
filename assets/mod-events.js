@@ -89,13 +89,42 @@
     m.el.querySelector('#erSave').onclick = async function () {
       var sessions = [];
       m.el.querySelectorAll('.chk input:checked').forEach(function (i) { var p = i.dataset.k.split('|'); sessions.push({ date: p[0], session: p[1] }); });
-      S.events = await BM.run(function () { return BM.api('editRecord', { token: token(), eventId: e.id, sessions: sessions }); });
-      BM.cache('ev_' + myKey(), S.events);
-      Object.keys(localStorage).forEach(function (k) { if (k.indexOf('rec_') >= 0) try { localStorage.removeItem(k); } catch (x) { } });
-      BM.toast('已儲存');
       m.close();
-      renderEvents();
+      saveEv('修改參加紀錄', '已儲存', e, sessions, 'editRecord');
     };
+  }
+  // 報名、修改紀錄：先在畫面上生效、關掉視窗，背景送出；名額已滿等失敗就還原並提示
+  function saveEv(what, ok, e, sessions, action, after) {
+    var k = 'ev_' + myKey(), old = S.events;
+    var redraw = function () {
+      if (after) return after();
+      if (!alive() || S.tab !== 'events') return;
+      if (S.me.admin) { if (BM.admin && BM.admin.events && BM.admin.events.redraw) BM.admin.events.redraw(); } else renderEvents();
+    };
+    BM.save({
+      what: what + '（' + e.name + '）', ok: ok, key: 'ev_' + e.id,
+      apply: function () {
+        S.events = old.map(function (x) {
+          if (x.id !== e.id) return x;
+          var y = JSON.parse(JSON.stringify(x)), names = {};
+          y.mine = sessions.map(function (s) { return s.date + '|' + s.session; });
+          y.registrants = (y.registrants || []).filter(function (r) { return r.name !== S.me.name; })
+            .concat(sessions.map(function (s) { return { name: S.me.name, date: s.date, session: s.session }; }));
+          y.registrants.forEach(function (r) { names[r.name] = 1; });
+          y.peopleCount = Object.keys(names).length;
+          return y;
+        });
+        BM.cache(k, S.events); redraw();
+        return function () { S.events = old; BM.cache(k, old); redraw(); };
+      },
+      send: function () { return BM.api(action, { token: token(), eventId: e.id, sessions: sessions }); },
+      done: function (evs) {
+        S.events = evs; BM.cache(k, evs);
+        BM.quietApply(redraw, 'events');
+        var y = String((e.dates || [])[0] || BM.today()).slice(0, 4);
+        if (canSee('records')) BM.refresh('rec_' + myKey() + '_' + y, function () { return BM.api('records', { token: token(), year: y }); });
+      }
+    });
   }
 
   function evCard(e) {
@@ -220,11 +249,8 @@
         var p = i.dataset.k.split('|');
         sessions.push({ date: p[0], session: p[1] });
       });
-      S.events = await BM.run(function () { return BM.api('register', { token: token(), eventId: e.id, sessions: sessions }); });
-      BM.cache('ev_' + myKey(), S.events);
-      BM.toast('已儲存報名');
       m.close();
-      if (after) after(); else renderEvents();
+      saveEv('報名', '已儲存報名', e, sessions, 'register', after);
     };
   }
 
@@ -243,7 +269,7 @@
           '</tbody></table></div>' : '<div class="card empty">—</div>');
       $('#hisYear').onchange = function () { renderHistory(this.value); };
     };
-    if (BM.cached(key) === null) box.innerHTML = '<div class="card empty">讀取中…</div>';
+    if (BM.cached(key) === null) box.innerHTML = BM.skel();
     BM.swr(key, function () { return BM.api('eventHistory', { token: token(), year: year || '' }); }, draw);
   }
 

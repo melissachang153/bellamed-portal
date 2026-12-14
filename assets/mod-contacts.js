@@ -29,10 +29,8 @@
 
   function mount(root, me) {
     C.me = me;
-    root.innerHTML = '<div id="modContacts"><div class="card empty">讀取中…</div></div>';
-    var c = BM.cached('contacts');
-    if (c) { C.data = c; draw(); }
-    api('contactsList', {}, { silent: !!c }).then(function (d) { BM.cache('contacts', d); C.data = d; if (alive()) draw(); });
+    root.innerHTML = '<div id="modContacts">' + BM.skel() + '</div>';
+    BM.swr('contacts', function () { return BM.api('contactsList', { token: token() }); }, function (d) { C.data = d; draw(); });
   }
   function draw() {
     var box = $('#modContacts');
@@ -80,7 +78,20 @@
       };
     });
   }
-  function after(d) { BM.cache('contacts', d); C.data = d; BM.toast('已儲存'); if (alive()) draw(); }
+  function put(d) { BM.cache('contacts', d); C.data = d; if (alive()) draw(); }
+  var digits = function (v) { return String(v || '').replace(/[\s\-()]/g, ''); };
+  // 先在畫面上改好，背景送出；失敗就還原
+  function saveC(what, mutate, send) {
+    var old = C.data, nx = JSON.parse(JSON.stringify(old));
+    mutate(nx);
+    BM.save({
+      what: what,
+      apply: function () { put(nx); return function () { put(old); }; },
+      send: send,
+      done: function (d) { BM.cache('contacts', d); C.data = d; if (alive()) BM.quietApply(draw, 'contacts'); }
+    });
+  }
+  function person(d, id) { return d.people.filter(function (x) { return x.id === id; })[0] || {}; }
   function pubBox(on) {
     return '<label class="chk' + (on ? ' on' : '') + '" style="margin-top:6px"><input type="checkbox" id="cPub"' + (on ? ' checked' : '') + '>公開</label>';
   }
@@ -107,9 +118,10 @@
       var v = $('#cMob', r).value.trim();
       if (!v) return BM.toast('請填寫私人手機', true);
       if (!mobileOk(v)) return BM.toast('手機號碼格式：09 開頭共 10 碼', true);
-      await api('updateMyContact', { phoneMobile: v, mobilePublic: $('#cPub', r).checked });
+      var pub = $('#cPub', r).checked;
       m.close();
-      api('contactsList').then(after);
+      saveC('私人手機', function (d) { var x = person(d, p.id); x.phoneMobile = digits(v); x.mobilePublic = pub; },
+        function () { return BM.api('updateMyContact', { token: token(), phoneMobile: v, mobilePublic: pub }).then(function () { return BM.api('contactsList', { token: token() }); }); });
     };
   }
   // 管理員：改這個人的全部欄位（寫回人員主檔）
@@ -133,9 +145,9 @@
         phoneWork: $('#cWork', r).value.trim(),
         phoneMobile: $('#cMob', r).value.trim(), mobilePublic: $('#cPub', r).checked, email: $('#cMail', r).value.trim() };
       if (x.phoneMobile && !mobileOk(x.phoneMobile)) return BM.toast('手機號碼格式：09 開頭共 10 碼', true);
-      var d = await api('contactSave', { person: x });
       m.close();
-      after(d);
+      saveC(x.en + ' 的資料', function (d) { Object.assign(person(d, p.id), x, { phoneWork: digits(x.phoneWork), phoneMobile: digits(x.phoneMobile) }); },
+        function () { return BM.api('contactSave', { token: token(), person: x }); });
     };
   }
   // 管理員：改公司地址、電話、傳真
@@ -149,12 +161,13 @@
     var r = m.el;
     $('#oNo', r).onclick = m.close;
     $('#oOk', r).onclick = async function () {
-      var d = await api('officeSave', { office: { region: reg, addr: $('#oAddr', r).value.trim(), tel: $('#oTel', r).value.trim(), fax: $('#oFax', r).value.trim() } });
+      var o2 = { region: reg, addr: $('#oAddr', r).value.trim(), tel: $('#oTel', r).value.trim(), fax: $('#oFax', r).value.trim() };
       m.close();
-      after(d);
+      saveC(o.name + ' 的地址電話', function (d) { Object.assign(d.offices.filter(function (y) { return y.region === reg; })[0] || {}, { addr: o2.addr, tel: digits(o2.tel), fax: digits(o2.fax) }); },
+        function () { return BM.api('officeSave', { token: token(), office: o2 }); });
     };
   }
 
   BM.modules = BM.modules || {};
-  BM.modules.contacts = { mount: mount };
+  BM.modules.contacts = { mount: mount, warm: function () { BM.warm('contacts', function () { return BM.api('contactsList', { token: token() }); }); } };
 })();

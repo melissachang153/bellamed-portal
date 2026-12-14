@@ -85,32 +85,196 @@ var BM = (function () {
     var el = document.getElementById('busy');
     if (el) el.hidden = busyCount <= 0;
   }
-  // 背景更新：頂端細進度條，不擋畫面
+  // 沒有按鈕可轉圈時（例如選檔案、切下拉選單）：頂端細進度條，不擋畫面
   function quiet(on) {
     quietCount += on ? 1 : -1;
     var bar = document.getElementById('quietBar');
     if (!bar) { bar = document.createElement('div'); bar.id = 'quietBar'; document.body.appendChild(bar); }
     bar.classList.toggle('on', quietCount > 0);
   }
-  // opts.silent：已有畫面時在背景更新（不轉圈、失敗也不跳錯誤，除非登入失效）
+  // ---- 按鈕轉圈：送出時只有按下的那顆按鈕顯示「送出中…」，不蓋住整個畫面 ----
+  var lastBtn = null, lastAt = 0, askAt = 0;
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button');
+    if (!b) return;
+    if (b.classList.contains('is-busy')) { e.preventDefault(); e.stopImmediatePropagation(); return; } // 送出中：不能重複按
+    if (b.closest('.ask-btns') || b.classList.contains('modal-x')) return; // 確認視窗的按鈕不算，轉圈還是在原本那顆
+    lastBtn = b; lastAt = Date.now();
+  }, true);
+  function pickBtn() {
+    var now = Date.now();
+    if (!lastBtn || !lastBtn.isConnected || lastBtn.classList.contains('is-busy')) return null;
+    return now - lastAt < 1500 || now - askAt < 1500 ? lastBtn : null;
+  }
+  function btnBusy(b, on) {
+    if (on) {
+      b.classList.add('is-busy'); b.setAttribute('aria-busy', 'true');
+      b._bmHtml = b.innerHTML; b._bmMin = b.style.minWidth;
+      b.style.minWidth = b.offsetWidth + 'px';
+      if (!b.classList.contains('link-btn') && b.textContent.trim().length > 1) b.innerHTML = '<span class="btn-spin"></span>送出中…';
+      b._bmSet = b.innerHTML;
+    } else {
+      b.classList.remove('is-busy'); b.removeAttribute('aria-busy');
+      if (b.innerHTML === b._bmSet) b.innerHTML = b._bmHtml; // 中途被程式改過文字就不還原
+      b.style.minWidth = b._bmMin || '';
+    }
+  }
+  // opts.silent：背景抓資料（完全不顯示、失敗也不跳錯誤，除非登入失效；opts.report 時失敗要講）
   async function run(fn, opts) {
-    var silent = opts && opts.silent;
-    silent ? quiet(true) : busy(true);
+    var silent = opts && opts.silent, btn = silent ? null : pickBtn();
+    var on = function (v) { if (silent) return; if (btn) btnBusy(btn, v); else quiet(v); };
+    on(true);
     try { return await fn(); }
     catch (e) {
       // 管理功能超過 7 天沒輸入密碼：請使用者再輸入一次，成功後自動重試
       if (e.reauth && BM.onReauth) {
-        silent ? quiet(false) : busy(false);
+        on(false);
         var again = await BM.onReauth();
-        silent ? quiet(true) : busy(true);
+        on(true);
         if (again) return await fn();
       }
       if (e.pwchange && BM.onPwChange) BM.onPwChange();
-      else if (!silent || e.auth) toast(e.message, true);
+      else if (!silent || e.auth || (opts && opts.report)) toast(e.message, true);
       if (e.auth && BM.onAuthFail) BM.onAuthFail();
       throw e;
     }
-    finally { silent ? quiet(false) : busy(false); }
+    finally { on(false); }
+  }
+
+  // ---- 先生效、背景送出（樂觀更新） ----
+  // o.apply()：馬上改畫面／暫存，回傳還原用的函式；o.send()：真正送出（回傳 Promise）；
+  // o.done(結果)：後端回來後用真正的資料安靜更新；o.what：失敗時告訴使用者是哪一筆；o.ok：toast 文字（false 不顯示）
+  var saving = 0, saveChain = {};
+  function save(o) {
+    var undo = null;
+    try { undo = o.apply ? o.apply() : null; } catch (e) { console.error(e); }
+    if (o.ok !== false) toast(o.ok || '已儲存');
+    saving++;
+    var g = gen, prev = (o.key && saveChain[o.key]) || Promise.resolve();
+    var p = prev.catch(function () { }).then(function () { return o.send(); }).catch(function (e) {
+      if (!e.reauth || !BM.onReauth) throw e;
+      return BM.onReauth().then(function (ok) { if (!ok) throw new Error('沒有輸入密碼'); return o.send(); });
+    });
+    if (o.key) saveChain[o.key] = p;
+    return p.then(function (r) {
+      saving--;
+      if (g === gen && o.done) { try { o.done(r); } catch (e) { console.error(e); } }
+      return r;
+    }, function (e) {
+      saving--;
+      if (g !== gen) return;
+      if (typeof undo === 'function') { try { undo(); } catch (x) { console.error(x); } }
+      failBar(o, e);
+      if (e.pwchange && BM.onPwChange) BM.onPwChange();
+      if (e.auth && BM.onAuthFail) BM.onAuthFail();
+    });
+  }
+  // 送出失敗：不會自己消失的提示，可以再試一次
+  function failBar(o, e) {
+    var box = document.getElementById('failBox');
+    if (!box) { box = document.createElement('div'); box.id = 'failBox'; document.body.appendChild(box); }
+    var d = document.createElement('div');
+    d.className = 'fail-bar'; d.setAttribute('role', 'alert');
+    d.innerHTML = '<div class="fb-msg"><b>' + esc(o.what || '剛才的修改') + '沒有存成功，已還原</b><span>' + esc(e && e.message || '') + '</span></div>' +
+      (e && (e.auth || e.pwchange) ? '' : '<button type="button" class="btn small" data-re>再試一次</button>') +
+      '<button type="button" class="btn small ghost" data-x>知道了</button>';
+    box.appendChild(d);
+    var re = d.querySelector('[data-re]');
+    if (re) re.onclick = function () { d.remove(); save(o); };
+    d.querySelector('[data-x]').onclick = function () { d.remove(); };
+  }
+  window.addEventListener('beforeunload', function (e) { if (saving > 0) { e.preventDefault(); e.returnValue = ''; } });
+
+  // ---- 安靜更新：背景抓回新資料時不打擾正在看的畫面 ----
+  // 1. 使用者正在打字、有視窗或選單開著 → 先不套用，等關掉再套；已經離開那頁就不套（暫存已是新的，下次進來直接用）
+  // 2. 套用時保留捲動位置、展開狀態、焦點、還沒存的輸入；清單上方插入新項目時畫面不跳
+  var later = {}, laterT = 0;
+  function userBusy() {
+    if (document.querySelector('.modal-wrap, .tp-wrap, .sig-wrap, .more-pop:not([hidden])')) return true;
+    var a = document.activeElement;
+    if (!a || a === document.body) return false;
+    if (a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable) return true;
+    return a.tagName === 'INPUT' && !/^(button|checkbox|radio|submit|reset|file|range|color)$/i.test(a.type);
+  }
+  function quietApply(fn, key) {
+    var route = location.hash;
+    var go = function () {
+      if (location.hash !== route) return true;
+      if (userBusy()) return false;
+      keepView(fn);
+      return true;
+    };
+    key = key || ('q' + Math.random());
+    delete later[key];
+    if (go()) return;
+    later[key] = go;
+    if (!laterT) laterT = setInterval(function () {
+      Object.keys(later).forEach(function (k) { if (later[k]()) delete later[k]; });
+      if (!Object.keys(later).length) { clearInterval(laterT); laterT = 0; }
+    }, 400);
+  }
+  function keyOf(el) {
+    if (el.id) return el.tagName + '#' + el.id;
+    for (var i = 0; i < el.attributes.length; i++) {
+      var a = el.attributes[i];
+      if (a.name.indexOf('data-') === 0) return el.tagName + '[' + a.name + '=' + a.value + ']';
+    }
+    return el.tagName;
+  }
+  function pathOf(el, root) {
+    var p = [];
+    while (el && el !== root) {
+      var k = keyOf(el), n = 0, s = el;
+      while ((s = s.previousElementSibling)) if (keyOf(s) === k) n++;
+      p.unshift(k + '\u0001' + n);
+      el = el.parentElement;
+    }
+    return el === root ? p.join('\u0002') : null;
+  }
+  function byPath(root, path) {
+    if (path === '') return root;
+    var el = root, parts = path.split('\u0002');
+    for (var i = 0; i < parts.length && el; i++) {
+      var q = parts[i].split('\u0001'), n = +q[1], hit = null;
+      for (var c = el.firstElementChild; c; c = c.nextElementSibling) if (keyOf(c) === q[0] && n-- === 0) { hit = c; break; }
+      el = hit;
+    }
+    return el;
+  }
+  function keepView(fn) {
+    var root = document.getElementById('content') || document.body;
+    var all = root.getElementsByTagName('*'), anchor = null, aTop = 0, scrolls = [], opens = [], dirty = [], focus = null;
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!anchor && keyOf(el) !== el.tagName) {
+        var r = el.getBoundingClientRect();
+        if (r.top >= 0 && r.height > 0) { anchor = pathOf(el, root); aTop = r.top; }
+      }
+      if (el.scrollTop || el.scrollLeft) scrolls.push([pathOf(el, root), el.scrollTop, el.scrollLeft]);
+      if (el.tagName === 'DETAILS' || el.classList.contains('open') || el.classList.contains('folded')) opens.push([pathOf(el, root), el.tagName === 'DETAILS' ? el.open : null, el.classList.contains('open'), el.classList.contains('folded')]);
+      if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && el.type !== 'file' && (el.value !== el.defaultValue || el.checked !== el.defaultChecked)) dirty.push([pathOf(el, root), el.value, el.checked]);
+    }
+    var a = document.activeElement;
+    if (a && a !== document.body && root.contains(a)) focus = pathOf(a, root);
+    var y = window.scrollY;
+    try { fn(); } catch (e) { console.error(e); return; }
+    scrolls.forEach(function (s) { var el = byPath(root, s[0]); if (el) { el.scrollTop = s[1]; el.scrollLeft = s[2]; } });
+    opens.forEach(function (s) {
+      var el = byPath(root, s[0]); if (!el) return;
+      if (s[1] !== null && el.tagName === 'DETAILS') el.open = s[1];
+      el.classList.toggle('open', s[2]); el.classList.toggle('folded', s[3]);
+    });
+    dirty.forEach(function (s) { var el = byPath(root, s[0]); if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) { el.value = s[1]; el.checked = s[2]; } });
+    if (focus) { var f = byPath(root, focus); if (f && f.focus) try { f.focus({ preventScroll: true }); } catch (e) { } }
+    var an = anchor !== null && byPath(root, anchor);
+    if (an) window.scrollTo(0, y + an.getBoundingClientRect().top - aTop);
+    else window.scrollTo(0, y);
+  }
+  // 骨架：還沒有資料時先畫出版面（灰色條），不顯示「讀取中」
+  function skel(n) {
+    var h = '';
+    for (var i = 0; i < (n || 3); i++) h += '<div class="sk-row"><i></i><i></i></div>';
+    return '<div class="card sk" aria-busy="true">' + h + '</div>';
   }
 
   // ---- 本機暫存：先顯示上次的資料，再背景更新 ----
@@ -139,12 +303,22 @@ var BM = (function () {
     var old = oldOf(key, opts), g = gen;
     if (old !== null) render(old, true);
     var fresh;
-    try { fresh = await run(function () { return inflight[key] || fetcher(); }, { silent: old !== null }); }
+    try { fresh = await run(function () { return inflight[key] || fetcher(); }, { silent: true, report: old === null }); }
     catch (e) { return old; }
     if (g !== gen) return fresh; // 中途登出：不要再存
+    if (old !== null && saving > 0) return fresh; // 還有修改在背景送出：這份可能是送出前的舊資料，不要蓋掉畫面（送完會再更新）
     putOf(key, fresh, opts);
-    if (old === null || JSON.stringify(old) !== JSON.stringify(fresh)) render(fresh, false);
+    if (old === null) render(fresh, false);
+    else if (JSON.stringify(old) !== JSON.stringify(fresh)) quietApply(function () { render(fresh, false); }, 'swr:' + key); // 和畫面一樣就什麼都不做
     return fresh;
+  }
+  // 存檔後：用後端回傳的資料更新暫存（不清掉暫存，回到那頁還是瞬間顯示）；fetcher 有給就在背景重抓
+  function refresh(key, fetcher, opts) {
+    var g = gen;
+    var p = inflight[key] = Promise.resolve().then(fetcher);
+    p.then(function (v) { if (g === gen) putOf(key, v, opts); }, function () { })
+      .then(function () { if (inflight[key] === p) delete inflight[key]; });
+    return p;
   }
   // 預先載入：在背景一個一個抓（不同時發一堆），已經有暫存的跳過；失敗不跳錯誤
   var warmQ = [], warming = false, inflight = {};
@@ -231,7 +405,7 @@ var BM = (function () {
         '<div class="btn-row ask-btns"><button class="btn ghost" data-no>' + esc(opts.cancel || '取消') + '</button>' +
         '<button class="btn' + (danger ? ' danger-fill' : '') + '" data-yes>' + esc(opts.ok || '確定') + '</button></div>',
         { onClose: function () { if (!done) resolve(false); } });
-      var finish = function (v) { done = true; m.close(); resolve(v); };
+      var finish = function (v) { done = true; if (v) askAt = Date.now(); m.close(); resolve(v); };
       m.el.querySelector('[data-yes]').onclick = function () { finish(true); };
       m.el.querySelector('[data-no]').onclick = function () { finish(false); };
       m.el.querySelector('[data-yes]').focus();
@@ -265,8 +439,8 @@ var BM = (function () {
   }
 
   // ---- 版本與問題回報 ----
-  var VERSION = '2.17.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
-  var UPDATED = '2026/12/11';
+  var VERSION = '2.18.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
+  var UPDATED = '2026/12/14';
 
   function footer(pageName, whoFn) {
     var f = document.createElement('footer');
@@ -684,7 +858,8 @@ var BM = (function () {
     timeInput: timeInput, useWheel: useWheel,
     steps: steps, FILE_ACCEPT: FILE_ACCEPT, mimeOf: mimeOf, fileKind: fileKind, fileThumb: fileThumb, openFile: openFile, previewFile: previewFile, txtDecode: txtDecode, keepLocal: keepLocal, fileChip: fileChip, bindChips: bindChips, b64Blob: b64Blob,
     healthNext: healthNext, fmtPhone: fmtPhone, readStack: readStack,
-    fileGet: fileGet, fileSrc: fileSrc, memCache: memSet, memCached: memGet, warm: warm,
+    fileGet: fileGet, fileSrc: fileSrc, memCache: memSet, memCached: memGet, warm: warm, refresh: refresh,
+    save: save, quietApply: quietApply, skel: skel, userBusy: userBusy,
     VERSION: VERSION, UPDATED: UPDATED, footer: footer, cache: cache, cached: cached, clearCache: clearCache, swr: swr,
     recordsTable: recordsTable, yearChips: yearChips, yearSelect: yearSelect, recordsHead: recordsHead, realApi: realApi, mock: null,
     store: store, api: api, fmtDate: fmtDate, fmtRange: fmtRange, today: today, esc: esc, sess: sess,

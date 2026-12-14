@@ -1118,3 +1118,20 @@ td.ad-st .att-reason { display: block; }
   .ct-wide { display: none; }
   .ct-list { display: block; }
 }
+
+/* 無痛切換：按鈕送出中、骨架、送出失敗提示 */
+.is-busy { pointer-events: none; opacity: .75; }
+.btn-spin { display: inline-block; vertical-align: -2px; margin-right: 6px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; flex: none; }
+.sk { padding: 16px; }
+.sk-row { display: flex; gap: 12px; align-items: center; padding: 10px 0; }
+.sk-row + .sk-row { border-top: 1px solid #eef1ef; }
+.sk-row i { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, #eef1ef 25%, #f6f8f7 50%, #eef1ef 75%); background-size: 200% 100%; animation: skm 1.2s ease-in-out infinite; }
+.sk-row i:first-child { width: 38%; }
+.sk-row i:last-child { width: 22%; margin-left: auto; }
+@keyframes skm { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+#failBox { position: fixed; left: 50%; top: calc(10px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 260; width: min(560px, calc(100% - 20px)); display: flex; flex-direction: column; gap: 8px; }
+.fail-bar { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid #f1b8b2; border-left: 4px solid var(--bad); border-radius: 10px; padding: 10px 12px; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
+.fail-bar .fb-msg { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 14px; }
+.fail-bar .fb-msg b { color: var(--bad); }
+.fail-bar .fb-msg span { color: var(--muted); font-size: 13px; }
+.btn .btn-spin { margin-right: 0; }

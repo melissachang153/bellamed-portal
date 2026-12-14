@@ -187,13 +187,16 @@
     var go = function () {
       if (!P || !token()) return;
       var me = P.me;
-      ['attendance', 'news', 'apply', 'events', 'repair', 'rules'].forEach(function (k) {
+      ['attendance', 'news', 'apply', 'events', 'repair', 'rules', 'contacts'].forEach(function (k) {
         var it = moduleOf(k);
         if (!it || !it.ready) return;
         if (k === 'events') return BM.warm('ev_' + (me.admin ? 'admin' : String(me.name).toLowerCase()), function () { return BM.api('events', { token: token() }); });
         var mod = BM.modules[k];
         if (mod && mod.warm) mod.warm(me);
       });
+      if (isApprover() && moduleOf('attendance')) BM.warm('review_' + String(me.name).toLowerCase(), function () { return BM.api('attReview', { token: token() }); });
+      BM.warm('meInfo', function () { return BM.api('meInfo', { token: token() }); }, { mem: true });
+      if (BM.remind && BM.remind.warm && moduleOf('attendance')) BM.remind.warm();
     };
     var idle = window.requestIdleCallback || function (f) { return setTimeout(f, 300); };
     setTimeout(function () { idle(go, { timeout: 4000 }); }, 1200);
@@ -451,9 +454,17 @@
       a.onclick = function () { setTimeout(function () { BM.modules.events.openEvent(a.dataset.ev); }, 400); };
     });
   }
-  async function refreshHome() {
+  // 首頁打開申請單後：核准／退件／取消先從待辦拿掉，送出完成再安靜更新
+  async function refreshHome(id, phase) {
+    if (phase === 'apply' && id && P && P.home) {
+      refreshHome.undo = JSON.stringify(P.home);
+      ['todos', 'review'].forEach(function (k) { if (Array.isArray(P.home[k])) P.home[k] = P.home[k].filter(function (t) { return t.id !== id; }); });
+      if (currentRoute() === 'home') renderHome($('#content'));
+      return;
+    }
+    if (phase === 'undo' && refreshHome.undo && P) { P.home = JSON.parse(refreshHome.undo); if (currentRoute() === 'home') renderHome($('#content')); return; }
     await refreshPortal();
-    if (currentRoute() === 'home') renderHome($('#content'));
+    if (currentRoute() === 'home') BM.quietApply(function () { renderHome($('#content')); }, 'home');
   }
 
   // ---------------- 待辦事項（全部） ----------------
@@ -471,7 +482,7 @@
   function renderReview(box) {
     var A = BM.modules.attendance;
     A.init(P.me);
-    box.innerHTML = '<div class="page-head"><h2>待我審核</h2></div><div id="revRoot"><div class="card empty">讀取中…</div></div>';
+    box.innerHTML = '<div class="page-head"><h2>待我審核</h2></div><div id="revRoot">' + BM.skel() + '</div>';
     var key = 'review_' + String(P.me.name).toLowerCase();
     var draw = function (r) {
       var root = $('#revRoot');
@@ -484,7 +495,11 @@
         a.onclick = function (e) {
           e.preventDefault();
           var x = r.todo.concat(r.done).filter(function (y) { return y.id === a.dataset.r; })[0];
-          A.openReq(x, function () { BM.cache(key, null); refreshPortal(); renderReview(box); });
+          // 核准／退件：先從清單拿掉（attendance 已改好暫存），送出完成再安靜更新
+          A.openReq(x, function (id, phase) {
+            if (phase === 'done') { refreshPortal(); BM.quietApply(function () { draw(BM.cached(key) || r); }, 'review'); }
+            else draw(BM.cached(key) || r);
+          });
         };
       });
     };
@@ -540,11 +555,18 @@
       inp.classList.toggle('bad', !!e);
       if (e) return;
       var o = { token: token(), phoneMobile: inp.value.trim(), mobilePublic: sw.classList.contains('on') };
-      var d2 = await BM.run(function () { return BM.api('updateMyContact', o); });
-      BM.memCache('meInfo', d2);
       m.close();
-      BM.toast('已儲存');
-      if (document.body.contains(box)) drawMeInfo(box, d2);
+      var redraw = function (x) { if (document.body.contains(box)) drawMeInfo(box, x); };
+      BM.save({
+        what: '私人手機',
+        apply: function () {
+          var old = BM.memCached('meInfo') || d, nx = Object.assign({}, old, { phoneMobile: o.phoneMobile.replace(/[\s\-()]/g, ''), mobilePublic: o.mobilePublic });
+          BM.memCache('meInfo', nx); redraw(nx);
+          return function () { BM.memCache('meInfo', old); redraw(old); };
+        },
+        send: function () { return BM.api('updateMyContact', Object.assign({}, o, { token: token() })); },
+        done: function (d2) { BM.memCache('meInfo', d2); BM.quietApply(function () { redraw(d2); }, 'meInfo'); }
+      });
     };
   }
   function renderMe(box) {
@@ -554,7 +576,7 @@
       '<div class="card me-card"><button type="button" class="me-ava" id="meAva" aria-label="換頭像">' + meAvatar(me, 64) + '<span class="pen">' + PEN + '</span></button>' +
       '<div class="me-name"><b>' + esc(me.cname || me.name) + '</b>' + (me.cname && me.cname !== me.name ? '<span class="en">' + esc(me.name) + '</span>' : '') +
       '<span class="badge gray">' + roleLabel(me) + '</span></div></div>' +
-      '<div class="me-sec">基本資訊</div><div class="card me-kv" id="meBasic"><div class="muted small">讀取中…</div></div>' +
+      '<div class="me-sec">基本資訊</div><div class="card me-kv" id="meBasic">' + BM.skel(2) + '</div>' +
       '<div class="me-sec">健檢紀錄</div><div class="card me-kv" id="meHealth"></div>' +
       '<div class="me-sec">設定</div><div class="card me-rows">' +
       (canRemind ? '<button type="button" class="menu-row" id="meRemind">打卡提醒<span class="r"><span id="meRemindSum">' + esc(BM.remind.summary(BM.store('remind'))) + '</span> ›</span></button>' : '') +
@@ -612,7 +634,7 @@
   }
   function openSignature(box) {
     var me = P.me;
-    var m = BM.modal('<h2>數位簽章</h2><div id="sgBody"><div class="muted small">讀取中…</div></div>');
+    var m = BM.modal('<h2>數位簽章</h2><div id="sgBody">' + BM.skel(2) + '</div>');
     var save = async function (b64) {
       var r = await BM.run(function () { return BM.api('saveSignature', { token: token(), png: b64 }); });
       BM.memCache('mySig', r.png || '');
@@ -680,12 +702,11 @@
       var tmp = Object.assign({}, old, { avatar: want });
       delete tmp.photo;
       showMe(tmp, box);
-      BM.api('setAvatar', { token: token(), avatar: want }).then(function (me2) {
-        if (P && P.me.avatar === want) showMe(me2, box);
-      }).catch(function (e) {
-        if (e.auth) return BM.onAuthFail();
-        if (P && P.me.avatar === want) showMe(old, box);
-        BM.toast('頭像沒有換成功：' + e.message, true);
+      BM.save({
+        what: '頭像', ok: false,
+        apply: function () { return function () { if (P && P.me.avatar === want) showMe(old, box); }; },
+        send: function () { return BM.api('setAvatar', { token: token(), avatar: want }); },
+        done: function (me2) { if (P && P.me.avatar === want) showMe(me2, box); }
       });
     };
     $('#avDef', m.el).onclick = function () { pick(''); };
@@ -790,8 +811,11 @@
 
   // 選單與權限：選單分組 → 功能 → 子分頁。功能依主管／行政／職員勾選誰能用；每個子分頁可設定誰能匯出
   async function renderPerm(root) {
-    root.innerHTML = '<div id="permAdm"><div class="card empty">讀取中…</div></div>';
-    var A = await BM.run(function () { return BM.api('portalAdmin', { token: BM.store('adminToken') }); });
+    root.innerHTML = '<div id="permAdm">' + BM.skel() + '</div>';
+    var fetchA = function () { return BM.api('portalAdmin', { token: BM.store('adminToken') }); };
+    var A = BM.memCached('portalAdmin');
+    var hadA = !!A;
+    if (!hadA) { A = await BM.run(fetchA, { silent: true, report: true }); BM.memCache('portalAdmin', A); }
     var menu = JSON.parse(JSON.stringify(A.menu));
     var allow = {}, exportOn = {};
     var load = function () {
@@ -884,12 +908,17 @@
         if (menu.some(function (g) { return !String(g.name).trim(); })) return BM.toast('分組名稱不能空白', true);
         var out = {};
         Object.keys(allow).forEach(function (k) { out[k] = Object.keys(allow[k]).filter(function (id) { return allow[k][id]; }); });
-        A = await BM.run(function () { return BM.api('saveMenu', { token: BM.store('adminToken'), menu: menu, allow: out, exportOn: exportOn }); });
-        menu = JSON.parse(JSON.stringify(A.menu));
-        load();
-        BM.toast('已儲存');
-        draw();
-        refreshPortal();
+        var prev = A, sent = { menu: menu, allow: out, exportOn: exportOn };
+        BM.save({
+          what: '選單與權限',
+          apply: function () {
+            A = Object.assign({}, A, JSON.parse(JSON.stringify(sent)));
+            BM.memCache('portalAdmin', A); menu = JSON.parse(JSON.stringify(A.menu)); load(); draw();
+            return function () { A = prev; BM.memCache('portalAdmin', A); menu = JSON.parse(JSON.stringify(A.menu)); load(); draw(); };
+          },
+          send: function () { return BM.api('saveMenu', Object.assign({ token: BM.store('adminToken') }, sent)); },
+          done: function (r) { BM.memCache('portalAdmin', r); if (!dirty()) { A = r; menu = JSON.parse(JSON.stringify(A.menu)); load(); BM.quietApply(draw, 'perm'); } refreshPortal(); }
+        });
       };
     }
     function menuEditor() {
@@ -920,7 +949,21 @@
       });
       $('#gAdd', el).onclick = function () { menu.push({ name: '新分組', items: [] }); draw(); };
     }
+    // 有沒有改了還沒存的：有的話背景更新不覆蓋
+    function dirty() {
+      var out = {};
+      Object.keys(allow).forEach(function (k) { out[k] = Object.keys(allow[k]).filter(function (id) { return allow[k][id]; }).sort(); });
+      var base = {};
+      Object.keys(A.allow).forEach(function (k) { base[k] = A.allow[k].slice().sort(); });
+      return JSON.stringify(menu) !== JSON.stringify(A.menu) || JSON.stringify(out) !== JSON.stringify(base) || JSON.stringify(exportOn) !== JSON.stringify(A.exportOn || {});
+    }
     draw();
+    if (hadA) fetchA().then(function (r) {
+      if (JSON.stringify(r) === JSON.stringify(BM.memCached('portalAdmin'))) return;
+      BM.memCache('portalAdmin', r);
+      if (dirty() || !$('#permAdm')) return;
+      A = r; menu = JSON.parse(JSON.stringify(A.menu)); load(); BM.quietApply(draw, 'perm');
+    }, function () { });
   }
   async function refreshPortal() {
     try { P = await BM.api('portal', { token: token() }); BM.cache('portal', P); drawFrame(); } catch (e) { }

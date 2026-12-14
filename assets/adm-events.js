@@ -34,6 +34,17 @@
     if (data) { D = data; BM.cache('adminData2', D); render(); return; }
     await BM.swr('adminData2', function () { return BM.api('adminData', { token: token() }); }, function (d) { D = d; render(); });
   }
+  // 設定類操作：先在畫面上生效，背景送出；失敗就還原並提示
+  function saveD(what, ok, change, action, data) {
+    var old = D;
+    BM.save({
+      what: what, ok: ok, key: 'adm',
+      apply: function () { var nx = JSON.parse(JSON.stringify(old)); change(nx); D = nx; BM.cache('adminData2', D); render(); return function () { D = old; BM.cache('adminData2', old); render(); }; },
+      send: function () { return BM.api(action, Object.assign({ token: token() }, data || {})); },
+      done: function (d) { D = d; BM.cache('adminData2', d); BM.quietApply(render, 'adm'); }
+    });
+  }
+  function evSet(id, f) { return function (d) { d.events.forEach(function (x) { if (x.id === id) f(x); }); }; }
   function render() {
     if (!D || !alive()) return;
     // 網頁和後端版本不一致時提醒（代表其中一邊還沒更新）
@@ -132,16 +143,14 @@
     if (act === 'reg') return BM.modules.events.openEvent(id, function () { if (document.getElementById('tab-events')) renderEvents(); });
     if (act === 'edit') return openEditor(e);
     if (act === 'regs') return openRegs(e);
-    if (act === 'publish') { await reload(await call('setEventStatus', { id: id, status: 'published' })); BM.toast('已公開，員工可以報名了'); }
+    if (act === 'publish') saveD('公開「' + e.name + '」', '已公開，員工可以報名了', evSet(id, function (x) { x.status = 'published'; }), 'setEventStatus', { id: id, status: 'published' });
     if (act === 'draft') {
       if (!await BM.ask('確定撤回「' + e.name + '」？\n撤回後變回草稿，員工看不到這個活動，也不能報名。', { ok: '撤回', cancel: '返回' })) return;
-      await reload(await call('setEventStatus', { id: id, status: 'draft' }));
-      BM.toast('已撤回，改回草稿');
+      saveD('撤回「' + e.name + '」', '已撤回，改回草稿', evSet(id, function (x) { x.status = 'draft'; }), 'setEventStatus', { id: id, status: 'draft' });
     }
     if (act === 'cancel') {
       if (!await BM.ask('確定取消「' + e.name + '」？\n取消後此活動的報名不會計入次數，下次推播會標示〔已取消〕。', { ok: '取消活動', cancel: '返回', danger: true })) return;
-      await reload(await call('setEventStatus', { id: id, status: 'cancelled' }));
-      BM.toast('已取消活動');
+      saveD('取消「' + e.name + '」', '已取消活動', evSet(id, function (x) { x.status = 'cancelled'; }), 'setEventStatus', { id: id, status: 'cancelled' });
     }
     if (act === 'delete') {
       if (!await BM.ask('確定刪除「' + e.name + '」？\n\n刪除後活動會整個消失' + (e.regCount ? '，' + e.regCount + ' 人的報名紀錄也會一起刪除' : '') +
@@ -316,7 +325,7 @@
       if (toLine && !dates.length) return BM.toast('LINE 推播前請先設定日期', true);
       var status = mode === 'keep' ? undefined : mode;
       var data = await call('saveEvent', { event: payload, status: status, toNews: toNews });
-      if (toNews) BM.cache('news', null);
+      if (toNews) BM.refresh('news', function () { return BM.api('newsList', { token: BM.store('staffToken') }); });
       await reload(data);
       var saved = D.events.filter(function (x) { return x.id === data.savedId; })[0];
       if (saved) e = saved;
@@ -356,15 +365,22 @@
     var m = BM.modal(draw(), { wide: true, onClose: reload });
     function bind() {
       $$('input[data-s]', m.el).forEach(function (c) {
-        c.onchange = async function () {
-          try {
-            regs = await call('setReg', { eventId: e.id, staffId: c.dataset.s, date: c.dataset.d, session: c.dataset.x, on: c.checked });
-          } catch (err) { c.checked = !c.checked; return; }
-          var inner = m.el.querySelector('.modal-x');
-          m.el.innerHTML = '';
-          m.el.appendChild(inner);
-          m.el.insertAdjacentHTML('beforeend', draw());
-          bind();
+        c.onchange = function () {
+          var on = c.checked, q = { eventId: e.id, staffId: c.dataset.s, date: c.dataset.d, session: c.dataset.x, on: on };
+          BM.save({
+            what: '報名名單', ok: false,
+            apply: function () { return function () { if (c.isConnected) c.checked = !on; }; },
+            send: function () { return BM.api('setReg', Object.assign({ token: token() }, q)); },
+            done: function (r) {
+              regs = r;
+              if (!m.el.isConnected) return;
+              var inner = m.el.querySelector('.modal-x');
+              m.el.innerHTML = '';
+              m.el.appendChild(inner);
+              m.el.insertAdjacentHTML('beforeend', draw());
+              bind();
+            }
+          });
         };
       });
     }
@@ -565,10 +581,14 @@
         healthStatus: picked('sHs'), healthLast: $('#sHl', r).value, birthYear: $('#sBy', r).value.trim() };
       if (!s.admin) st.role = picked('sRole');
       if (!st.region) return BM.toast('請選擇地區', true);
-      D = await call('saveStaff', { staff: st });
-      BM.toast('已儲存');
+      if (isNew) { // 新人要等後端給編號
+        D = await call('saveStaff', { staff: st });
+        BM.toast('已儲存');
+        m.close();
+        return render();
+      }
       m.close();
-      render();
+      saveD(st.name + ' 的人事卡', '已儲存', function (d) { d.staff.forEach(function (x) { if (x.id === s.id) Object.assign(x, st); }); }, 'saveStaff', { staff: st });
     };
     if (!isNew && !s.admin) {
       $('#sReset', r).onclick = async function () {
@@ -645,13 +665,12 @@
         var pt = b.dataset.pt;
         if (pt === target) return;
         if (pt === 'main' && !await BM.ask('切換到「正式群組」後，所有推播都會發到正式群組。確定？')) return;
-        await reload(await call('saveSettings', { settings: { pushTarget: pt } }));
-        BM.toast('推播目標：' + (pt === 'main' ? '正式群組' : '測試群組'));
+        saveD('推播目標', '推播目標：' + (pt === 'main' ? '正式群組' : '測試群組'), function (d) { d.settings.pushTarget = pt; }, 'saveSettings', { settings: { pushTarget: pt } });
       };
     });
     if ($('#saveGroups')) $('#saveGroups').onclick = async function () {
-      await reload(await call('saveSettings', { settings: { testGroupId: $('#tg').value, mainGroupId: $('#mg').value } }));
-      BM.toast('已儲存群組 ID');
+      var g = { testGroupId: $('#tg').value, mainGroupId: $('#mg').value };
+      saveD('群組 ID', '已儲存群組 ID', function (d) { Object.assign(d.settings, g); }, 'saveSettings', { settings: g });
     };
     // 年度鎖定：點年份切換
     $$('#lockChips [data-year]', box).forEach(function (b) {
@@ -659,8 +678,9 @@
         var yy = b.dataset.year;
         var locked = st.lockedYears.indexOf(yy) >= 0;
         if (!await BM.ask(locked ? '解鎖 ' + yy + ' 年後，該年資料可以再被修改。改完記得重新鎖定。確定解鎖？' : '鎖定 ' + yy + ' 年？鎖定後該年的報名與修正都不能再改。')) return;
-        await reload(await call('setYearLock', { year: yy, locked: !locked }));
-        BM.toast(locked ? '已解鎖 ' + yy : '已鎖定 ' + yy);
+        saveD((locked ? '解鎖 ' : '鎖定 ') + yy, locked ? '已解鎖 ' + yy : '已鎖定 ' + yy, function (d) {
+          d.settings.lockedYears = locked ? d.settings.lockedYears.filter(function (x) { return x !== yy; }) : d.settings.lockedYears.concat([yy]);
+        }, 'setYearLock', { year: yy, locked: !locked });
       };
     });
     // 立即備份
@@ -672,8 +692,8 @@
       };
     });
     if ($('#saveBk')) $('#saveBk').onclick = async function () {
-      await reload(await call('saveSettings', { settings: { backupSpreadsheetId: $('#bk').value } }));
-      BM.toast('已儲存');
+      var bk = $('#bk').value;
+      saveD('備份試算表', '已儲存', function (d) { d.settings.backupSpreadsheetId = bk; }, 'saveSettings', { settings: { backupSpreadsheetId: bk } });
     };
     // 年底提醒
     if ($('#yePreview')) $('#yePreview').onclick = async function () {
@@ -699,7 +719,7 @@
         await saveYe();
         var toNews = $('#yeNews', m.el).checked;
         var r = await call('runJobNow', { job: 'yearend', toNews: toNews });
-        BM.cache('news', null);
+        BM.refresh('news', function () { return BM.api('newsList', { token: BM.store('staffToken') }); });
         BM.toast('已推播到' + r.sentTo + (toNews ? '，並發布到公告' : ''));
         m.close();
       };
@@ -729,7 +749,10 @@
         };
       });
       $$('[data-fb]', box).forEach(function (b) {
-        b.onclick = async function () { await reload(await call('setFeedbackStatus', { id: b.dataset.fb, status: b.dataset.s })); BM.toast('已更新'); };
+        b.onclick = function () {
+          var id = b.dataset.fb, st = b.dataset.s;
+          saveD('問題回報狀態', '已更新', function (d) { d.feedback.forEach(function (f) { if (f.id === id) f.status = st; }); }, 'setFeedbackStatus', { id: id, status: st });
+        };
       });
     }
     $$('[data-fbf]', box).forEach(function (b) {

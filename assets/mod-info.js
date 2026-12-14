@@ -50,7 +50,7 @@
   function isAdmin() { return !!(N.me && N.me.admin); }
   function mountNews(root, me, sub) {
     N.me = me;
-    root.innerHTML = '<div id="modNews">' + (isAdmin() ? '<div class="bar-row"><button class="btn" id="nNew">＋ 新增</button></div>' : '') + '<div id="nList"><div class="card empty">讀取中…</div></div></div>';
+    root.innerHTML = '<div id="modNews">' + (isAdmin() ? '<div class="bar-row"><button class="btn" id="nNew">＋ 新增</button></div>' : '') + '<div id="nList">' + BM.skel() + '</div></div>';
     if ($('#nNew')) $('#nNew').onclick = function () { openEditor(null); };
     BM.swr('news', function () { return BM.api('newsList', { token: token() }); }, function (list) {
       N.list = list;
@@ -92,7 +92,14 @@
     if ($('#nEdit', m.el)) $('#nEdit', m.el).onclick = function () { m.close(); openEditor(n); };
     if ($('#nDel', m.el)) $('#nDel', m.el).onclick = async function () {
       if (!await BM.ask('刪除「' + n.title + '」？', { ok: '刪除' })) return;
-      N.list = await api('newsDelete', { id: n.id }); BM.cache('news', N.list); m.close(); drawNews();
+      m.close();
+      var old = N.list;
+      BM.save({
+        what: '刪除「' + n.title + '」', ok: '已刪除',
+        apply: function () { N.list = old.filter(function (x) { return x.id !== n.id; }); BM.cache('news', N.list); drawNews(); return function () { N.list = old; BM.cache('news', old); drawNews(); }; },
+        send: function () { return BM.api('newsDelete', { token: token(), id: n.id }); },
+        done: function (list) { N.list = list; BM.cache('news', list); BM.quietApply(drawNews, 'news'); }
+      });
     };
     drawNews();
   }
@@ -184,7 +191,7 @@
   function mountRules(root, me, sub) {
     R.me = me;
     if (sub) return renderDoc(root, sub);
-    root.innerHTML = '<div id="modRules">' + (R.me.admin ? '<div class="bar-row"><button class="btn" id="rNew">＋ 新增</button></div>' : '') + '<div id="rList"><div class="card empty">讀取中…</div></div></div>';
+    root.innerHTML = '<div id="modRules">' + (R.me.admin ? '<div class="bar-row"><button class="btn" id="rNew">＋ 新增</button></div>' : '') + '<div id="rList">' + BM.skel() + '</div></div>';
     if ($('#rNew')) $('#rNew').onclick = function () { openRuleEditor(null); };
     BM.swr('rules', function () { return BM.api('rulesList', { token: token() }); }, function (list) {
       var box = $('#rList');
@@ -214,7 +221,7 @@
     window.addEventListener('hashchange', close);
   }
   function renderDoc(root, id) {
-    root.innerHTML = '<div id="modRules"><div class="card empty">讀取中…</div></div>';
+    root.innerHTML = '<div id="modRules">' + BM.skel() + '</div>';
     var shown = false;
     BM.swr('rule_' + id, function () { return BM.api('ruleDoc', { token: token(), id: id }); }, function (d) {
       var box = $('#modRules');
@@ -262,7 +269,10 @@
   }
   // 新增／編輯規章：標題、內容、附件、影片（入口名稱＋YouTube 網址）、可以看見、推至公告
   async function openRuleEditor(d) {
-    var P = await api('rulePeople', {});
+    // 人員名單：同一次開網頁內只抓一次，之後直接打開
+    var P = BM.memCached('rulePeople');
+    if (P) BM.api('rulePeople', { token: token() }).then(function (x) { BM.memCache('rulePeople', x); }, function () { });
+    else { P = await api('rulePeople', {}); BM.memCache('rulePeople', P); }
     d = d || { id: '', builtin: false, title: '', body: '', files: [], video: '', videoLabel: '', who: 'all', allow: [] };
     var files = (d.files || []).slice();
     var who = d.who === 'all' ? 'all' : 'custom';
@@ -333,8 +343,11 @@
       if (who === 'custom' && !x.allow.length && !await BM.ask('沒有勾選任何人，只有 HR 看得到。確定？')) return;
       var toNews = $('#reNews', el).checked;
       var r = await api('ruleSave', { doc: x, toNews: toNews });
-      BM.cache('rules', null); BM.cache('rule_' + r.id, null);
-      if (toNews) BM.cache('news', null);
+      // 不清掉暫存：先放剛存的內容，背景重抓列表和公告，回來再安靜更新
+      var oldDoc = BM.cached('rule_' + r.id);
+      if (oldDoc) BM.cache('rule_' + r.id, Object.assign({}, oldDoc, x, { id: r.id }));
+      BM.refresh('rules', function () { return BM.api('rulesList', { token: token() }); });
+      if (toNews) BM.refresh('news', function () { return BM.api('newsList', { token: token() }); });
       BM.toast(toNews ? '已儲存，並發布到公告' : '已儲存');
       m.close();
       BM.go('rules/' + r.id);
@@ -342,10 +355,14 @@
     };
     if ($('#reDel', el)) $('#reDel', el).onclick = async function () {
       if (!await BM.ask('刪除「' + d.title + '」？', { ok: '刪除' })) return;
-      await api('ruleDelete', { id: d.id });
-      BM.cache('rules', null);
       m.close();
-      BM.go('rules');
+      var old = BM.cached('rules');
+      BM.save({
+        what: '刪除「' + d.title + '」', ok: '已刪除',
+        apply: function () { if (Array.isArray(old)) BM.cache('rules', old.filter(function (x) { return x.id !== d.id; })); BM.go('rules'); return function () { BM.cache('rules', old); if (location.hash === '#/rules') BM.modules.rules.mount($('#modRoot'), R.me); }; },
+        send: function () { return BM.api('ruleDelete', { token: token(), id: d.id }); },
+        done: function () { BM.refresh('rules', function () { return BM.api('rulesList', { token: token() }); }); }
+      });
     };
   }
 

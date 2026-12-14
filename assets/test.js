@@ -71,7 +71,16 @@
 
   function fail(msg) { return Promise.reject(new Error(msg)); }
   function authFail() { var e = new Error('登入已失效，請重新登入'); e.auth = true; return Promise.reject(e); }
-  function wait() { return new Promise(function (r) { setTimeout(r, 150); }); }
+  // 測試無痛切換：主控台設 TEST_SLOW = 2000 模擬後端慢；TEST_FAIL = { 動作: '錯誤訊息' } 讓下一次該動作失敗（'AUTH' 登入失效、'REAUTH' 要再輸入密碼）
+  function wait() { return new Promise(function (r) { setTimeout(r, window.TEST_SLOW || 150); }); }
+  function testFail(action) {
+    var f = (window.TEST_FAIL || {})[action];
+    if (!f) return;
+    delete window.TEST_FAIL[action];
+    var e = new Error(f === 'AUTH' ? '登入已失效，請重新登入' : f === 'REAUTH' ? '請再輸入一次密碼' : f);
+    e.auth = f === 'AUTH'; e.reauth = f === 'REAUTH';
+    throw e;
+  }
   function today() { return BM.today(); }
   function sess(s) { return s === 'AM' ? '上午' : '下午'; }
 
@@ -924,6 +933,7 @@
   BM.mock = function (action, d) {
     return ready.then(wait).then(function () {
       attMock();
+      testFail(action);
       var fn = H[action];
       if (!fn) throw new Error('測試頁不支援這個動作');
       var r = fn(d);

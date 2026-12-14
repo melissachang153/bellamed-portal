@@ -45,7 +45,7 @@
   function mount(root, me, sub) {
     R.me = me;
     var oe = $('#rpEdit'); if (oe) oe.remove(); // 報修內容放在標題列的「更新」
-    root.innerHTML = '<div id="modRepair"><div class="card empty">讀取中…</div></div>';
+    root.innerHTML = '<div id="modRepair">' + BM.skel() + '</div>';
     var id = (location.hash.split('/')[3] || '');
     R.view = sub === 'apply' ? 'apply' : sub === 'mdt' ? 'mdt' : sub === 'settings' ? 'settings' : id ? 'one' : 'list';
     if (sub === 'apply') return renderForm();
@@ -250,8 +250,8 @@
     box.innerHTML = findBar(seg, panel, R.fOpen || typing, on) + '<div id="rpList"></div>';
     $('#rpLens', box).onclick = function () { R.fOpen = !R.fOpen; $('#rpFind', box).hidden = !R.fOpen; this.classList.toggle('open', R.fOpen); if (R.fOpen) $('#rpQ', box).focus(); };
     var mark = function () { $('#rpLens', box).classList.toggle('on', !!(R.f.who || R.f.hosp || R.f.q)); };
-    $$('[data-d]', box).forEach(function (b) { b.onclick = function () { R.done = b.dataset.d === '1'; box.innerHTML = '<div class="card empty">讀取中…</div>'; renderList(); }; });
-    if ($('#rpYear', box)) $('#rpYear', box).onchange = function () { R.year = this.value; box.innerHTML = '<div class="card empty">讀取中…</div>'; renderList(); };
+    $$('[data-d]', box).forEach(function (b) { b.onclick = function () { R.done = b.dataset.d === '1'; if (!BM.cached(listKey(null, R.done, R.year || thisYear()))) box.innerHTML = BM.skel(); renderList(); }; });
+    if ($('#rpYear', box)) $('#rpYear', box).onchange = function () { R.year = this.value; if (!BM.cached(listKey(null, R.done, R.year || thisYear()))) box.innerHTML = BM.skel(); renderList(); };
     if ($('#rpWho', box)) {
       $('#rpWho', box).onchange = function () { R.f.who = this.value; mark(); draw(); };
       $('#rpHosp', box).onchange = function () { R.f.hosp = this.value; mark(); draw(); };
@@ -262,9 +262,14 @@
   }
 
   // ======================= 報修內容 =======================
-  async function renderOne(id) {
-    drawOne(await api('repairGet', { id: id }));
+  function oneKey(id) { return 'rpv_' + id; }
+  function renderOne(id) {
+    BM.swr(oneKey(id), function () { return BM.api('repairGet', { token: token(), id: id }); }, function (v) {
+      if (R.view === 'one' && decodeURIComponent(location.hash.split('/')[3] || '') === id) drawOne(v);
+    });
   }
+  // 後端回傳新的報修內容：存進暫存再畫
+  function putOne(v) { BM.cache(oneKey(v.id), v); drawOne(v); }
   // 畫報修內容（更新進度、回報後直接用後端回傳的資料重畫，不再多讀一次）
   async function drawOne(v) {
     if (!alive()) return;
@@ -324,7 +329,7 @@
       if (!await BM.ask('回報醫院發票 ' + no + '（' + date.replace(/-/g, '/') + '）？送出後這筆就結案。', { ok: '送出' })) return;
       var nv = await api('repairInvoice', { id: v.id, no: no, date: date });
       BM.toast('已回報，已結案');
-      drawOne(nv);
+      putOne(nv);
     };
     // 附件：從後端讀（不公開）；照片顯示縮圖，點了預覽；影片在網頁裡播放
     $$('[data-fid]', box).forEach(function (bt) {
@@ -354,7 +359,7 @@
         if (!await BM.ask(yes ? '回報：維修，議價 ' + price + '？' : '回報：不維修（' + opt + '）？', { ok: '送出' })) return;
         var nv = await api('repairReply', { id: v.id, repair: yes, price: price, option: opt });
         BM.toast('已回報');
-        drawOne(nv);
+        putOne(nv);
       };
     }
   }
@@ -393,19 +398,39 @@
       });
       // 預設的取件人、取件窗口：還沒填完修取件就不寫
       if (!x['完修取件']) F.hrFields.forEach(function (f, i) { var e = $('#re_' + i, m.el); if (e && e.dataset.def && !e.dataset.touched) x[f.k] = ''; });
-      var nv = await api('repairUpdate', { id: v.id, values: x });
       m.close();
-      BM.toast('已寫入試算表');
-      drawOne(nv);
+      // 先把填的內容放上畫面，背景寫入試算表；失敗就還原
+      BM.save({
+        what: '更新進度', ok: '已寫入試算表', key: 'rp_' + v.id,
+        apply: function () {
+          var nv = JSON.parse(JSON.stringify(v));
+          Object.keys(x).forEach(function (k) { if (k === 'MDT報價') { if (x[k]) nv.mdtQuoted = true; } else nv.fields[k] = x[k]; });
+          putOne(nv);
+          return function () { putOne(v); };
+        },
+        send: function () { return BM.api('repairUpdate', { token: token(), id: v.id, values: x }); },
+        done: function (nv) { BM.cache(oneKey(nv.id), nv); if (R.view === 'one') BM.quietApply(function () { drawOne(nv); }, 'rpOne'); }
+      });
     };
   }
 
   // ======================= 美敦力維修發票（主管、管理員） =======================
   // 2026 起、已完修、MDT報價單是 Q＋數字的報修，對美敦力報價單對帳。勾選的列在下方加總未稅金額；管理員在合計下方「確認對帳」（選對帳日期）或改回未對帳
+  function mdtKey() { return 'rpMdt_' + (R.mdtDone ? 1 : 0) + '_' + (R.mdtYear || ''); }
   async function renderMdt(data) {
-    var done = !!R.mdtDone, year = R.mdtYear || '';
-    var r = data || await api('repairMdtList', { done: done, year: year }, { silent: true });
-    if (!alive() || R.view !== 'mdt' || !!R.mdtDone !== done) return;
+    var done = !!R.mdtDone, year = R.mdtYear || '', k = mdtKey();
+    var same = function () { return alive() && R.view === 'mdt' && !!R.mdtDone === done && (R.mdtYear || '') === year; };
+    if (data) BM.cache(k, data);
+    else {
+      var c = BM.cached(k);
+      var p = api('repairMdtList', { done: done, year: year }, { silent: true, report: !c }).then(function (x) { BM.cache(k, x); return x; });
+      if (c) {
+        data = c;
+        p.then(function (x) { if (JSON.stringify(x) !== JSON.stringify(c) && same()) BM.quietApply(function () { renderMdt(x); }, 'mdt'); }, function () { });
+      } else data = await p;
+    }
+    var r = data;
+    if (!same()) return;
     var box = $('#modRepair');
     var all = done ? r.done : r.open, st = R.sMdt;
     var href = function (x) { return '#/repair/status/' + encodeURIComponent(x.id); };
@@ -444,8 +469,8 @@
         var ids = p.map(function (x) { return x.id; }), nr;
         if (done) {
           if (!await BM.ask('把 ' + p.length + ' 筆改回未對帳？', { ok: '改回' })) return;
-          nr = await api('repairMdtSet', { ids: ids, date: '', done: true, year: R.mdtYear || '' });
-          BM.toast('已改回未對帳');
+          mdtSave('改回未對帳', '已改回未對帳', r, ids, '', { ids: ids, date: '', done: true, year: R.mdtYear || '' });
+          return;
         } else {
           var dt = await new Promise(function (res) {
             var t = 0; p.forEach(function (x) { t += x.amount; });
@@ -455,17 +480,15 @@
             $('#mdtOk', m.el).onclick = function () { var v = $('#mdtDate', m.el).value; if (!v) return BM.toast('請選擇對帳日期', true); res(v); m.close(); };
           });
           if (!dt) return;
-          nr = await api('repairMdtSet', { ids: ids, date: dt, done: false });
-          BM.toast('已對帳');
+          mdtSave('確認對帳', '已對帳', r, ids, dt, { ids: ids, date: dt, done: false });
         }
-        renderMdt(nr);
       };
       sum();
     };
     $('#rpLens', box).onclick = function () { R.mOpen = !R.mOpen; $('#rpFind', box).hidden = !R.mOpen; this.classList.toggle('open', R.mOpen); if (R.mOpen) $('#mdtQ', box).focus(); };
     $('#mdtQ', box).oninput = function () { R.mq = this.value; $('#rpLens', box).classList.toggle('on', !!R.mq); draw(); };
-    $$('[data-d]', box).forEach(function (b) { b.onclick = function () { R.mdtDone = b.dataset.d === '1'; box.innerHTML = '<div class="card empty">讀取中…</div>'; renderMdt(); }; });
-    if ($('#mdtYear', box)) $('#mdtYear', box).onchange = function () { R.mdtYear = this.value; box.innerHTML = '<div class="card empty">讀取中…</div>'; renderMdt(); };
+    $$('[data-d]', box).forEach(function (b) { b.onclick = function () { R.mdtDone = b.dataset.d === '1'; if (!BM.cached(mdtKey())) box.innerHTML = BM.skel(); renderMdt(); }; });
+    if ($('#mdtYear', box)) $('#mdtYear', box).onchange = function () { R.mdtYear = this.value; if (!BM.cached(mdtKey())) box.innerHTML = BM.skel(); renderMdt(); };
     draw();
   }
 
@@ -474,16 +497,22 @@
   function setTabs(box) {
     var t = R.setTab || 'roles';
     box.insertAdjacentHTML('afterbegin', '<div class="att-types rp-seg rp-settabs"><button type="button" data-t="roles" class="' + (t === 'roles' ? 'on' : '') + '">角色與院區</button><button type="button" data-t="quote" class="' + (t === 'quote' ? 'on' : '') + '">報價</button></div>');
-    $$('.rp-settabs [data-t]', box).forEach(function (b) { b.onclick = function () { if (b.dataset.t === t) return; R.setTab = b.dataset.t; box.innerHTML = '<div class="card empty">讀取中…</div>'; renderSettings(); }; });
+    $$('.rp-settabs [data-t]', box).forEach(function (b) { b.onclick = function () { if (b.dataset.t === t) return; R.setTab = b.dataset.t; if (!BM.cached(R.setTab === 'quote' ? 'rpQuote' : 'rpRoles')) box.innerHTML = BM.skel(); renderSettings(); }; });
   }
   async function renderSettings() {
     if (R.setTab === 'quote') return renderQuote();
-    var d = await api('repairRolesGet', {}, { silent: true });
+    var d = BM.cached('rpRoles'), had = !!d;
+    var fetchD = function () { return api('repairRolesGet', {}, { silent: true, report: !had }).then(function (x) { BM.cache('rpRoles', x); return x; }); };
+    if (!had) d = await fetchD();
     if (!alive() || R.view !== 'settings' || R.setTab === 'quote') return;
     var box = $('#modRepair'), st = R.sRole;
     var ROLES = ['sales', 'engineer', 'manager', 'office', 'admin'];
     var HAS_HOSP = function (p) { return p.role === 'sales' || p.role === 'engineer'; }; // 業務、工程師有負責院區
-    var people = d.people, hosps = d.hosps.slice(), areas = Object.assign({}, d.areas || {}), newArea = '', renames = [];
+    var people, hosps, areas, newArea = '', renames = [];
+    var load = function () { people = JSON.parse(JSON.stringify(d.people)); hosps = d.hosps.slice(); areas = Object.assign({}, d.areas || {}); };
+    load();
+    // 改了還沒存：背景抓回來的新資料不蓋掉
+    var rolesDirty = function () { return renames.length || JSON.stringify(people) !== JSON.stringify(d.people) || JSON.stringify(hosps) !== JSON.stringify(d.hosps) || JSON.stringify(areas) !== JSON.stringify(d.areas || {}); };
     var AREAS = d.areaNames || [];
     var ALL = '全部';
     var hospTxt = function (p) { return !p.hosp.length ? '未設定' : p.hosp.join('、'); };
@@ -542,11 +571,19 @@
         hosps.push(v); areas[v] = newArea; newArea = '';
         draw();
       };
-      $('#rsSave', box).onclick = async function () {
-        d = await api('repairRolesSave', { people: people.map(function (p) { return { id: p.id, role: p.role, hosp: p.hosp }; }), hosps: hosps, areas: areas, renames: renames });
-        people = d.people; hosps = d.hosps.slice(); areas = Object.assign({}, d.areas || {}); renames = [];
-        BM.toast('已儲存');
-        draw();
+      $('#rsSave', box).onclick = function () {
+        var q = { people: people.map(function (p) { return { id: p.id, role: p.role, hosp: p.hosp }; }), hosps: hosps.slice(), areas: Object.assign({}, areas), renames: renames.slice() };
+        var old = d;
+        BM.save({
+          what: '角色與院區',
+          apply: function () {
+            d = Object.assign({}, old, { people: JSON.parse(JSON.stringify(people)), hosps: q.hosps, areas: q.areas });
+            BM.cache('rpRoles', d); renames = [];
+            return function () { d = old; BM.cache('rpRoles', old); load(); if ((box.isConnected && R.view === 'settings' && R.setTab !== 'quote')) draw(); };
+          },
+          send: function () { return BM.api('repairRolesSave', Object.assign({ token: token() }, q)); },
+          done: function (x) { BM.cache('rpRoles', x); if (!rolesDirty()) { d = x; load(); if ((box.isConnected && R.view === 'settings' && R.setTab !== 'quote')) BM.quietApply(draw, 'rpRoles'); } }
+        });
       };
     };
     // 業務的負責院區：點選（可以多個）；「全部」＝所有院區；都不選＝不能新增報修
@@ -565,11 +602,34 @@
       $('#rsHOk', m.el).onclick = function () { p.hosp = sel.indexOf(ALL) >= 0 ? [ALL] : hosps.filter(function (h) { return sel.indexOf(h) >= 0; }); m.close(); draw(); };
     };
     draw();
+    if (had) fetchD().then(function (x) {
+      if (JSON.stringify(x) === JSON.stringify(d) || rolesDirty() || !(box.isConnected && R.view === 'settings' && R.setTab !== 'quote')) return;
+      d = x; load(); BM.quietApply(draw, 'rpRoles');
+    }, function () { });
   }
 
+  // 對帳／改回：先把勾選的列移到另一邊，背景送出；失敗就還原
+  function mdtSave(what, ok, r, ids, dt, q) {
+    var old = r, done = !!R.mdtDone;
+    BM.save({
+      what: what, ok: ok, key: 'rpMdt',
+      apply: function () {
+        var nx = JSON.parse(JSON.stringify(old)), from = done ? 'done' : 'open', to = done ? 'open' : 'done';
+        var moved = (nx[from] || []).filter(function (x) { return ids.indexOf(x.id) >= 0; });
+        nx[from] = (nx[from] || []).filter(function (x) { return ids.indexOf(x.id) < 0; });
+        moved.forEach(function (x) { x.reconDate = dt; });
+        if (nx[to]) nx[to] = moved.concat(nx[to]);
+        renderMdt(nx);
+        return function () { renderMdt(old); };
+      },
+      send: function () { return BM.api('repairMdtSet', Object.assign({ token: token() }, q)); },
+      done: function (nr) { if (R.view === 'mdt' && !!R.mdtDone === done) BM.quietApply(function () { renderMdt(nr); }, 'mdt'); }
+    });
+  }
   // ---- 設定・報價：報修試算表「統一報價」分頁。點一列修改，「新增」加一列；存檔直接寫回試算表 ----
   async function renderQuote(data) {
-    var d = data || await api('repairQuoteGet', {}, { silent: true });
+    var d = data || BM.cached('rpQuote'), had = !data && !!d;
+    if (!d) { d = await api('repairQuoteGet', {}, { silent: true, report: true }); BM.cache('rpQuote', d); }
     if (!alive() || R.view !== 'settings' || R.setTab !== 'quote') return;
     var box = $('#modRepair'), st = R.sQuote, q = '';
     var COLS = [['model', '型號'], ['level', 'Level'], ['mdt', 'MDT報價', ' style="text-align:right"'], ['sug', '建議報價', ' style="text-align:right"'], ['low', '建議底價', ' style="text-align:right"']];
@@ -593,10 +653,19 @@
         var v = function (k) { return $('#rq_' + k, m.el).value.trim(); };
         if (!v('model')) return BM.toast('請填寫型號', true);
         var row = { row: x.row, raw: x.raw, model: v('model'), level: v('level'), mdt: v('mdt').replace(/,/g, ''), sug: v('sug').replace(/,/g, ''), low: v('low').replace(/,/g, '') };
-        d = await api('repairQuoteSave', { rows: [row] });
         m.close();
-        BM.toast('已儲存');
-        draw();
+        var old = d;
+        BM.save({
+          what: '報價（' + row.model + '）',
+          apply: function () {
+            var nx = JSON.parse(JSON.stringify(old)), hit = row.row && nx.rows.filter(function (y) { return String(y.row) === String(row.row); })[0];
+            if (hit) Object.assign(hit, row); else nx.rows.push(Object.assign({}, row, { row: 'new' + Date.now() }));
+            d = nx; BM.cache('rpQuote', d); if ($('#rqBody', box)) draw();
+            return function () { d = old; BM.cache('rpQuote', old); if ($('#rqBody', box)) draw(); };
+          },
+          send: function () { return BM.api('repairQuoteSave', { token: token(), rows: [row] }); },
+          done: function (x) { d = x; BM.cache('rpQuote', x); if ($('#rqBody', box)) BM.quietApply(draw, 'rpQuote'); }
+        });
       };
     };
     box.innerHTML = '<div class="card" style="max-width:860px">' + findBar('<button type="button" class="btn ghost small" id="rqAdd">新增</button>', '<input class="input mini" id="rqQ" placeholder="型號">', false, false) + '<div id="rqBody"></div></div>';
@@ -605,6 +674,11 @@
     $('#rqQ', box).oninput = function () { q = this.value; $('#rpLens', box).classList.toggle('on', !!q); draw(); };
     $('#rqAdd', box).onclick = function () { edit(null); };
     draw();
+    if (had) api('repairQuoteGet', {}, { silent: true }).then(function (x) {
+      BM.cache('rpQuote', x);
+      if (JSON.stringify(x) === JSON.stringify(d) || !$('#rqBody', box)) return;
+      d = x; BM.quietApply(draw, 'rpQuote');
+    }, function () { });
   }
 
   BM.modules = BM.modules || {};

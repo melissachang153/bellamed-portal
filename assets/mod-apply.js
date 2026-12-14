@@ -6,7 +6,14 @@
   var esc = BM.esc;
   var A = { me: null, list: null };
   function token() { return BM.store('staffToken'); }
-  function api(action, data, opts) { return BM.run(function () { return BM.api(action, Object.assign({ token: token() }, data || {})); }, opts); }
+  function api(action, data, opts) {
+    return BM.run(function () { return BM.api(action, Object.assign({ token: token() }, data || {})); }, opts).then(function (r) {
+      // 動作後後端回傳最新的案件內容：先記在記憶體，重畫時直接用（不再等一次）
+      if (r && r.id && r.role && /^case(Act|Sign|Get)$/.test(action)) BM.memCache(caseKey(r.id), r);
+      return r;
+    });
+  }
+  function caseKey(id) { return 'cv_' + id; } // 案件內容只放記憶體
   function alive() { return !!document.getElementById('modApply'); }
   function title(t) { var h = $('.page-head h2'); if (h) h.innerHTML = t; }
   function ymd(s) { return String(s || '').slice(0, 10).replace(/-/g, '/'); }
@@ -16,7 +23,7 @@
   function mount(root, me, sub) {
     A.me = me;
     A.view = sub || 'home';
-    root.innerHTML = '<div id="modApply"><div class="card empty">讀取中…</div></div>';
+    root.innerHTML = '<div id="modApply">' + BM.skel() + '</div>';
     if (sub === 'cert') return renderCertForm();
     if (sub === 'complaint' || sub === 'notice') return renderForm(sub);
     if (sub === 'import-complaint' || sub === 'import-notice') return renderForm(sub.slice(7), true);
@@ -879,9 +886,12 @@
     });
   }
 
-  async function renderCase(id) {
-    var c = await api('caseGet', { id: id });
-    if (!alive()) return;
+  function renderCase(id) {
+    return BM.swr(caseKey(id), function () { return BM.api('caseGet', { token: token(), id: id }); }, function (c) {
+      if (alive() && A.view === id) drawCase(c);
+    }, { mem: true });
+  }
+  function drawCase(c) {
     if (c.kind === 'cert') return renderCert(c);
     title('<a class="crumb" href="#/apply">申請與通報 ›</a>' + esc(c.no));
     if (c.role === 'party') return renderParty(c);

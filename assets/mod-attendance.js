@@ -102,7 +102,8 @@
     if (!S.ym) S.ym = BM.today().slice(0, 7);
     var k = key('m_' + (S.who || 'me') + '_' + S.ym);
     var draw = function (m) {
-      if (!alive() || S.tab !== 'detail') return;
+      if (!alive() || S.tab !== 'detail' || k !== key('m_' + (S.who || 'me') + '_' + S.ym)) return; // 已經切到別的月份或別人
+
       var people = m.people || [];
       var mineView = !S.who || S.who === myId(people);
       var bar = '<div class="att-month-bar">' + (isPhone() ? '<input class="input mini att-ym" id="mYm" type="text" readonly aria-label="年月" style="width:118px;cursor:pointer" value="' + ymText(S.ym) + '">' : ymSelects('m', S.ym)) +
@@ -131,7 +132,7 @@
         };
       });
     };
-    if (!BM.cached(k)) body.innerHTML = '<div class="card empty">讀取中…</div>';
+    if (!BM.cached(k)) body.innerHTML = BM.skel();
     BM.swr(k, function () { return BM.api('attMonth', { token: token(), ym: S.ym, staffId: S.who }); }, draw);
   }
   function myId(people) { var m = people.filter(function (p) { return p.name.split(' ').pop() === S.me.name; })[0]; return m ? m.id : ''; }
@@ -320,8 +321,7 @@
       if (!data.reason) return BM.toast('請填寫原因', true);
       var res = await api('attSaveFix', { id: edit ? edit.id : '', data: data });
       BM.toast(res.status === 'approved' ? '已送出並生效' : '已送出');
-      ['reqs', 'bal'].forEach(function (k) { BM.cache(key(k), null); });
-      BM.cache(key('m_me_' + date.slice(0, 7)), null);
+      refreshAfter(date.slice(0, 7));
       done(res);
     };
   }
@@ -355,7 +355,7 @@
     body.innerHTML = '<div class="card att-form">' +
       '<div class="att-types">' + types.map(function (t) { return '<button type="button" data-type="' + t[0] + '" class="' + (S.applyType === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
       '<div id="attForm"></div></div>' +
-      '<div class="section-title">' + ({ fix: '補登紀錄', leave: '請假紀錄', ot: '加班紀錄' }[S.applyType]) + '</div><div id="attMine"><div class="card empty">讀取中…</div></div>';
+      '<div class="section-title">' + ({ fix: '補登紀錄', leave: '請假紀錄', ot: '加班紀錄' }[S.applyType]) + '</div><div id="attMine">' + BM.skel() + '</div>';
     $$('[data-type]', body).forEach(function (b) {
       b.onclick = function () { S.applyType = b.dataset.type; S.edit = null; S.prefill = null; renderApply(body); };
     });
@@ -368,8 +368,7 @@
   function afterSave(res) {
     BM.toast(res.status === 'approved' ? '已送出並生效' : '已送出');
     S.edit = null; S.prefill = null;
-    ['reqs', 'bal'].forEach(function (k) { BM.cache(key(k), null); });
-    BM.cache(key('m_me_' + (S.ym || BM.today().slice(0, 7))), null);
+    refreshAfter(S.ym);
     renderApply($('#attBody'));
   }
   function editNote() { return S.edit ? '<div class="att-editing">修改：' + esc(S.edit.summary) + ' <button type="button" class="link-btn" id="edCancel">放棄</button></div>' : ''; }
@@ -383,9 +382,10 @@
   // 請假：時間用 30 分鐘一格的選單；選了假別就顯示剩餘
   function leaveTime(id, v) { return BM.timeInput('id="' + id + '" aria-label="' + (id === 'lvFromT' ? '開始' : '結束') + '"', v || '09:00', { step: 30, min: '09:00', max: '18:00' }); }
   async function leaveForm(el) {
-    el.innerHTML = '<div class="card empty" style="border:0">讀取中…</div>';
+    el.innerHTML = BM.skel();
     var b = BM.cached(key('bal'));
-    if (!b) { b = await api('attBalances', {}); BM.cache(key('bal'), b); }
+    if (S.balP) { try { b = await S.balP; } catch (e) { } S.balP = null; } // 剛送出假單：等新的剩餘時數
+    if (!b) { b = await api('attBalances', {}, { silent: true, report: true }); BM.cache(key('bal'), b); }
     if (!alive()) return;
     var d = S.edit ? (S.edit.pendingData || S.edit.data) : { leaveType: '', fromDate: BM.today(), toDate: BM.today(), fromTime: '09:00', toTime: '18:00' };
     var bal = {};
@@ -446,7 +446,6 @@
       var data = { leaveType: $('#lvType', el).value, relation: $('#lvRel', el).value, eventDate: $('#lvEv', el).value, fromDate: $('#lvFromD', el).value, fromTime: $('#lvFromT', el).value,
         toDate: $('#lvToD', el).value, toTime: $('#lvToT', el).value, reason: $('#lvReason', el).value.trim(), files: files };
       afterSave(await api('attSaveLeave', { id: S.edit ? S.edit.id : '', data: data }));
-      BM.cache(key('bal'), null);
     };
   }
   // 上傳一個附件（照片或 PDF）
@@ -509,15 +508,15 @@
     };
   }
 
+  function drawMine(list) {
+    var box = $('#attMine');
+    if (!box) return;
+    var mine = list.filter(function (r) { return r.type === S.applyType; }).slice(0, 50);
+    box.innerHTML = mine.length ? '<div class="card">' + mine.map(reqRow).join('') + '</div>' : '<div class="card empty">—</div>';
+    bindReqRows(box, mine);
+  }
   function loadMine() {
-    var draw = function (list) {
-      var box = $('#attMine');
-      if (!box) return;
-      var mine = list.filter(function (r) { return r.type === S.applyType; }).slice(0, 50);
-      box.innerHTML = mine.length ? '<div class="card">' + mine.map(reqRow).join('') + '</div>' : '<div class="card empty">—</div>';
-      bindReqRows(box, mine);
-    };
-    BM.swr(key('reqs'), function () { return BM.api('attMyReqs', { token: token() }); }, draw);
+    BM.swr(key('reqs'), function () { return BM.api('attMyReqs', { token: token() }); }, drawMine);
   }
   // 簽核／退件時寫的備註（流程圖下面）
   function notesHtml(r) {
@@ -557,28 +556,67 @@
       if (bt.classList.contains('img')) BM.fileSrc(fk, load).then(function (u) { bt.style.backgroundImage = 'url("' + u + '")'; }).catch(function () { });
       bt.onclick = function () { BM.openFile(f, load, fk).catch(function (e) { BM.toast(e.message, true); }); };
     });
-    var done = function () { BM.cache(key('reqs'), null); BM.cache(key('bal'), null); m.close(); if (onDone) onDone(); else if (S.tab === 'apply' && alive()) renderApply($('#attBody')); };
     if ($('#rqEdit', el)) $('#rqEdit', el).onclick = function () {
       m.close();
       if (r.type === 'fix') return openFix(fixParts(r.pendingData || r.data), r, function () { if (onDone) onDone(); else if (alive() && S.tab === 'apply') renderApply($('#attBody')); else if (alive() && S.tab === 'detail') renderDetail($('#attBody')); });
       S.edit = r; S.applyType = r.type; S.prefill = null;
       if (S.tab === 'apply' && alive()) renderApply($('#attBody')); else BM.go('attendance/apply');
     };
+    // 核准、退件、取消：先在清單上生效、關掉視窗，背景送出；失敗就還原並提示
+    var rerender = function (phase) {
+      if (onDone) return onDone(r.id, phase);
+      if (S.tab !== 'apply' || !alive()) return;
+      var d = function () { drawMine(BM.cached(key('reqs')) || []); };
+      if (phase === 'done') BM.quietApply(d, 'attMine'); else d();
+    };
+    var act = function (what, ok, patch, send) {
+      m.close();
+      BM.save({
+        what: what, ok: ok,
+        apply: function () { var undo = patchReq(r.id, patch); rerender('apply'); return function () { undo(); rerender('undo'); }; },
+        send: send,
+        done: function () { refreshAfter().then(function () { rerender('done'); }); }
+      });
+    };
     if ($('#rqCancel', el)) $('#rqCancel', el).onclick = async function () {
       if (!await BM.ask(r.mode === 'edit' ? '撤回這次修改？' : '取消這張申請？')) return;
-      await api('attCancel', { id: r.id }); BM.toast('已送出'); done();
+      act(r.mode === 'edit' ? '撤回修改' : '取消申請', '已送出', function (x) {
+        if (r.mode === 'edit') { x.mode = ''; delete x.pendingData; } else if (x.status === 'approved') { x.status = 'pending'; x.mode = 'cancel'; } else x.status = 'cancelled';
+      }, function () { return BM.api('attCancel', { token: token(), id: r.id }); });
     };
-    if ($('#rqOk', el)) $('#rqOk', el).onclick = async function () {
-      await api('attDecide', { id: r.id, approve: true, note: $('#rqNote', el).value.trim() }); BM.toast('已核准'); done();
+    if ($('#rqOk', el)) $('#rqOk', el).onclick = function () {
+      var note = $('#rqNote', el).value.trim();
+      act('核准 ' + r.staff + ' 的' + r.title, '已核准', null, function () { return BM.api('attDecide', { token: token(), id: r.id, approve: true, note: note }); });
     };
-    if ($('#rqNo', el)) $('#rqNo', el).onclick = async function () {
+    if ($('#rqNo', el)) $('#rqNo', el).onclick = function () {
       var note = $('#rqNote', el).value.trim();
       if (!note) return BM.toast('請在備註填寫退件原因', true);
-      await api('attDecide', { id: r.id, approve: false, note: note }); BM.toast('已退件'); done();
+      act('退件 ' + r.staff + ' 的' + r.title, '已退件', null, function () { return BM.api('attDecide', { token: token(), id: r.id, approve: false, note: note }); });
     };
   }
-  // 從首頁或「待我審核」直接打開某一張申請單
+  // 先改暫存裡的清單：自己的申請改狀態；審核人待審清單拿掉這一張（核准後的實際狀態等後端回來再更新）。回傳還原用的函式
+  function reviewKey() { return 'review_' + String(S.me.name).toLowerCase(); }
+  function patchReq(id, patch) {
+    var mine = BM.cached(key('reqs')), rev = BM.cached(reviewKey());
+    if (patch && mine) BM.cache(key('reqs'), mine.map(function (x) { if (x.id !== id) return x; var y = JSON.parse(JSON.stringify(x)); patch(y); return y; }));
+    if (!patch && rev) BM.cache(reviewKey(), Object.assign({}, rev, { todo: rev.todo.filter(function (x) { return x.id !== id; }) }));
+    return function () { BM.cache(key('reqs'), mine); BM.cache(reviewKey(), rev); };
+  }
+  // 送出後：背景重抓相關資料（不清掉暫存，畫面先用舊的，回來再安靜更新）
+  function refreshAfter(ym) {
+    var ps = [
+      BM.refresh(key('reqs'), function () { return BM.api('attMyReqs', { token: token() }); }),
+      S.balP = BM.refresh(key('bal'), function () { return BM.api('attBalances', { token: token() }); }),
+      BM.refresh(key('m_me_' + (ym || BM.today().slice(0, 7))), function () { return BM.api('attMonth', { token: token(), ym: ym || BM.today().slice(0, 7), staffId: '' }); })
+    ];
+    if (BM.cached(reviewKey())) ps.push(BM.refresh(reviewKey(), function () { return BM.api('attReview', { token: token() }); }));
+    return Promise.all(ps.map(function (p) { return p.catch(function () { }); }));
+  }
+  // 從首頁或「待我審核」直接打開某一張申請單：清單裡已經有就馬上打開
   async function openReqById(id, onDone) {
+    var have = [].concat(BM.cached(key('reqs')) || [], (BM.cached(reviewKey()) || {}).todo || [], (BM.cached(reviewKey()) || {}).done || [])
+      .filter(function (x) { return x.id === id; })[0];
+    if (have) return openReq(have, onDone);
     var r = await api('attReq', { id: id });
     openReq(r, onDone);
   }
@@ -607,13 +645,25 @@
     if (x.total === null) return '—';
     return (x.unit === 'month' ? '每月 ' : '') + ATT.fmtDays(x.total) + (x.key === 'family' ? '（併入事假）' : '') + (x.unit === 'event' ? '（每次）' : '');
   }
-  async function renderQuotaByType(el) {
-    el.innerHTML = '<div class="card empty">讀取中…</div>';
+  // 手動調整：先改畫面上的額度和剩餘（實際數字等後端回來再更新）
+  function bumpAdj(b, min) {
+    var d = min - (b.adjust || 0);
+    b.adjust = min;
+    if (b.total !== null && b.total !== undefined) b.total += d;
+    if (b.remaining !== null && b.remaining !== undefined) b.remaining = Math.max(0, b.remaining + d);
+    if (min) b.closed = false;
+  }
+  function renderQuotaByType(el) {
     S.qYear = S.qYear || BM.today().slice(0, 4);
     S.qType = S.qType || 'annual';
+    var k = key('qall_' + S.qYear);
+    if (!BM.cached(k)) el.innerHTML = BM.skel();
+    BM.swr(k, function () { return BM.api('attBalancesAll', { token: token(), year: S.qYear }); }, function (r) {
+      if (alive() && el.isConnected && k === key('qall_' + S.qYear)) drawQuotaByType(el, r, k);
+    });
+  }
+  function drawQuotaByType(el, r, k) {
     var y0 = Number(BM.today().slice(0, 4));
-    var r = await api('attBalancesAll', { year: S.qYear });
-    if (!alive() || !el.isConnected) return;
     var types = r.types.filter(function (t) { return ['funeral', 'injury', 'official'].indexOf(t.key) < 0; });
     el.innerHTML = '<div class="bar-row"><select class="input" id="qtType" style="max-width:220px">' + types.map(function (t) {
       return '<option value="' + t.key + '"' + (t.key === S.qType ? ' selected' : '') + '>' + esc(t.name) + '</option>';
@@ -635,21 +685,27 @@
       }).join('') + '</tbody></table></div><div class="btn-row" style="justify-content:flex-end"><button class="btn" id="qtSave">儲存</button></div>';
     $('#qtType', el).onchange = function () { S.qType = this.value; renderQuotaByType(el); };
     $('#qtYear', el).onchange = function () { S.qYear = this.value; renderQuotaByType(el); };
-    $('#qtSave', el).onclick = async function () {
+    $('#qtSave', el).onclick = function () {
       var changed = $$('[data-sid]', el).filter(function (i) { return String(i.value) !== String(i.dataset.old); });
       if (!changed.length) return BM.toast('沒有變更');
-      for (var i = 0; i < changed.length; i++) {
-        var adj = {}; adj[S.qType] = Math.round((Number(changed[i].value) || 0) * 60);
-        await api('attAdjust', { staffId: changed[i].dataset.sid, year: S.qYear, adj: adj });
-      }
-      BM.toast('已儲存 ' + changed.length + ' 人');
-      renderQuotaByType(el);
+      var list = changed.map(function (i) { return { sid: i.dataset.sid, min: Math.round((Number(i.value) || 0) * 60) }; }), year = S.qYear, type = S.qType, old = BM.cached(k);
+      BM.save({
+        what: '休假額度調整', ok: '已儲存 ' + list.length + ' 人',
+        apply: function () {
+          var nx = JSON.parse(JSON.stringify(old));
+          list.forEach(function (c) { nx.people.forEach(function (p) { if (p.staffId === c.sid) p.balances.forEach(function (b) { if (b.key === type) bumpAdj(b, c.min); }); }); });
+          BM.cache(k, nx); renderQuotaByType(el);
+          return function () { BM.cache(k, old); renderQuotaByType(el); };
+        },
+        send: function () { return list.reduce(function (p, c) { var adj = {}; adj[type] = c.min; return p.then(function () { return BM.api('attAdjust', { token: token(), staffId: c.sid, year: year, adj: adj }); }); }, Promise.resolve()); },
+        done: function () { BM.refresh(k, function () { return BM.api('attBalancesAll', { token: token(), year: year }); }).then(function () { if (el.isConnected) BM.quietApply(function () { renderQuotaByType(el); }, 'quota'); }, function () { }); }
+      });
     };
   }
   async function renderQuotaByPerson(el) {
-    el.innerHTML = '<div class="card empty">讀取中…</div>';
     var ym = BM.today().slice(0, 7);
-    var m = BM.cached(key('m_me_' + ym)) || await api('attMonth', { ym: ym }, { silent: true });
+    var m = BM.cached(key('m_me_' + ym));
+    if (!m) { el.innerHTML = BM.skel(); m = await api('attMonth', { ym: ym }, { silent: true, report: true }); }
     var people = (m.people || []).filter(function (p) { return p.active !== false; });
     if (!alive() || !el.isConnected) return;
     S.qWho = S.qWho || (people[0] && people[0].id) || '';
@@ -659,11 +715,16 @@
       return '<option value="' + esc(p.id) + '"' + (p.id === S.qWho ? ' selected' : '') + '>' + esc(p.name) + '</option>';
     }).join('') + '</select><select class="input" id="qYear" style="max-width:130px">' + [y0 + 1, y0, y0 - 1].map(function (y) {
       return '<option value="' + y + '"' + (String(y) === S.qYear ? ' selected' : '') + '>' + y + ' 年</option>';
-    }).join('') + '</select><span class="small muted" id="qInfo"></span></div><div id="qTable"><div class="card empty">讀取中…</div></div>';
+    }).join('') + '</select><span class="small muted" id="qInfo"></span></div><div id="qTable">' + BM.skel() + '</div>';
     $('#qWho', el).onchange = function () { S.qWho = this.value; renderQuotaByPerson(el); };
     $('#qYear', el).onchange = function () { S.qYear = this.value; renderQuotaByPerson(el); };
-    var r = await api('attBalances', { staffId: S.qWho, year: S.qYear });
-    if (!$('#qTable', el)) return;
+    var k = key('qp_' + S.qWho + '_' + S.qYear), who = S.qWho, year = S.qYear;
+    if (BM.cached(k)) $('#qTable', el).innerHTML = '';
+    BM.swr(k, function () { return BM.api('attBalances', { token: token(), staffId: who, year: year }); }, function (r) {
+      if ($('#qTable', el) && k === key('qp_' + S.qWho + '_' + S.qYear)) drawQuotaByPerson(el, r, k);
+    });
+  }
+  function drawQuotaByPerson(el, r, k) {
     $('#qInfo', el).textContent = [r.hireDate ? '到職 ' + r.hireDate.replace(/-/g, '/') : '', r.gender === 'F' ? '女' : r.gender === 'M' ? '男' : '', r.aboriginal ? '原住民' : ''].filter(Boolean).join('・');
     var hrs = function (min) { return min ? String(Math.round(min / 6) / 10) : ''; };
     var quota = function (x) {
@@ -678,12 +739,20 @@
           '<td><b>' + (x.remaining === null ? '—' : esc(ATT.fmtDays(x.remaining))) + '</b></td>' +
           '<td>' + (x.key === 'funeral' || x.key === 'injury' || x.key === 'official' ? '' : '<input class="input q-in" type="number" step="0.5" data-adj="' + x.key + '" value="' + hrs(x.adjust) + '">') + '</td></tr>';
       }).join('') + '</tbody></table></div><div class="btn-row" style="justify-content:flex-end"><button class="btn" id="qSave">儲存</button></div>';
-    $('#qSave', el).onclick = async function () {
-      var adj = {};
+    $('#qSave', el).onclick = function () {
+      var adj = {}, who = S.qWho, year = S.qYear, old = BM.cached(k);
       $$('[data-adj]', el).forEach(function (i) { adj[i.dataset.adj] = Math.round((Number(i.value) || 0) * 60); });
-      await api('attAdjust', { staffId: S.qWho, year: S.qYear, adj: adj });
-      BM.toast('已儲存');
-      renderQuotaByPerson(el);
+      BM.save({
+        what: '休假額度調整',
+        apply: function () {
+          var nx = JSON.parse(JSON.stringify(old));
+          nx.balances.forEach(function (b) { if (adj[b.key] !== undefined) bumpAdj(b, adj[b.key]); });
+          BM.cache(k, nx); renderQuotaByPerson(el);
+          return function () { BM.cache(k, old); renderQuotaByPerson(el); };
+        },
+        send: function () { return BM.api('attAdjust', { token: token(), staffId: who, year: year, adj: adj }); },
+        done: function () { BM.refresh(k, function () { return BM.api('attBalances', { token: token(), staffId: who, year: year }); }).then(function () { if (el.isConnected) BM.quietApply(function () { renderQuotaByPerson(el); }, 'quota'); }, function () { }); }
+      });
     };
   }
 
@@ -713,7 +782,7 @@
       $('#cNext').onclick = function () { S.calYm = shiftYm(S.calYm, 1); renderCalendar(body); };
       $$('[data-day]', body).forEach(function (b) { b.onclick = function () { openDay(b.dataset.day, c, body); }; });
     };
-    if (!BM.cached(k)) body.innerHTML = '<div class="card empty">讀取中…</div>';
+    if (!BM.cached(k)) body.innerHTML = BM.skel();
     BM.swr(k, function () { return BM.api('attCalendar', { token: token(), year: y }); }, draw);
   }
   function openDay(d, c, body) {
@@ -730,13 +799,32 @@
       '<div class="btn-row"><button class="btn block" id="oSave">儲存</button></div>');
     var el = m.el, off = true;
     $$('[data-off]', el).forEach(function (b) { b.onclick = function () { off = b.dataset.off === '1'; $$('[data-off]', el).forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
-    var after = function (res) { BM.cache(key('cal_' + d.slice(0, 4)), res); m.close(); renderCalendar(body); };
-    $('#oSave', el).onclick = async function () {
+    // 先在日曆上生效、關掉視窗，背景送出；失敗就還原
+    var ck = key('cal_' + d.slice(0, 4));
+    var put = function (what, change, send) {
+      m.close();
+      var old = BM.cached(ck) || c;
+      BM.save({
+        what: what,
+        apply: function () { var nx = JSON.parse(JSON.stringify(old)); change(nx); BM.cache(ck, nx); renderCalendar(body); return function () { BM.cache(ck, old); renderCalendar(body); }; },
+        send: send,
+        done: function (res) { BM.cache(ck, res); if (body.isConnected) BM.quietApply(function () { renderCalendar(body); }, 'cal'); }
+      });
+    };
+    $('#oSave', el).onclick = function () {
       var note = $('#oNote', el).value.trim();
       if (!note) return BM.toast('請填寫說明', true);
-      after(await api('attCalSave', { year: d.slice(0, 4), override: { date: d, region: $('#oRegion', el).value, off: off, note: note } }));
+      var o = { date: d, region: $('#oRegion', el).value, off: off, note: note };
+      put(BM.fmtDate(d) + ' 的設定', function (x) { x.overrides.push(Object.assign({ id: 'tmp' + Date.now() }, o)); },
+        function () { return BM.api('attCalSave', { token: token(), year: d.slice(0, 4), override: o }); });
     };
-    $$('[data-rm]', el).forEach(function (b) { b.onclick = async function () { after(await api('attCalRemove', { year: d.slice(0, 4), id: b.dataset.rm })); }; });
+    $$('[data-rm]', el).forEach(function (b) {
+      b.onclick = function () {
+        var id = b.dataset.rm;
+        put('取消 ' + BM.fmtDate(d) + ' 的設定', function (x) { x.overrides = x.overrides.filter(function (o) { return o.id !== id; }); },
+          function () { return BM.api('attCalRemove', { token: token(), year: d.slice(0, 4), id: id }); });
+      };
+    });
   }
 
   // ======================= 給首頁和「待我審核」用 =======================

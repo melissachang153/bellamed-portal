@@ -89,8 +89,11 @@
       var b = $('#rmS_' + k, el);
       b.onclick = function () { var on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); };
     });
+    var touched = false;
+    el.addEventListener('click', function () { touched = true; }, true);
+    el.addEventListener('input', function () { touched = true; }, true);
     get().then(function (x) {
-      if (!x || !el.isConnected) return;
+      if (!x || !el.isConnected || touched || JSON.stringify(x) === JSON.stringify(r)) return; // 使用者動過就不蓋掉
       ['in', 'out'].forEach(function (k) {
         $('#rmT_' + k, el).value = x[k + 'Time'];
         $('#rmS_' + k, el).classList.toggle('on', !!x[k + 'On']);
@@ -98,16 +101,26 @@
     }).catch(function () { });
     $('#rmSave', el).onclick = async function () {
       var d = { inOn: $('#rmS_in', el).classList.contains('on'), inTime: $('#rmT_in', el).value, outOn: $('#rmS_out', el).classList.contains('on'), outTime: $('#rmT_out', el).value };
-      var x = await BM.run(function () { return BM.api('remindSave', Object.assign({ token: token() }, d)); });
-      BM.store('remind', x);
-      BM.toast((d.inOn || d.outOn) && devState() !== 'on' ? '已儲存，請按「開啟通知」' : '已儲存');
-      if ((d.inOn || d.outOn) && devState() !== 'on') return;
+      var send = function () { return BM.api('remindSave', Object.assign({ token: token() }, d)); };
+      if ((d.inOn || d.outOn) && devState() !== 'on') {
+        // 這支手機還沒開通知：視窗留著，請使用者按「開啟通知」
+        var x = await BM.run(send);
+        BM.store('remind', x);
+        BM.toast('已儲存，請按「開啟通知」');
+        return;
+      }
+      var old = BM.store('remind');
       m.close();
-      if (after) after(x);
+      BM.save({
+        what: '打卡提醒', key: 'remind',
+        apply: function () { BM.store('remind', Object.assign({}, old || {}, d)); if (after) after(BM.store('remind')); return function () { BM.store('remind', old); if (after) after(old); }; },
+        send: send,
+        done: function (x) { BM.store('remind', x); if (after) after(x); }
+      });
     };
   }
 
   // 已開過通知的手機：讓通知程式更新成最新版（App 開著也會跳出通知）
   if (!BM.mock && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(function (r) { if (r) r.update(); }).catch(function () { });
-  BM.remind = { open: open, get: get, summary: summary };
+  BM.remind = { open: open, get: get, summary: summary, warm: function () { get().catch(function () { }); } };
 })();
