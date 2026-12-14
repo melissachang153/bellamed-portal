@@ -271,6 +271,12 @@ var BM = (function () {
     else window.scrollTo(0, y);
   }
   // 骨架：還沒有資料時先畫出版面（灰色條），不顯示「讀取中」
+  // 小書籤分頁（和設備維修進度查詢一樣）：list＝[[值, 名稱], ...]，按鈕帶 data-<attr>＝值，選中的加 on
+  function tabs(list, cur, attr, cls) {
+    return '<div class="bk-bar' + (cls ? ' ' + cls : '') + '"><div class="bk-tabs">' + list.map(function (t) {
+      return '<button type="button" data-' + attr + '="' + esc(t[0]) + '" class="' + (String(t[0]) === String(cur) ? 'on' : '') + '">' + esc(t[1]) + '</button>';
+    }).join('') + '</div></div>';
+  }
   function skel(n) {
     var h = '';
     for (var i = 0; i < (n || 3); i++) h += '<div class="sk-row"><i></i><i></i></div>';
@@ -439,7 +445,7 @@ var BM = (function () {
   }
 
   // ---- 版本與問題回報 ----
-  var VERSION = '2.18.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
+  var VERSION = '2.19.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
   var UPDATED = '2026/12/14';
 
   function footer(pageName, whoFn) {
@@ -859,7 +865,7 @@ var BM = (function () {
     steps: steps, FILE_ACCEPT: FILE_ACCEPT, mimeOf: mimeOf, fileKind: fileKind, fileThumb: fileThumb, openFile: openFile, previewFile: previewFile, txtDecode: txtDecode, keepLocal: keepLocal, fileChip: fileChip, bindChips: bindChips, b64Blob: b64Blob,
     healthNext: healthNext, fmtPhone: fmtPhone, readStack: readStack,
     fileGet: fileGet, fileSrc: fileSrc, memCache: memSet, memCached: memGet, warm: warm, refresh: refresh,
-    save: save, quietApply: quietApply, skel: skel, userBusy: userBusy,
+    save: save, quietApply: quietApply, skel: skel, tabs: tabs, userBusy: userBusy,
     VERSION: VERSION, UPDATED: UPDATED, footer: footer, cache: cache, cached: cached, clearCache: clearCache, swr: swr,
     recordsTable: recordsTable, yearChips: yearChips, yearSelect: yearSelect, recordsHead: recordsHead, realApi: realApi, mock: null,
     store: store, api: api, fmtDate: fmtDate, fmtRange: fmtRange, today: today, esc: esc, sess: sess,

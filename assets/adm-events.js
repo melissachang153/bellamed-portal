@@ -465,13 +465,11 @@
       return '<th class="sortable' + (on ? ' on' : '') + '" data-ssort="' + key + '" role="button" tabindex="0">' + label +
         (on ? (STAFF_VIEW.dir > 0 ? ' ▲' : ' ▼') : ' <span class="sort-hint">▲▼</span>') + '</th>';
     };
-    var seg = [['active', '在職（' + nActive + '）'], ['off', '停用（' + nOff + '）'], ['all', '全部']];
+    var seg = [['active', '在職 ' + nActive], ['off', '停用 ' + nOff], ['all', '全部']];
     box.innerHTML = '<div class="btn-row" style="margin-top:0"><button class="btn" id="addStaff">＋ 新增</button>' +
       '<a class="btn ghost" href="' + esc(D.settings.staffSheetUrl) + '" target="_blank" rel="noopener">開啟人員主檔</a></div>' +
-      '<div class="choice" style="margin-top:12px" role="group" aria-label="狀態篩選">' + seg.map(function (o) {
-        return '<button class="btn small ' + (STAFF_VIEW.filter === o[0] ? '' : 'ghost') + '" data-sf="' + o[0] + '">' + o[1] + '</button>';
-      }).join('') + '</div>' +
-      '<div class="card scroll-x" style="padding:0;margin-top:10px"><table class="grid"><thead><tr>' + th('name', '姓名') + th('region', '地區') +
+      BM.tabs(seg, STAFF_VIEW.filter, 'sf', 'st-tabs') +
+      '<div class="card scroll-x" style="padding:0"><table class="grid"><thead><tr>' + th('name', '姓名') + th('region', '地區') +
       '<th>角色</th><th>狀態</th><th></th></tr></thead><tbody>' +
       (list.length ? '' : '<tr><td colspan="5" class="muted">沒有資料</td></tr>') +
       list.map(function (s) {
@@ -649,9 +647,7 @@
         card('LINE 選單', (st.richMenuErr ? '<div class="notice">' + esc(st.richMenuErr) + '</div>' : '') +
           '<div class="btn-row" style="margin-top:0"><button class="btn small ghost" id="rmBtn">重新建立 LINE 選單</button></div>');
     } else if (mode === 'fb') {
-      html = '<div class="choice" id="fbFilter">' + [['open', '未處理 ' + fbOpen], ['scheduled', '排程 ' + fbSched], ['done', '已處理'], ['all', '全部']].map(function (o) {
-        return '<button class="btn small ' + (FB_FILTER === o[0] ? '' : 'ghost') + '" data-fbf="' + o[0] + '">' + o[1] + '</button>';
-      }).join('') + '</div><div id="fbList" style="margin-top:10px"></div>';
+      html = BM.tabs([['open', '未處理 ' + fbOpen], ['scheduled', '排程 ' + fbSched], ['done', '已處理'], ['all', '全部']], FB_FILTER, 'fbf') + '<div id="fbList" class="bk-panel"></div>';
     }
     box.innerHTML = html;
 
@@ -758,7 +754,7 @@
     $$('[data-fbf]', box).forEach(function (b) {
       b.onclick = function () {
         FB_FILTER = b.dataset.fbf;
-        $$('[data-fbf]', box).forEach(function (x) { x.classList.toggle('ghost', x !== b); });
+        $$('[data-fbf]', box).forEach(function (x) { x.classList.toggle('on', x === b); });
         drawFb();
       };
     });

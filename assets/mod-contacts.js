@@ -36,9 +36,7 @@
     var box = $('#modContacts');
     if (!box) return;
     var d = C.data, admin = d.admin;
-    box.innerHTML = '<div class="seg-tabs ct-seg">' + d.offices.map(function (o) {
-      return '<button type="button" data-reg="' + o.region + '"' + (o.region === C.reg ? ' class="on"' : '') + '>' + esc(o.name) + '</button>';
-    }).join('') + '</div>' + d.offices.map(function (o) {
+    box.innerHTML = BM.tabs(d.offices.map(function (o) { return [o.region, o.name]; }), C.reg, 'reg', 'ct-seg') + d.offices.map(function (o) {
       var ps = d.people.filter(function (p) { return p.region === o.region; });
       return '<div class="card ct-card' + (o.region === C.reg ? ' cur' : '') + '" data-reg="' + o.region + '">' +
         '<div class="ct-office"><b>' + esc(o.name) + '</b><span class="ct-addr">' + esc(o.addr) + '</span>' +

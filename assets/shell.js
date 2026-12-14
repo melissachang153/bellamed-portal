@@ -165,13 +165,19 @@
     if (!token() || !saved) return showLogin();
     showOnly('appView');
     var first = true;
+    // 這台裝置還沒有首頁資料（剛登入）：先出首頁骨架，不停在載入畫面
+    if (!BM.cached('portal') && $('#content')) {
+      $('#content').innerHTML = '<div class="hello"><h2>' + esc(saved.name || '') + '</h2></div>' + BM.skel(3);
+      hideSplash();
+    }
     await BM.swr('portal', function () { return BM.api('portal', { token: token() }); }, function (p) {
       P = p;
       BM.store("staff", p.me);
       drawFrame();
       hideSplash();
-      // 第一次（或資料有變）才重畫內容；正在看的功能不要被打斷
-      if (first || currentRoute() === 'home' || currentRoute() === 'me') route();
+      // 第一次畫整頁；之後抓到的新資料只安靜更新首頁／我的（不轉圈、不跳、正在打字或開著視窗先不換）
+      if (first) route();
+      else if (currentRoute() === 'home' || currentRoute() === 'me') BM.quietApply(route, 'portal');
       first = false;
     });
     hideSplash();
@@ -992,13 +998,8 @@
   function refreshView() {
     if (!P || uiBusy()) return;
     if (currentRoute() === 'home') return refreshHome();
-    refreshPortal().then(function () {
-      if (uiBusy()) return;
-      var y = window.scrollY;
-      route();
-      window.scrollTo(0, y);
-      setTimeout(function () { window.scrollTo(0, y); }, 400);
-    });
+    // 回到畫面：背景更新目前這頁，畫面位置、展開、輸入都保留
+    refreshPortal().then(function () { BM.quietApply(route, 'view'); });
   }
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }

@@ -39,6 +39,12 @@
     return '<div class="rp-bar">' + seg + '<button type="button" class="rp-lens' + (open ? ' open' : '') + (on ? ' on' : '') + '" id="rpLens" aria-label="篩選與搜尋">' + LENS + '</button></div>' +
       '<div class="rp-find" id="rpFind"' + (open ? '' : ' hidden') + '>' + panel + '</div>';
   }
+  // 小書籤分頁（tabs＝[[值, 名稱], ...]）接在下面的表格上緣；放大鏡在同列右邊，篩選列展開在書籤上方，不會隔開書籤和表格
+  function tabBar(tabs, cur, panel, open, on) {
+    return '<div class="rp-find" id="rpFind"' + (open ? '' : ' hidden') + '>' + panel + '</div>' +
+      '<div class="rp-bar tabbed"><div class="rp-tabs">' + tabs.map(function (t) { return '<button type="button" data-d="' + t[0] + '" class="' + (t[0] === cur ? 'on' : '') + '">' + esc(t[1]) + '</button>'; }).join('') + '</div>' +
+      '<button type="button" class="rp-lens' + (open ? ' open' : '') + (on ? ' on' : '') + '" id="rpLens" aria-label="篩選與搜尋">' + LENS + '</button></div>';
+  }
   function money(n) { return Math.round(n).toLocaleString('en-US'); }
   function moneyTxt(v) { var n = numOf(v); return n === null ? String(v || '') : money(n); }
 
@@ -242,12 +248,11 @@
       bindSort($('#rpList', box), st, draw);
     };
     var yearSel = R.done ? '<select class="input mini rp-year" id="rpYear">' + (r.years || [thisYear()]).map(function (y) { return '<option' + (y === r.year ? ' selected' : '') + '>' + esc(y) + '</option>'; }).join('') + '</select>' : '';
-    var seg = '<div class="att-types rp-seg"><button type="button" data-d="0" class="' + (R.done ? '' : 'on') + '">進行</button><button type="button" data-d="1" class="' + (R.done ? 'on' : '') + '">完成</button></div>';
     // 篩選與搜尋：年份（完成）、業務、醫院（看得到全部的人）、文字搜尋
     var panel = yearSel + (r.hr ? '<span class="rp-pair2">' + sel('rpWho', '全部業務', people, R.f.who) + sel('rpHosp', '醫院', hosp, R.f.hosp) + '</span>' : '') +
       '<input class="input mini" id="rpQ" placeholder="型號／序號／業務／mPXR" value="' + esc(R.f.q) + '">';
     var on = !!(R.f.who || R.f.hosp || R.f.q || (R.done && R.year && R.year !== thisYear()));
-    box.innerHTML = findBar(seg, panel, R.fOpen || typing, on) + '<div id="rpList"></div>';
+    box.innerHTML = tabBar([['0', '進行'], ['1', '完成']], R.done ? '1' : '0', panel, R.fOpen || typing, on) + '<div id="rpList"></div>';
     $('#rpLens', box).onclick = function () { R.fOpen = !R.fOpen; $('#rpFind', box).hidden = !R.fOpen; this.classList.toggle('open', R.fOpen); if (R.fOpen) $('#rpQ', box).focus(); };
     var mark = function () { $('#rpLens', box).classList.toggle('on', !!(R.f.who || R.f.hosp || R.f.q)); };
     $$('[data-d]', box).forEach(function (b) { b.onclick = function () { R.done = b.dataset.d === '1'; if (!BM.cached(listKey(null, R.done, R.year || thisYear()))) box.innerHTML = BM.skel(); renderList(); }; });
@@ -389,6 +394,20 @@
       return '<div class="rp-sh" style="margin-top:10px">' + esc(g.n) + '</div><div class="row2 rp-edit">' + g.f.map(inp).join('') + '</div>';
     }).join('') + '<div class="btn-row"><button class="btn block" id="reSave">儲存</button></div>');
     $$('select', m.el).forEach(function (sl) { var o = $('#' + sl.id + '_o', m.el); if (o) sl.onchange = function () { sl.dataset.touched = '1'; o.hidden = sl.value !== '__other'; if (!o.hidden) o.focus(); }; });
+    // 已填的欄位反灰不能改（管理員點一下可以解鎖修改）；第一個還沒填的框起來
+    var first = null, admin = v.role === 'admin';
+    F.hrFields.forEach(function (f, i) {
+      var e = $('#re_' + i, m.el);
+      if (!e) return;
+      var lock = f.k === 'MDT報價' ? !!v.mdtQuoted : !!(v.fields[f.k] || '');
+      if (lock) {
+        e.disabled = true; e.classList.add('rp-lock');
+        if (admin) {
+          var w = e.parentNode; w.classList.add('rp-unlock');
+          w.onclick = function () { if (!e.disabled) return; e.disabled = false; e.classList.remove('rp-lock'); w.classList.remove('rp-unlock'); e.focus(); };
+        }
+      } else if (!first && !e.dataset.def) { first = e; e.classList.add('rp-next'); }
+    });
     $('#reSave', m.el).onclick = async function () {
       var x = {};
       F.hrFields.forEach(function (f, i) {
@@ -435,10 +454,9 @@
     var all = done ? r.done : r.open, st = R.sMdt;
     var href = function (x) { return '#/repair/status/' + encodeURIComponent(x.id); };
     var COLS = [['model', '型號'], ['serial', '序號'], ['quoteNo', '報價單號'], ['amount', '未稅金額', ' style="text-align:right"'], ['pickup', '完修取件']].concat(done ? [['reconDate', '對帳日期']] : []);
-    var seg = '<div class="att-types rp-seg"><button type="button" data-d="0" class="' + (done ? '' : 'on') + '">未對帳 ' + r.openCount + '</button><button type="button" data-d="1" class="' + (done ? 'on' : '') + '">已對帳</button></div>';
     var panel = (done ? '<select class="input mini rp-year" id="mdtYear">' + r.years.map(function (y) { return '<option' + (y === r.year ? ' selected' : '') + '>' + esc(y) + '</option>'; }).join('') + '</select>' : '') +
       '<input class="input mini" id="mdtQ" placeholder="型號／序號／報價單號" value="' + esc(R.mq) + '">';
-    box.innerHTML = findBar(seg, panel, R.mOpen, !!R.mq || (done && R.mdtYear && R.mdtYear !== r.years[0])) + '<div id="mdtBody"></div>';
+    box.innerHTML = tabBar([['0', '未對帳 ' + r.openCount], ['1', '已對帳']], done ? '1' : '0', panel, R.mOpen, !!R.mq || (done && R.mdtYear && R.mdtYear !== r.years[0])) + '<div id="mdtBody"></div>';
     var list = [];
     var draw = function () {
       var q = R.mq.toLowerCase();
@@ -496,7 +514,7 @@
   // 子分頁：角色與院區、報價
   function setTabs(box) {
     var t = R.setTab || 'roles';
-    box.insertAdjacentHTML('afterbegin', '<div class="att-types rp-seg rp-settabs"><button type="button" data-t="roles" class="' + (t === 'roles' ? 'on' : '') + '">角色與院區</button><button type="button" data-t="quote" class="' + (t === 'quote' ? 'on' : '') + '">報價</button></div>');
+    box.insertAdjacentHTML('afterbegin', BM.tabs([['roles', '角色與院區'], ['quote', '報價']], t, 't', 'rp-settabs'));
     $$('.rp-settabs [data-t]', box).forEach(function (b) { b.onclick = function () { if (b.dataset.t === t) return; R.setTab = b.dataset.t; if (!BM.cached(R.setTab === 'quote' ? 'rpQuote' : 'rpRoles')) box.innerHTML = BM.skel(); renderSettings(); }; });
   }
   async function renderSettings() {

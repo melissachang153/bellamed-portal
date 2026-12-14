@@ -625,8 +625,7 @@
   // ======================= 出勤設定（HR）：工作日曆、假別額度 =======================
   function renderSettings(body) {
     S.setSeg = S.setSeg || 'cal';
-    body.innerHTML = '<div class="seg-tabs"><button type="button" data-seg="cal" class="' + (S.setSeg === 'cal' ? 'on' : '') + '">工作日曆</button>' +
-      '<button type="button" data-seg="quota" class="' + (S.setSeg === 'quota' ? 'on' : '') + '">休假額度</button></div><div id="setBody"></div>';
+    body.innerHTML = BM.tabs([['cal', '工作日曆'], ['quota', '休假額度']], S.setSeg, 'seg') + '<div id="setBody" class="bk-panel"></div>';
     $$('[data-seg]', body).forEach(function (b) { b.onclick = function () { S.setSeg = b.dataset.seg; renderSettings(body); }; });
     if (S.setSeg === 'quota') return renderQuota($('#setBody', body));
     return renderCalendar($('#setBody', body));
@@ -634,8 +633,7 @@
   // 假別額度：依人員（一個人的所有假）或依假別（一種假的所有人）
   function renderQuota(el) {
     S.qMode = S.qMode || 'person';
-    el.innerHTML = '<div class="seg-tabs"><button type="button" data-qm="person" class="' + (S.qMode === 'person' ? 'on' : '') + '">依人員</button>' +
-      '<button type="button" data-qm="type" class="' + (S.qMode === 'type' ? 'on' : '') + '">依假別</button></div><div id="qBody"></div>';
+    el.innerHTML = BM.tabs([['person', '依人員'], ['type', '依假別']], S.qMode, 'qm') + '<div id="qBody" class="bk-panel"></div>';
     $$('[data-qm]', el).forEach(function (b) { b.onclick = function () { S.qMode = b.dataset.qm; renderQuota(el); }; });
     return S.qMode === 'type' ? renderQuotaByType($('#qBody', el)) : renderQuotaByPerson($('#qBody', el));
   }
