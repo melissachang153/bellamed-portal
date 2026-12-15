@@ -276,6 +276,9 @@
         var now = !b.parentNode.querySelector('[data-subs="' + k + '"]').classList.contains('open');
         open[k] = now ? 1 : 0;
         BM.store("navOpen", open);
+        // 展開時直接打開第一個子選單（例：醫學會 → 活動報名）；已經在這個功能裡就只展開
+        var first = now && currentRoute().split('/')[0] !== k && b.parentNode.querySelector('[data-subs="' + k + '"] a');
+        if (first) { location.hash = first.getAttribute('href'); return; }
         paintNav(); // 只展開／收起子選單，不關掉手機的選單抽屜
       };
     });
