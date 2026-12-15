@@ -1153,11 +1153,11 @@ td.ad-st .att-reason { display: block; }
 .fail-bar .fb-msg span { color: var(--muted); font-size: 13px; }
 .btn .btn-spin { margin-right: 0; }
 
-/* 左側選單：大功能粗字、子選單左邊導引線（2026/12 方案 B） */
-.side .nav-item:not(.nav-sub):not(.nav-sub0) { font-size: 16px; font-weight: 700; }
-.side .nav-item:not(.nav-sub):not(.nav-sub0) .nic { width: 22px; height: 22px; color: var(--ink); }
-.side .nav-mod.cur, .side .nav-mod.cur:not(.nav-sub):not(.nav-sub0) .nic, .side .nav-item.on:not(.nav-sub):not(.nav-sub0) .nic { color: var(--brand); }
-.nav-subs.open { margin: 2px 0 6px 23px; border-left: 2px solid var(--line); padding-left: 6px; }
+/* 左側選單：大功能沒展開時維持原本細字；點開（或正在用）才粗體，子選單左邊導引線（2026/12 方案 B） */
+.side .nav-mod.open { font-weight: 700; color: var(--ink); }
+.side .nav-mod.open .nic { color: var(--ink); }
+.side .nav-mod.cur, .side .nav-mod.cur .nic { color: var(--brand); }
+.nav-subs.open { margin: 2px 0 6px 21px; border-left: 2px solid var(--line); padding-left: 6px; }
 .nav-item.nav-sub { position: relative; padding-left: 14px; font-size: 14px; font-weight: 400; color: var(--muted); border-radius: 8px; min-height: 36px; }
 .nav-item.nav-sub:hover { color: var(--ink); }
 .nav-item.nav-sub.on { background: none; color: var(--brand); font-weight: 700; }
