@@ -93,7 +93,7 @@
     var regBtn = function (e) {
       if (e.status !== 'published' || ended(e)) return '';
       var m = mineOf(e);
-      if (!m.length) return '<button class="btn small go" data-act="reg" data-id="' + e.id + '">報名</button>';
+      if (!m.length) return '<button class="btn small" data-act="reg" data-id="' + e.id + '">報名</button>';
       return '<span class="mine mine-line">✓ 我已報名 ' + esc(m.map(function (k) { var p = k.split('|'); return p[0].slice(5).replace('-', '/') + ' ' + BM.sess(p[1]); }).join('、')) + '</span>' +
         '<button class="btn small ghost" data-act="reg" data-id="' + e.id + '">修改</button>';
     };
@@ -102,17 +102,17 @@
       return rows.map(function (r) { return '<div>' + r[0] + '：' + esc(r[1]) + '</div>'; }).join('');
     };
     var card = function (e) {
-      var more = (e.status === 'published' ? '<button data-act="draft" data-id="' + e.id + '">撤回</button><button data-act="cancel" data-id="' + e.id + '">取消活動</button>' : '') +
+      var more = '<button data-act="edit" data-id="' + e.id + '">編輯</button>' + (e.status === 'published' ? '<button data-act="draft" data-id="' + e.id + '">撤回</button><button data-act="cancel" data-id="' + e.id + '">取消活動</button>' : '') +
         (e.status === 'cancelled' ? '<button data-act="publish" data-id="' + e.id + '">恢復公開</button>' : '') +
         '<button class="d" data-act="delete" data-id="' + e.id + '">刪除</button>';
       return '<div class="card ev-adm' + (e.status === 'draft' ? ' draft' : '') + '">' +
         '<a href="#" class="ev-open" data-open="' + e.id + '"><b class="ev-name">' + esc(e.name) + '</b></a>' +
         '<div class="ev-meta">' + meta(e) + '</div>' +
         '<div class="ev-foot"><span class="small muted">已報名 ' + e.regCount + ' 人' + (e.suggested !== '' ? '／建議 ' + esc(e.suggested) + ' 人' : '') + '</span>' + statusBadge(e) + '</div>' +
-        '<div class="adm-row">' + regBtn(e) + '<span class="grow"></span><button class="btn small ghost" data-act="edit" data-id="' + e.id + '">編輯</button>' +
+        '<div class="adm-row">' + regBtn(e) + '<span class="grow"></span>' +
         '<button class="btn small ghost" data-act="regs" data-id="' + e.id + '">報名名單（' + e.regCount + '）</button>' +
         (e.status === 'draft' ? '<button class="btn small" data-act="publish" data-id="' + e.id + '">公開</button>' : '') +
-        '<span class="more-wrap"><button class="btn small ghost" data-more>⋯ 更多</button><span class="more-pop" hidden>' + more + '</span></span></div></div>';
+        '<span class="more-wrap"><button class="btn small ghost" data-more aria-label="更多">⋯</button><span class="more-pop" hidden>' + more + '</span></span></div></div>';
     };
     var box = $('#tab-events');
     box.innerHTML =

@@ -4,7 +4,7 @@
   var $$ = function (s, root) { return Array.prototype.slice.call((root || document).querySelectorAll(s)); };
   var esc = BM.esc;
   var S = { me: null, tab: 'detail', ym: '', who: '', sort: { key: 'date', dir: -1 }, applyType: 'leave', prefill: null, edit: null, calYm: '' };
-  var TABS = [['detail', '出勤明細'], ['apply', '休假申請'], ['settings', '出勤設定']];
+  var TABS = [['detail', '出勤明細'], ['apply', '出勤申請'], ['settings', '出勤設定']];
   var STATUS = { pending: ['審核中', 'warn'], approved: ['已核准', ''], rejected: ['已退件', 'bad'], cancelled: ['已取消', 'gray'] };
   var ACT = { submit: '送出', resubmit: '修改後重新送出', edit: '修改', cancel: '取消', cancelReq: '申請取消', withdraw: '撤回修改',
     approve: '核准', reject: '退件', skip: '跳過' };
@@ -352,9 +352,7 @@
   }
   function renderApply(body) {
     var types = [['leave', '請假'], ['ot', '加班'], ['fix', '補登打卡']];
-    body.innerHTML = '<div class="card att-form">' +
-      '<div class="att-types">' + types.map(function (t) { return '<button type="button" data-type="' + t[0] + '" class="' + (S.applyType === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
-      '<div id="attForm"></div></div>' +
+    body.innerHTML = BM.tabs(types, S.applyType, 'type') + '<div class="bk-panel att-form"><div id="attForm"></div></div>' +
       '<div class="section-title">' + ({ fix: '補登紀錄', leave: '請假紀錄', ot: '加班紀錄' }[S.applyType]) + '</div><div id="attMine">' + BM.skel() + '</div>';
     $$('[data-type]', body).forEach(function (b) {
       b.onclick = function () { S.applyType = b.dataset.type; S.edit = null; S.prefill = null; renderApply(body); };
@@ -406,7 +404,7 @@
       '<label class="f">共</label><div class="att-total" id="lvTotal"></div>' +
       '<label class="f" for="lvReason">原因</label><input class="input" id="lvReason" maxlength="200" value="' + esc(d.reason || '') + '">' +
       '<label class="f">附件</label><div class="att-files" id="lvFiles"></div>' +
-      '<div class="btn-row" style="justify-content:flex-end"><button class="btn" id="lvOk">送出</button></div>';
+      '<div class="btn-row sub-row"><button class="btn" id="lvOk">送出</button></div>';
     bindEditCancel(el);
     var drawFiles = function () {
       $('#lvFiles', el).innerHTML = files.map(BM.fileChip).join('') + (files.length < 5 ? '<label class="file-add">＋ 上傳檔案或照片<input type="file" id="lvPick" accept="' + BM.FILE_ACCEPT + '" multiple hidden></label>' : '');
@@ -472,7 +470,7 @@
       '<div><label class="f" for="otTo">結束</label>' + BM.timeInput('id="otTo"', d.to) + '</div></div>' +
       '<div class="row2"><div><label class="f">共</label><div class="att-total" id="otTotal">—</div></div>' +
       '<div><label class="f">換成</label><div class="att-seg"><button type="button" data-comp="1" class="' + (d.comp ? 'on' : '') + '">補休</button><button type="button" data-comp="0" class="' + (d.comp ? '' : 'on') + '">加班費</button></div></div></div>' +
-      '<div class="btn-row" style="justify-content:flex-end"><button class="btn" id="otOk">送出</button></div>';
+      '<div class="btn-row sub-row"><button class="btn" id="otOk">送出</button></div>';
     bindEditCancel(el);
     var comp = !!d.comp;
     $$('[data-comp]', el).forEach(function (b) {

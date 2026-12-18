@@ -14,7 +14,7 @@
   function subsOf(key) {
     var S = {
       events: [['events', '活動報名'], ['records', '參加紀錄'], ['history', '歷年活動']].concat(isAdmin() ? [['settings', '設定']] : []),
-      attendance: [['detail', '出勤明細'], ['apply', '休假申請']].concat(isHR() ? [['settings', '出勤設定']] : []),
+      attendance: [['detail', '出勤明細'], ['apply', '出勤申請']].concat(isHR() ? [['settings', '出勤設定']] : []),
       // 設備維修：美敦力維修發票給主管和管理員，設定只給管理員（角色在設備維修的設定頁設定）
       repair: [['apply', '申請報修'], ['status', '進度查詢']].concat(rpRole() === 'admin' || rpRole() === 'manager' ? [['mdt', '美敦力維修發票']] : []).concat(rpRole() === 'admin' ? [['settings', '設定']] : []),
       settings: [['staff', '人事卡'], ['perm', '選單與權限'], ['line', 'LINE 與推播'], ['fb', '問題回報']]
@@ -208,6 +208,10 @@
     setTimeout(function () { idle(go, { timeout: 4000 }); }, 1200);
   }
 
+  // 功能名稱：出勤管理在選單、頁首、底部列一律叫「出勤」
+  function modName(it) { return it.key === 'attendance' ? '出勤' : it.name; }
+  // 還沒做好的功能（即將推出）：只有管理員看得到
+  function shown(it) { return it.ready || isAdmin(); }
   function roleLabel(me) {
     return me.admin ? '管理員' : me.role === 'manager' ? '主管' : me.role === 'finance' ? '財務' : '員工';
   }
@@ -231,6 +235,7 @@
     test: '<path d="M9.5 3.5h5M10.5 3.5v5.2L5.3 18a1.6 1.6 0 0 0 1.4 2.5h10.6a1.6 1.6 0 0 0 1.4-2.5l-5.2-9.3V3.5M7.8 14h8.4"/>',
     logout: '<path d="M14 4.5H7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h7M10.5 12H20M16.5 8.5 20 12l-3.5 3.5"/>',
     contacts: '<rect x="5" y="3.5" width="14" height="17" rx="2.5"/><circle cx="12" cy="10" r="2.6"/><path d="M8 16.5a4 4 0 0 1 8 0M3 8h2M3 12h2M3 16h2"/>',
+    alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.3"/>',
     other: '<rect x="5" y="5" width="14" height="14" rx="3"/>'
   };
   function icon(key) {
@@ -238,12 +243,24 @@
       (ICON_PATHS[key] || ICON_PATHS.other) + '</svg>';
   }
   BM.icon = icon;
-  var BOTTOM_ICON = { 'home': 'home', 'attendance/detail': 'attendance', 'attendance/apply': 'apply', 'me': 'me' };
-  $$('#bottomNav a').forEach(function (a) { var s = a.querySelector('span'); if (s) s.innerHTML = icon(BOTTOM_ICON[a.dataset.r]); });
+  // 手機底部列：首頁｜出勤｜申請｜公告｜更多（沒有權限的功能不放；更多＝從下面滑上來的完整選單）
+  var MORE_ICON = '<svg class="nic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+  function drawBottom() {
+    var tabs = [['home', 'home', '首頁']];
+    [['attendance', 'attendance/detail', '出勤'], ['apply', 'apply', '申請'], ['news', 'news', '公告']].forEach(function (t) {
+      var m = moduleOf(t[0]);
+      if (m && m.ready) tabs.push(t);
+    });
+    $('#bottomNav').innerHTML = tabs.map(function (t) {
+      return '<a href="#/' + t[1] + '" data-r="' + t[0] + '"><span>' + icon(t[0]) + '</span>' + t[2] + '</a>';
+    }).join('') + '<a href="#" data-more><span>' + MORE_ICON + '</span>更多</a>';
+    $('#bottomNav [data-more]').onclick = function (e) { e.preventDefault(); setSide(!document.body.classList.contains('side-open')); };
+  }
 
   function drawFrame() {
     var me = P.me;
     $('#who').textContent = me.name;
+    drawBottom();
     var av = $('#userBtn .avatar');
     if (!av.dataset.def) av.dataset.def = av.innerHTML;
     var pic = BM.avatars ? BM.avatars.html(me, 30) : '';
@@ -253,19 +270,19 @@
     var groups = P.menu.slice();
     if (isAdmin()) groups.push({ name: '後台設定', admin: true, items: [{ key: 'settings', name: '後台設定', ready: true }] });
     $('#sideNav').innerHTML =
-      groups.map(function (g) {
+      groups.filter(function (g) { return g.items.some(shown); }).map(function (g) {
         return '<div class="nav-sec' + (fold[g.name] ? ' folded' : '') + (g.admin ? ' nav-adm' : '') + '">' +
           '<button type="button" class="nav-group" aria-expanded="' + !fold[g.name] + '"><span>' + esc(g.name) + '</span><span class="chev" aria-hidden="true"></span></button>' +
-          '<div class="nav-items">' + g.items.map(function (it) {
+          '<div class="nav-items">' + g.items.filter(shown).map(function (it) {
             var subs = subsOf(it.key);
             if (g.admin) return subs.map(function (s) { return '<a href="#/settings/' + s[0] + '" data-r="settings/' + s[0] + '" class="nav-item nav-sub0">' + esc(s[1]) + '</a>'; }).join('');
             if (subs.length && it.ready) {
-              return '<button type="button" class="nav-item nav-mod" data-mod="' + it.key + '">' + icon(it.key) + '<span>' + esc(it.name) + '</span><span class="car" aria-hidden="true"></span></button>' +
+              return '<button type="button" class="nav-item nav-mod" data-mod="' + it.key + '">' + icon(it.key) + '<span>' + esc(modName(it)) + '</span><span class="car" aria-hidden="true"></span></button>' +
                 '<div class="nav-subs" data-subs="' + it.key + '">' + subs.map(function (s) {
                   return '<a href="#/' + it.key + '/' + s[0] + '" data-r="' + it.key + '/' + s[0] + '" class="nav-item nav-sub">' + esc(s[1]) + '</a>';
                 }).join('') + '</div>';
             }
-            return '<a href="#/' + it.key + '" data-r="' + it.key + '" class="nav-item">' + icon(it.key) + '<span>' + esc(it.name) + '</span>' +
+            return '<a href="#/' + it.key + '" data-r="' + it.key + '" class="nav-item">' + icon(it.key) + '<span>' + esc(modName(it)) + '</span>' +
               (it.ready ? '' : '<span class="soon">即將推出</span>') + '</a>';
           }).join('') + '</div></div>';
       }).join('');
@@ -300,6 +317,7 @@
     else { document.body.classList.toggle('side-closed', !open); BM.store('sideClosed', open ? null : 1); }
     var b = $('#sideBtn'), t = open ? '收合選單' : '展開選單';
     b.title = t; b.setAttribute('aria-label', t);
+    paintBottom();
   }
   if (BM.store('sideClosed')) document.body.classList.add('side-closed');
   $('#sideBtn').onclick = function () {
@@ -331,26 +349,17 @@
       b.parentNode.querySelector('[data-subs="' + k + '"]').classList.toggle('open', isOpen);
     });
     $$('#sideNav .nav-sec').forEach(function (s) { s.classList.toggle('has-on', !!s.querySelector('.nav-item.on')); });
-    var sub = currentRoute();
+    paintBottom();
+  }
+  function paintBottom() {
+    var r = currentRoute().split('/')[0], open = document.body.classList.contains('side-open');
+    var hit = $$('#bottomNav a[data-r]').some(function (a) { return a.dataset.r === r; });
     $$('#bottomNav a').forEach(function (a) {
-      var on = a.dataset.r === sub || (a.dataset.r === 'home' && r === 'home');
+      var on = a.hasAttribute('data-more') ? open || (!hit && r !== 'me') : !open && a.dataset.r === r;
       a.classList.toggle('on', on);
     });
   }
 
-  // 頁首右上角：個人選單
-  function openUserMenu() {
-    var me = P.me;
-    var items = [['me', 'me', '我的']];
-    var m = BM.modal('<h2>' + (me.cname && me.cname !== me.name ? esc(me.cname) + ' ' : '') + esc(me.name) + ' <span class="badge gray">' + roleLabel(me) + '</span></h2>' +
-      '<div class="menu-list">' + items.map(function (i) {
-        return '<button class="menu-row" data-go="' + i[0] + '">' + icon(i[1]) + esc(i[2]) + '</button>';
-      }).join('') +
-      (isAdmin() && !TEST ? '<a class="menu-row" href="test.html">' + icon('test') + '測試模式</a>' : '') +
-      '<button class="menu-row" id="umOut">' + icon('logout') + '登出</button></div>');
-    $$('[data-go]', m.el).forEach(function (b) { b.onclick = function () { m.close(); BM.go(b.dataset.go); }; });
-    $('#umOut', m.el).onclick = async function () { m.close(); if (await BM.ask('確定要登出？', { ok: '登出' })) BM.logout(); };
-  }
 
   // ---------------- 網址切換 ----------------
   function currentRoute() { return (location.hash || '').replace(/^#\/?/, '') || 'home'; }
@@ -379,24 +388,48 @@
     if (mod.ready && BM.modules[mod.key]) {
       var subs = subsOf(mod.key), alias = mod.key === 'attendance' ? { punch: 'detail', records: 'detail', team: 'detail', fix: 'apply', leave: 'apply', ot: 'apply', calendar: 'settings' } : {};
       var sub = subs.filter(function (s) { return s[0] === (alias[parts[1]] || parts[1]); })[0] || subs[0];
-      box.innerHTML = '<div class="page-head"><h2>' + esc(sub ? sub[1] : mod.name) + '</h2></div><div id="modRoot"></div>';
+      // 出勤：手機版頁首叫「出勤」，下面用書籤切換明細／申請（電腦版看左側選單）
+      var mobTabs = mod.key === 'attendance' && sub && subs.length > 1;
+      box.innerHTML = '<div class="page-head"><h2>' + (mobTabs ? '<span class="ph-d">' + esc(sub[1]) + '</span><span class="ph-m">' + esc(modName(mod)) + '</span>' : esc(sub ? sub[1] : modName(mod))) + '</h2></div>' +
+        (mobTabs ? '<div class="mob-sub">' + BM.tabs(subs, sub[0], 'msub') + '</div>' : '') + '<div id="modRoot"></div>';
+      $$('[data-msub]', box).forEach(function (b) { b.onclick = function () { BM.go(mod.key + '/' + b.dataset.msub); }; });
       return BM.modules[mod.key].mount($('#modRoot'), P.me, sub && !alias[parts[1]] ? sub[0] : parts[1]);
     }
     renderSoon(box, mod);
   }
 
   function renderSoon(box, mod) {
-    box.innerHTML = '<div class="page-head"><h2>' + esc(mod.name) + '</h2></div><div class="card empty"><b>即將推出</b></div>';
+    box.innerHTML = '<div class="page-head"><h2>' + esc(modName(mod)) + '</h2></div><div class="card empty"><b>即將推出</b></div>';
   }
 
   // ---------------- 首頁 ----------------
   var ST = { pending: ['審核中', 'warn'], approved: ['已核准', ''], rejected: ['已退件', 'bad'], cancelled: ['已取消', 'gray'] };
   function chip(r) { var s = r.auto && r.status === 'approved' ? ['自動通過', ''] : ST[r.status] || [r.status, 'gray']; return '<span class="badge ' + s[1] + '">' + s[0] + '</span>'; }
-  // 首頁的清單卡片：標題、件數、全部 ›，每筆只有標題
-  function listCard(title, ico, items, href, row) {
-    return '<div class="card home-card home-list"><div class="hc-title">' + icon(ico) + title +
-      (items.length && title !== '我的申請' ? '<span class="cnt">' + items.length + '</span>' : '') + '<a class="small hc-all" href="' + href + '">全部 ›</a></div>' +
-      (items.length ? items.slice(0, 5).map(row).join('') : '<div class="hl-empty">—</div>') + '</div>';
+  // 首頁「待處理」：待辦｜待我審核｜我的申請 用書籤切換（數字在書籤上），每頁最多 5 筆
+  var homeTab = '';
+  function pendTabs(h) {
+    var t = [['todo', '待辦', h.todos || [], '#/todo', function (x, i) {
+      return '<a href="#" class="hl-row" data-todo="' + i + '"><span class="dot ' + (x.kind === 'event' ? 'y' : '') + '"></span><span class="grow">' + esc(x.title) + '</span><span class="go">›</span></a>';
+    }, true]];
+    if (isApprover()) t.push(['rev', '待我審核', h.review || [], '#/review', function (x, i) {
+      return '<a href="#" class="hl-row" data-rev="' + i + '"><span class="grow">' + esc(x.title) + '</span><span class="go">›</span></a>';
+    }, true]);
+    if (moduleOf('attendance')) t.push(['mine', '我的申請', h.mine || [], '#/attendance/apply', function (x) {
+      return '<a href="#" class="hl-row" data-mine="' + esc(x.id) + '"><span class="grow">' + esc(x.title) + '</span>' + chip(x) + '<span class="go">›</span></a>';
+    }, false]);
+    return t;
+  }
+  function pendCard(h) {
+    var t = pendTabs(h);
+    if (!t.some(function (x) { return x[2].length; })) {
+      return '<div class="card home-card home-pend-none"><div class="hc-title">' + icon('review') + '待處理<span class="hl-none">—</span></div></div>';
+    }
+    var cur = t.filter(function (x) { return x[0] === homeTab; })[0] || t.filter(function (x) { return x[2].length; })[0];
+    return '<div class="home-pend"><div class="bk-bar"><div class="bk-tabs">' + t.map(function (x) {
+      return '<button type="button" data-hp="' + x[0] + '" class="' + (x === cur ? 'on' : '') + '">' + x[1] +
+        (x[5] && x[2].length ? '<span class="hp-n">' + x[2].length + '</span>' : '') + '</button>';
+    }).join('') + '</div><a class="small hc-all" href="' + cur[3] + '">全部 ›</a></div>' +
+      '<div class="bk-panel home-pend-list">' + (cur[2].length ? cur[2].slice(0, 5).map(cur[4]).join('') : '<div class="hl-empty">—</div>') + '</div></div>';
   }
   function todoAction(t) {
     if (t.kind === 'rejected') return BM.modules.attendance.openReqById(t.id, refreshHome);
@@ -412,15 +445,7 @@
     var todos = h.todos || [], review = h.review || [], mine = h.mine || [];
     var html = '<div class="hello"><h2>' + hi + '，' + esc(me.name) + '</h2></div><div class="home-grid">';
     if (moduleOf('attendance') && h.att && A) html += '<div class="card home-card home-att">' + A.todayCard(h.att, { link: true }) + '</div>';
-    html += listCard('待辦事項', 'attendance', todos, '#/todo', function (t, i) {
-      return '<a href="#" class="hl-row" data-todo="' + i + '"><span class="dot ' + (t.kind === 'event' ? 'y' : '') + '"></span><span class="grow">' + esc(t.title) + '</span><span class="go">›</span></a>';
-    });
-    if (isApprover()) html += listCard('待我審核', 'review', review, '#/review', function (r, i) {
-      return '<a href="#" class="hl-row" data-rev="' + i + '"><span class="grow">' + esc(r.title) + '</span><span class="go">›</span></a>';
-    });
-    if (moduleOf('attendance')) html += listCard('我的申請', 'apply', mine, '#/attendance/apply', function (r) {
-      return '<a href="#" class="hl-row" data-mine="' + esc(r.id) + '"><span class="grow">' + esc(r.title) + '</span>' + chip(r) + '<span class="go">›</span></a>';
-    });
+    html += pendCard(h);
     if (moduleOf('news') && h.news) {
       var N = BM.modules.news;
       // 後端記的未讀，再扣掉這台裝置剛看過的（不用等重新整理）
@@ -449,16 +474,27 @@
       A.bindPunch($('.home-att', box), function (t) { P.home.att = t; BM.cache('portal', P); renderHome(box); refreshHome(); });
     }
     if (A) A.init(me);
-    $$('[data-todo]', box).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); todoAction(todos[+a.dataset.todo]); }; });
-    $$('[data-rev]', box).forEach(function (a) {
-      a.onclick = function (e) {
-        e.preventDefault();
-        var r = review[+a.dataset.rev];
-        if (r.kind === 'att') A.openReqById(r.id, refreshHome);
-        else if (r.kind === 'case') BM.go('apply/' + r.id);
-      };
-    });
-    $$('[data-mine]', box).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); A.openReqById(a.dataset.mine, refreshHome); }; });
+    var bindRows = function (el) {
+      $$('[data-todo]', el).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); todoAction(todos[+a.dataset.todo]); }; });
+      $$('[data-rev]', el).forEach(function (a) {
+        a.onclick = function (e) {
+          e.preventDefault();
+          var r = review[+a.dataset.rev];
+          if (r.kind === 'att') A.openReqById(r.id, refreshHome);
+          else if (r.kind === 'case') BM.go('apply/' + r.id);
+        };
+      });
+      $$('[data-mine]', el).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); A.openReqById(a.dataset.mine, refreshHome); }; });
+    };
+    var bindPend = function () {
+      var p = $('.home-pend', box);
+      if (!p) return;
+      bindRows(p);
+      $$('[data-hp]', p).forEach(function (b) {
+        b.onclick = function () { homeTab = b.dataset.hp; p.outerHTML = pendCard(h); bindPend(); };
+      });
+    };
+    bindPend();
     $$('[data-ev]', box).forEach(function (a) {
       a.onclick = function () { setTimeout(function () { BM.modules.events.openEvent(a.dataset.ev); }, 400); };
     });
@@ -590,7 +626,8 @@
       '<div class="me-sec">設定</div><div class="card me-rows">' +
       (canRemind ? '<button type="button" class="menu-row" id="meRemind">打卡提醒<span class="r"><span id="meRemindSum">' + esc(BM.remind.summary(BM.store('remind'))) + '</span> ›</span></button>' : '') +
       '<button type="button" class="menu-row" id="meSig">數位簽章<span class="r"><span id="meSigSum"></span> ›</span></button>' +
-      '<button type="button" class="menu-row" id="mePw">修改密碼<span class="r">›</span></button></div>' +
+      '<button type="button" class="menu-row" id="mePw">修改密碼<span class="r">›</span></button>' +
+      (isAdmin() && !TEST ? '<a class="menu-row" href="test.html">測試模式<span class="r">›</span></a>' : '') + '</div>' +
       '<div class="btn-row"><button class="btn danger block" id="mOut">登出</button></div>';
     BM.swr('meInfo', function () { return BM.api('meInfo', { token: token() }); }, function (d) { drawMeInfo(box, d); }, { mem: true });
     $('#meAva').onclick = function () { openAvatar(box); };
@@ -1027,7 +1064,8 @@
   $('#newPwBtn').onclick = doPwChange;
   $('#newPw2').addEventListener('keydown', function (e) { if (e.key === 'Enter') doPwChange(); });
   $('#pwCancel').onclick = function () { pwTicket = null; showLogin(); };
-  $('#userBtn').onclick = function () { if (P) openUserMenu(); };
+  // 頁首右上角頭像：直接到「我的」（登出、測試模式在「我的」頁）
+  $('#userBtn').onclick = function () { if (P) BM.go('me'); };
   BM.footer(TEST ? '測試模式' : '入口網站', function () { return P ? P.me.name : ''; });
   startApp();
 })();

@@ -46,13 +46,12 @@
       return '<a href="#/apply/' + esc(c.id) + '" class="req-row"><div class="rh"><b>' + esc(c.title + (c.applicant ? '・' + c.applicant : '')) + '</b>' +
         '<span class="badge ' + chipCls(c) + '">' + esc(c.statusLabel) + '</span></div></a>';
     };
-    var card = function (t, href, btn, imp) {
-      return '<div class="card"><div class="hc-title">' + BM.icon('apply') + t + '</div><div class="btn-row"><a class="btn" href="' + href + '">' + btn + '</a>' +
-        (imp && r.canImport ? '<a class="btn ghost" href="' + imp + '">紙本匯入</a>' : '') + '</div></div>';
+    var card = function (t, href, ico) {
+      return '<a class="card case-link" href="' + href + '"><span class="cl-ic">' + BM.icon(ico) + '</span><b>' + t + '</b><span class="go">›</span></a>';
     };
-    box.innerHTML = '<div class="section-title" style="margin-top:0">申請</div><div class="case-cards">' + card('在職證明', '#/apply/cert', '申請') + '</div>' +
-      '<div class="section-title">通報</div><div class="case-cards">' + card('職場霸凌／性騷擾申訴', '#/apply/complaint', '填寫申訴表') +
-      (r.canNotice ? card('職場霸凌知悉通報單', '#/apply/notice', '填寫通報單') : '') + '</div>' +
+    box.innerHTML = '<div class="section-title" style="margin-top:0">申請</div><div class="case-cards">' + card('在職證明', '#/apply/cert', 'apply') + '</div>' +
+      '<div class="section-title">通報</div><div class="case-cards">' + card('職場霸凌／性騷擾申訴', '#/apply/complaint', 'alert') +
+      (r.canNotice ? card('職場霸凌知悉通報單', '#/apply/notice', 'news') : '') + '</div>' +
       (r.todo.length ? '<div class="section-title">待我處理</div><div class="card" style="max-width:760px">' + r.todo.map(row).join('') + '</div>' : '') +
       '<div class="section-title">我的申請與通報</div>' +
       (r.mine.length ? '<div class="card" style="max-width:760px">' + r.mine.map(row).join('') + '</div>' : '<div class="card empty" style="max-width:760px">—</div>');
@@ -180,7 +179,7 @@
     var box = $('#modApply');
     var swap = A.list && A.list.canImport ? '<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><a class="btn ghost small" href="#/apply/' + (imp ? '' : 'import-') + kind + '">' + (imp ? '改為線上填寫' : '紙本匯入') + '</a></div>' : '';
     box.innerHTML = '<div class="card" style="max-width:900px;padding:12px">' + swap + '<table class="frm"><tbody>' + html + '</tbody></table>' +
-      '<div class="btn-row" style="justify-content:flex-end"><button class="btn" id="fSend">' + (imp ? '匯入' : notice ? '送出通報' : '送出申訴') + '</button></div></div>';
+      '<div class="btn-row sub-row"><button class="btn" id="fSend">' + (imp ? '匯入' : notice ? '送出通報' : '送出申訴') + '</button></div></div>';
     var val = function (id) { var e = $('#' + id, box); return e ? e.value.trim() : ''; };
     var rv = function (n) { var e = $('input[name=' + n + ']:checked', box); return e ? e.value : ''; };
     var cv = function (n) { return $$('input[name=' + n + ']:checked', box).map(function (e) { return e.value; }); };

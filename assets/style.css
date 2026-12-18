@@ -1162,3 +1162,49 @@ td.ad-st .att-reason { display: block; }
 .nav-item.nav-sub:hover { color: var(--ink); }
 .nav-item.nav-sub.on { background: none; color: var(--brand); font-weight: 700; }
 .nav-item.nav-sub.on::before { content: ""; position: absolute; left: -8px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--brand); }
+/* 2.21：入口與按鈕 */
+.user-btn .caret { display: none; }
+.ph-m, .mob-sub { display: none; }
+.mob-sub .bk-bar { border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.mob-sub .bk-tabs button.on { background: var(--bg); }
+@media (max-width: 959px) {
+  .side-btn { display: none; }
+  .ph-d { display: none; }
+  .ph-m { display: inline; }
+  .mob-sub { display: block; }
+  .side {
+    top: auto; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); width: auto; height: auto; max-height: 72vh;
+    border-right: 0; border-radius: 16px 16px 0 0; padding: 18px 14px 14px; transform: translateY(calc(100% + 90px)); transition: transform .22s;
+    box-shadow: 0 -8px 24px rgba(0,0,0,.15);
+  }
+  .side::before { content: ""; position: absolute; top: 7px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #d5dbd9; }
+  body.side-open .side { transform: none; }
+  .bottom-nav { z-index: 35; }
+  .side-mask { inset: 0; }
+  .bottom-nav a .nic { width: 22px; height: 22px; }
+  .sub-row .btn { flex: 1; }
+}
+/* 首頁「待處理」 */
+.home-pend { display: flex; flex-direction: column; }
+.home-pend .bk-bar { padding-right: 4px; }
+.home-pend .hc-all { text-decoration: none; font-size: 13px; }
+.home-pend .bk-bar .hc-all { margin-left: auto; align-self: center; }
+.home-pend .bk-tabs button { padding: 7px 14px; font-size: 14px; }
+.home-pend .bk-tabs button.on { padding-top: 5px; }
+.hp-n { display: inline-block; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 5px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11px; line-height: 18px; text-align: center; vertical-align: 1px; }
+.bk-tabs button:not(.on) .hp-n { background: #9aa5a1; }
+.home-pend-list { flex: 1; padding: 2px 14px 4px; margin-bottom: 0; }
+.home-pend-list .hl-row:first-child { border-top: 0; }
+.home-pend-none { align-self: start; }
+.home-pend-none .hc-title { margin: 0; }
+.hl-none { margin-left: auto; color: var(--muted); font-weight: 400; }
+/* 申請與通報：整張卡片可以點 */
+.case-link { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink); margin: 0; }
+.case-link:hover { border-color: var(--brand); }
+.case-link b { flex: 1; }
+.case-link .go { color: var(--muted); font-size: 18px; }
+.cl-ic { width: 36px; height: 36px; border-radius: 10px; background: var(--brand-2); color: var(--brand); display: flex; align-items: center; justify-content: center; flex: none; }
+.cl-ic .nic { width: 20px; height: 20px; }
+/* 出勤申請：書籤下的表單；送出靠右（手機滿版） */
+.att-form.bk-panel { padding: 16px; }
+.sub-row { justify-content: flex-end; }
