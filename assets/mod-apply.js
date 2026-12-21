@@ -723,7 +723,7 @@
     if (d.type === 't3' && d.scan) return showScan(c, d, extra);
     var S = await BM.run(function () { return sigsOf(c); });
     var hd = d.type === 't3' && c.role === 'receiver' && (d.dl || {}).hand, paper = hd && hd.how === 'paper';
-    var m = BM.modal('<div class="no-print btn-row" style="justify-content:flex-end;margin:0 34px 8px 0"><button class="btn ghost small" data-pr>列印</button>' + (paper ? '<button class="btn small" data-scan>匯入簽收</button>' : '') + '</div>' + docHtml(c, d, S) +
+    var m = BM.modal('<div class="no-print btn-row" style="justify-content:flex-end;margin:0 34px 8px 0">' + BM.ibtn('print', 'data-pr', 'small') + '' + (paper ? '<button class="btn small" data-scan>匯入簽收</button>' : '') + '</div>' + docHtml(c, d, S) +
       (extra ? '<div class="no-print btn-row" style="justify-content:flex-end;margin-top:12px">' + extra.map(function (x, i) { return '<button class="btn' + (x[2] ? '' : ' ghost') + '" data-ex="' + i + '">' + esc(x[0]) + '</button>'; }).join('') + '</div>' : ''), { wide: true });
     $$('[data-ex]', m.el).forEach(function (b) { b.onclick = function () { m.close(); extra[+b.dataset.ex][1](); }; });
     if (paper) $('[data-scan]', m.el).onclick = function () { scanImport(c, d.iv.id, m); };
@@ -1359,9 +1359,9 @@
       (dr && d.draftNote ? '<div class="small muted">' + esc(d.draftNote) + '</div>' : '') +
       (R && !dr && !mk && c.status === 'submitted' ? (function () { var f = (c.history || []).filter(function (h) { return h.act === 'fail' || h.act === 'make'; }).pop(); return f && f.act === 'fail' ? '<div class="small muted">自動製作失敗：' + esc(f.note) + '</div>' : ''; })() : '') +
       (R && c.status === 'submitted' ? '<div class="btn-row">' +
-        (dr ? '<button class="btn" id="ceIssue">上傳</button><button class="btn ghost" id="ceMake">重做</button>' :
-          mk ? '' : '<button class="btn" id="ceMake">開立</button><label class="btn ghost">上傳<input type="file" id="cePick" accept="application/pdf,.pdf" hidden></label>') +
-        '<button class="btn ghost" id="ceNo">不開</button></div>' : '') + '</div>';    if (res || dr) $('[data-res]', box).onclick = function () {
+        (dr ? BM.split('<button class="btn" id="ceIssue">上傳</button>', ['<button type="button" id="ceMake">重做</button>', '<button type="button" id="ceNo">不開立</button>']) :
+          mk ? '<button class="btn ghost" id="ceNo">不開</button>' :
+          BM.split('<button class="btn" id="ceMake">開立</button>', ['<label>上傳 PDF<input type="file" id="cePick" accept="application/pdf,.pdf" hidden></label>', '<button type="button" id="ceNo">不開立</button>'])) + '</div>' : '') + '</div>';    if (res || dr) $('[data-res]', box).onclick = function () {
       var f = res || dr;
       BM.openFile(f, function () { return BM.api('caseFile', { token: token(), id: c.id, fileId: f.id }); }, 'caseFile|' + c.id + '|' + f.id).catch(function (e) { BM.toast(e.message, true); });
     };

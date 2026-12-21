@@ -105,15 +105,14 @@
       r.readAsDataURL(file);
     });
   }
-  // 影片：在網頁裡播放（照片、其他檔案用共用的預覽視窗）
+  // 影片：全畫面播放（照片、其他檔案用共用的全畫面閱讀）
   function playVideo(blob, name, noDownload) {
     var url = URL.createObjectURL(blob);
-    var m = BM.modal('<h2 class="pv-name">' + esc(name) + '</h2><video src="' + url + '" controls playsinline style="width:100%;max-height:70vh;background:#000;border-radius:8px"></video>' +
-      '<div class="btn-row pv-btns two">' + (noDownload ? '' : '<button class="btn" data-dl>下載</button>') + '<button class="btn ghost" data-x>關閉</button></div>',
-      { wide: true, onClose: function () { URL.revokeObjectURL(url); } });
-    var dl = $('[data-dl]', m.el);
-    if (dl) dl.onclick = function () { var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
-    $('[data-x]', m.el).onclick = m.close;
+    BM.viewer(name, '<video class="fv-video" src="' + url + '" controls playsinline></video>', {
+      dark: true,
+      onDownload: noDownload ? null : function () { var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); },
+      onClose: function () { URL.revokeObjectURL(url); }
+    });
   }
   function showLocal(file) { if (isVideo({ mime: file.type, name: file.name })) playVideo(file, file.name, true); else BM.previewFile(file); }
   function thumb(f, attr) {

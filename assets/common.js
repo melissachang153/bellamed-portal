@@ -190,7 +190,7 @@ var BM = (function () {
   // 2. 套用時保留捲動位置、展開狀態、焦點、還沒存的輸入；清單上方插入新項目時畫面不跳
   var later = {}, laterT = 0;
   function userBusy() {
-    if (document.querySelector('.modal-wrap, .tp-wrap, .sig-wrap, .more-pop:not([hidden])')) return true;
+    if (document.querySelector('.modal-wrap, .fv, .tp-wrap, .sig-wrap, .more-pop:not([hidden]), .split-menu:not([hidden])')) return true;
     var a = document.activeElement;
     if (!a || a === document.body) return false;
     if (a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable) return true;
@@ -445,8 +445,8 @@ var BM = (function () {
   }
 
   // ---- 版本與問題回報 ----
-  var VERSION = '2.21.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
-  var UPDATED = '2026/12/18';
+  var VERSION = '2.22.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
+  var UPDATED = '2026/12/21';
 
   function footer(pageName, whoFn) {
     var f = document.createElement('footer');
@@ -564,7 +564,7 @@ var BM = (function () {
   }
 
   // ---------------- 附件（休假申請、公告、申請與通報共用） ----------------
-  // 點附件都開預覽視窗（見下面 showFile），看完再決定要不要下載
+  // 點附件都開全畫面閱讀（見下面 showFile），看完再決定要不要下載
   var FILE_ACCEPT = 'image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx';
   var EXT_MIME = {
     pdf: 'application/pdf', doc: 'application/msword', xls: 'application/vnd.ms-excel',
@@ -633,29 +633,111 @@ var BM = (function () {
     if (/^text\/plain/.test(m) || /\.txt$/.test(n)) return 'txt';
     return '';
   }
+  // ---- 分割按鈕（全站共用）：主動作在左，按右邊 ▲ 展開其他動作 ----
+  // main：主按鈕的 HTML（自己帶 id／class）；items：選單裡每一項的 HTML（button、label、a 都可以，危險動作加 class="d"）
+  // 選單開關、點外面關掉由下面統一處理；各項的動作照平常用 id 綁
+  function split(main, items) {
+    if (!items || !items.length) return main;
+    return '<span class="split' + (/class="[^"]*\bghost\b/.test(main) ? ' ghost' : '') + '">' + main +
+      '<button type="button" class="btn split-arr" aria-label="更多" aria-haspopup="true" aria-expanded="false">▲</button>' +
+      '<div class="split-menu" role="menu" hidden>' + items.join('') + '</div></span>';
+  }
+  function splitClose(except) {
+    document.querySelectorAll('.split-menu:not([hidden])').forEach(function (m) {
+      if (m === except) return;
+      m.hidden = true; m.classList.remove('down', 'left');
+      var a = m.parentElement.querySelector('.split-arr'); if (a) a.setAttribute('aria-expanded', 'false');
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var arr = e.target.closest && e.target.closest('.split-arr');
+    if (arr) {
+      var m = arr.parentElement.querySelector('.split-menu');
+      splitClose(m);
+      m.hidden = !m.hidden; m.classList.remove('down', 'left');
+      arr.setAttribute('aria-expanded', String(!m.hidden));
+      if (!m.hidden && m.getBoundingClientRect().top < 8) m.classList.add('down'); // 上面放不下：改往下開
+      if (!m.hidden && m.getBoundingClientRect().left < 8) m.classList.add('left'); // 左邊超出畫面：改靠左對齊
+      return;
+    }
+    // 點選單裡的項目（選檔案的 label 除外，等選完檔案）或點外面：關掉選單
+    if (e.target.closest && e.target.closest('.split-menu label')) return;
+    splitClose();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') splitClose(); });
+  document.addEventListener('change', function (e) { if (e.target.closest && e.target.closest('.split-menu')) splitClose(); }, true);
+  // ---- 圖示按鈕（下載、列印、編輯、刪除）：一般常見圖示，滑鼠停著會顯示文字 ----
+  // kind：'download' | 'print' | 'edit' | 'delete'；attr：其他屬性（id、data-…）；cls：額外 class（例如 'small'）
+  var IBTN = {
+    download: ['下載', '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'],
+    print: ['列印', '<path d="M7 9V4h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v6H7z"/>'],
+    edit: ['編輯', '<path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/>'],
+    'delete': ['刪除', '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>']
+  };
+  function ibtn(kind, attr, cls, label) {
+    var k = IBTN[kind], t = label || k[0];
+    return '<button type="button" class="btn ibtn' + (kind === 'delete' ? ' danger' : ' ghost') + (cls ? ' ' + cls : '') + '" aria-label="' + t + '" title="' + t + '" ' + (attr || '') + '>' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true">' + k[1] + '</svg></button>';
+  }
+  // ---- 全畫面閱讀（附件、影片共用）：上方 ‹、檔名、下載；按 ‹、手機返回鍵、Esc、瀏覽器上一頁都會關，回到打開前的畫面 ----
+  // html：中間的內容；opts.dark：黑底（照片、影片、錄音）；opts.onDownload：有給才顯示「下載」；opts.onClose：關掉時
+  var fvOpen = [];
+  function viewer(name, html, opts) {
+    opts = opts || {};
+    var id = 'fv' + Date.now() + Math.random(), done = false;
+    var el = document.createElement('div');
+    el.className = 'fv' + (opts.dark ? ' dark' : '');
+    el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
+    el.innerHTML = '<div class="fv-bar"><button type="button" class="fv-back" aria-label="返回">‹</button><b class="fv-name">' + esc(name) + '</b>' +
+      (opts.onDownload ? ibtn('download', '', 'fv-dl') : '') + '</div><div class="fv-body">' + html + '</div>';
+    document.body.appendChild(el);
+    document.body.classList.add('noscroll');
+    var v = { el: el, body: el.querySelector('.fv-body'), id: id };
+    // shut：真的關掉；close：先退回上一筆瀏覽紀錄（打開時多推了一筆，手機返回鍵才會是關掉而不是離開這頁）
+    v.shut = function () {
+      if (done) return; done = true;
+      el.remove(); fvOpen.splice(fvOpen.indexOf(v), 1);
+      window.removeEventListener('hashchange', v.shut);
+      if (!document.querySelector('.modal-wrap, .fv')) document.body.classList.remove('noscroll');
+      if (opts.onClose) { try { opts.onClose(); } catch (e) { console.error(e); } }
+    };
+    v.close = function () { if (done) return; if (history.state && history.state.fv === id) history.back(); else v.shut(); };
+    history.pushState({ fv: id }, '');
+    fvOpen.push(v);
+    window.addEventListener('hashchange', v.shut);
+    el.querySelector('.fv-back').onclick = v.close;
+    if (opts.onDownload) el.querySelector('.fv-dl').onclick = opts.onDownload;
+    return v;
+  }
+  window.addEventListener('popstate', function (e) {
+    var top = fvOpen[fvOpen.length - 1];
+    if (top && !(e.state && e.state.fv === top.id)) top.shut();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && fvOpen.length) { e.preventDefault(); fvOpen[fvOpen.length - 1].close(); }
+  });
   // blob：檔案內容；opts.noDownload：不顯示「下載」（例如還沒送出的本機檔案）
   function showFile(blob, name, opts) {
     opts = opts || {};
     var t = pvType(name, blob.type), url = t === 'img' || t === 'audio' ? URL.createObjectURL(blob) : null, stop = null, closed = false;
     var direct = t === 'img' || t === 'audio' || t === 'txt';
     var NONE = '<div class="pv-none">格式無法預覽</div>';
-    var m = modal('<h2 class="pv-name">' + esc(name) + '</h2>' +
-      '<div class="pv-body' + (t && !direct ? ' pv-' + (t === 'xls' ? 'xlsx' : t) : '') + '">' +
-      (t === 'img' ? '<img src="' + url + '" alt="">' : t === 'audio' ? '<audio controls preload="metadata" src="' + url + '" style="width:100%;display:block;margin:20px 0"></audio>' :
-        t === 'txt' ? '<pre class="pv-txt" style="white-space:pre-wrap;margin:0;padding:8px;font-size:14px;line-height:1.7;font-family:inherit;background:#fff;border-radius:8px"></pre>' : t ? '<div class="pv-wait"></div>' : NONE) + '</div>' +
-      '<div class="btn-row pv-btns two">' + (opts.noDownload ? '' : '<button class="btn" data-dl>下載</button>') +
-      '<button class="btn ghost" data-x>關閉</button></div>',
-      { wide: true, onClose: function () { closed = true; if (url) URL.revokeObjectURL(url); if (stop) { try { stop(); } catch (e) { } } } });
-    var dl = m.el.querySelector('[data-dl]'), body = m.el.querySelector('.pv-body');
-    if (dl) dl.onclick = function () { saveBlob(blob, name); };
-    m.el.querySelector('[data-x]').onclick = m.close;
+    var v = viewer(name, '<div class="pv-body' + (t && !direct ? ' pv-' + (t === 'xls' ? 'xlsx' : t) : '') + (t === 'img' ? ' pv-img' : '') + '">' +
+      (t === 'img' ? '<img src="' + url + '" alt="">' : t === 'audio' ? '<audio controls preload="metadata" src="' + url + '"></audio>' :
+        t === 'txt' ? '<pre class="pv-txt"></pre>' : t ? '<div class="pv-wait"></div>' : NONE) + '</div>',
+      {
+        dark: t === 'img' || t === 'audio',
+        onDownload: opts.noDownload ? null : function () { saveBlob(blob, name); },
+        onClose: function () { closed = true; if (url) URL.revokeObjectURL(url); if (stop) { try { stop(); } catch (e) { } } }
+      });
+    var body = v.body.querySelector('.pv-body');
     // 逐字稿（.txt）：UTF-8 讀不出來（亂碼）時改用 Big5
     if (t === 'txt') blob.arrayBuffer().then(function (buf) { if (!closed) body.querySelector('.pv-txt').textContent = txtDecode(buf); });
     if (t && !direct) loadPreview().then(function (P) {
       if (closed) return;
       return P.render(t, blob, body).then(function (s) { if (closed) { if (s) s(); } else stop = s; });
     }).catch(function () { if (!closed) { body.className = 'pv-body'; body.innerHTML = NONE; } });
-    return m;
+    return v;
   }
   // load()：回傳 Promise<{ name, mime, base64 }>（從後端讀，不公開）
   // key：檔案的代號（例如 'newsFile|檔案ID'），有給就用記憶體快取，第二次開不用再等
@@ -664,7 +746,7 @@ var BM = (function () {
     var name = x.name || f.name;
     return showFile(b64Blob({ base64: x.base64, mime: x.mime || f.mime || mimeOf({ name: name }) }), name);
   }
-  // 剛選好、還沒送出的附件（本機 File）：同一個預覽視窗，不顯示「下載」
+  // 剛選好、還沒送出的附件（本機 File）：同樣全畫面，不顯示「下載」
   function previewFile(file) { return showFile(file, file.name, { noDownload: true }); }
   // 上傳清單的小標籤：記住本機檔案（keepLocal），點檔名就先預覽（bindChips）
   var localFiles = new WeakMap();
@@ -862,10 +944,10 @@ var BM = (function () {
 
   return {
     timeInput: timeInput, useWheel: useWheel,
-    steps: steps, FILE_ACCEPT: FILE_ACCEPT, mimeOf: mimeOf, fileKind: fileKind, fileThumb: fileThumb, openFile: openFile, previewFile: previewFile, txtDecode: txtDecode, keepLocal: keepLocal, fileChip: fileChip, bindChips: bindChips, b64Blob: b64Blob,
+    steps: steps, FILE_ACCEPT: FILE_ACCEPT, mimeOf: mimeOf, fileKind: fileKind, fileThumb: fileThumb, openFile: openFile, previewFile: previewFile, viewer: viewer, split: split, ibtn: ibtn, txtDecode: txtDecode, keepLocal: keepLocal, fileChip: fileChip, bindChips: bindChips, b64Blob: b64Blob,
     healthNext: healthNext, fmtPhone: fmtPhone, readStack: readStack,
     fileGet: fileGet, fileSrc: fileSrc, memCache: memSet, memCached: memGet, warm: warm, refresh: refresh,
-    save: save, quietApply: quietApply, skel: skel, tabs: tabs, userBusy: userBusy,
+    save: save, savingNow: function () { return saving > 0; }, quietApply: quietApply, skel: skel, tabs: tabs, userBusy: userBusy,
     VERSION: VERSION, UPDATED: UPDATED, footer: footer, cache: cache, cached: cached, clearCache: clearCache, swr: swr,
     recordsTable: recordsTable, yearChips: yearChips, yearSelect: yearSelect, recordsHead: recordsHead, realApi: realApi, mock: null,
     store: store, api: api, fmtDate: fmtDate, fmtRange: fmtRange, today: today, esc: esc, sess: sess,

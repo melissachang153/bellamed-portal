@@ -176,7 +176,7 @@
       drawFrame();
       hideSplash();
       // 第一次畫整頁；之後抓到的新資料只安靜更新首頁／我的（不轉圈、不跳、正在打字或開著視窗先不換）
-      if (first) route();
+      if (first) { route(); if (BM.modules.news && BM.modules.news.popups) BM.modules.news.popups(); }
       else if (currentRoute() === 'home' || currentRoute() === 'me') BM.quietApply(route, 'portal');
       first = false;
     });
@@ -691,7 +691,7 @@
       var b = $('#sgBody', m.el);
       if (!b) return;
       b.innerHTML = png ? '<div class="sg-prev"><img src="' + await sigStamp(png, BM.today()) + '" alt="數位簽章"></div>' +
-        '<div class="btn-row pv-btns two"><button type="button" class="btn ghost" id="sgNew">重新簽名</button><button type="button" class="btn danger ghost" id="sgDel">刪除</button></div>' :
+        '<div class="btn-row">' + BM.split('<button type="button" class="btn ghost" id="sgNew">重新簽名</button>', ['<button type="button" class="d" id="sgDel">刪除</button>']) + '</div>' :
         '<div class="btn-row"><button type="button" class="btn block" id="sgNew">建立手寫簽名</button></div>';
       $('#sgNew', b).onclick = async function () {
         if (!BM.sigPad) return BM.toast('簽名板讀取失敗，請重新整理', true);
@@ -972,7 +972,7 @@
         return '<div class="grp-box"><div class="grp-head"><input class="input" data-gname="' + gi + '" value="' + esc(g.name) + '" maxlength="20">' +
           '<button class="btn small ghost" data-gup="' + gi + '" ' + (gi === 0 ? 'disabled' : '') + '>↑</button>' +
           '<button class="btn small ghost" data-gdown="' + gi + '" ' + (gi === menu.length - 1 ? 'disabled' : '') + '>↓</button>' +
-          '<button class="btn small danger" data-gdel="' + gi + '" ' + (g.items.length ? 'disabled' : '') + '>刪除</button></div>' +
+          BM.ibtn('delete', 'data-gdel="' + gi + '" ' + (g.items.length ? 'disabled' : ''), 'small') + '</div>' +
           g.items.map(function (k, ii) {
             return '<div class="grp-item"><span class="grow">' + esc(modName(k)) + '</span>' +
               '<button class="btn small ghost" data-up="' + gi + ',' + ii + '" ' + (ii === 0 ? 'disabled' : '') + '>↑</button>' +
@@ -1016,16 +1016,29 @@
   }
 
   // ---------------- 自動更新 ----------------
-  // 網站有新版：回到畫面時、開著時每 5 分鐘檢查，有新版就自動重新載入（有開著的視窗或正在輸入時，等關掉再載入）
+  // 網站有新版：回到畫面時、開著時每 5 分鐘檢查，有新版就跳出「已有新版本」，按「更新」原地重新載入
+  // （有開著的視窗或正在輸入時先不跳，等換頁或回到畫面；還有修改在背景送出時，按鈕等送完才能按）
   // 資料：離開超過 1 分鐘再回到畫面，重抓目前這頁
   var newVer = '', hiddenAt = 0;
   function uiBusy() {
     var a = document.activeElement;
-    return !!(document.querySelector('.modal-wrap, .vdock, .tp-sheet, body.side-open') || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)));
+    return !!(document.querySelector('.modal-wrap, .fv, .tp-sheet, body.side-open') || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)));
   }
   function reloadIfNew() {
-    if (newVer && !uiBusy() && document.visibilityState === 'visible') location.replace(location.pathname + '?u=' + newVer + location.hash);
+    if (!newVer || uiBusy() || document.visibilityState !== 'visible' || $('#updWrap')) return;
+    var w = document.createElement('div');
+    w.id = 'updWrap'; w.className = 'upd-wrap';
+    w.innerHTML = '<div class="upd" role="alertdialog" aria-modal="true" aria-labelledby="updT"><p id="updT">已有新版本</p><button type="button" class="btn"></button></div>';
+    document.body.appendChild(w);
+    var b = w.querySelector('button');
+    (function ready() {
+      var busy = BM.savingNow();
+      b.disabled = busy; b.textContent = busy ? '儲存中…' : '更新';
+      if (busy) setTimeout(ready, 400);
+    })();
+    b.onclick = function () { if (!BM.savingNow()) location.replace(location.pathname + '?u=' + newVer + location.hash); };
   }
+  BM.fakeUpdate = function (v) { newVer = v || 'test'; reloadIfNew(); }; // 本機測試用
   async function checkVersion() {
     if (TEST || BM.mock || newVer) return reloadIfNew();
     try {

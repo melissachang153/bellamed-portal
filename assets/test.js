@@ -30,7 +30,8 @@
   var NEWS = [{ id: "n1", title: "（測試）年終尾牙報名開始", body: "這是測試模式的範例公告。", pinned: true, files: [], status: "published", publishedAt: NOW19, createdAt: "" },
     { id: "n2", title: "（測試）已讀 3 人的公告", body: "測試已讀頭貼。", pinned: false, files: [], status: "published", publishedAt: NOW19, createdAt: "" },
     { id: "n3", title: "（測試）只有自己讀過的公告", body: "測試已讀頭貼。", pinned: false, files: [], status: "published", publishedAt: NOW19, createdAt: "" },
-    { id: "n4", title: "（測試）沒人讀過的公告", body: "測試：標題右邊什麼都不顯示。", pinned: false, files: [], status: "published", publishedAt: NOW19, createdAt: "" }];
+    { id: "n4", title: "（測試）沒人讀過的公告", body: "測試：標題右邊什麼都不顯示。", pinned: false, files: [], status: "published", publishedAt: NOW19, createdAt: "" },
+    { id: "n5", title: "（測試）站內彈窗：系統維護預告", body: "測試：每個測試帳號第一次進來會跳出，按「我已了解」後不再跳。", pinned: false, files: [], status: "published", publishedAt: NOW19, createdAt: "", popup: true, popupUntil: "2099-12-31" }];
   // 「我的」測試資料：全部是假的（假中文名、假電話）。健檢依序測：39 歲跨 40、40 歲、64 跨 65、65 歲以上、沒有紀錄、沒有出生年
   var FAKE_CN = ['王小明', '李小華', '陳大文', '林美玲', '張志明', '黃怡君'];
   var FAKE_HEALTH = [['1987-06-01', '2026-05-01', 'normal'], ['1985-03-10', '2025-08-20', 'normal'], ['1961-03-01', '2026-01-10', 'normal'],
@@ -800,6 +801,13 @@
       return NEWS.filter(function (n) { return n.status === 'published'; }).map(function (n) { var v = JSON.parse(JSON.stringify(n)); v.read = !!READS[s.en + ':news:' + n.id]; return v; });
     },
     newsRead: function (d) { var s = userFrom(d.token); if (!s) return authFail(); READS[s.en + ':' + (d.kind === 'rule' ? 'rule' : 'news') + ':' + d.id] = 1; saveCases(); return { ok: true }; },
+    // 站內彈窗：每個測試帳號按「我已了解」前都會跳
+    newsPopups: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      return NEWS.filter(function (n) { return n.status === 'published' && n.popup && n.popupUntil >= today() && !READS[s.en + ':ack:' + n.id]; })
+        .map(function (n) { return { id: n.id, title: n.title, body: n.body, files: n.files, publishedAt: n.publishedAt }; });
+    },
+    newsAck: function (d) { var s = userFrom(d.token); if (!s) return authFail(); READS[s.en + ':ack:' + d.id] = 1; READS[s.en + ':news:' + d.id] = 1; saveCases(); return { ok: true }; },
     // 已結束活動的「修改紀錄」：和正式版一樣直接生效
     editRecord: function (d) {
       var s = userFrom(d.token); if (!s) return authFail();

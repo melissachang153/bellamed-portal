@@ -24,6 +24,27 @@
     return '<input class="input" type="date" id="' + p + 'D" min="' + BM.today() + '" value="' + esc(d) + '" style="max-width:170px">' + BM.timeInput('id="' + p + 'T" style="max-width:100px"', t, { step: 30 });
   }
   function fmtWhen(v) { return v ? v.slice(5, 10).replace('-', '/') + ' ' + v.slice(11, 16) : ''; }
+  function chip(id, label, on) { return '<label class="chk' + (on ? ' on' : '') + '"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '>' + label + '</label>'; }
+  // 編輯公告用的版面（只有這裡用，放在這個檔案）
+  (function () {
+    var st = document.createElement('style');
+    st.textContent = '.ne-grid{display:grid;grid-template-columns:auto 1fr;gap:10px 12px;align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}' +
+      '.ne-grid>.k{font-size:14px;color:var(--muted);font-weight:600;white-space:nowrap}' +
+      '.ne-grid>.v{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.ne-grid>.v .chk{margin:0;padding:6px 10px;min-height:36px}' +
+      '.ne-grid .att-seg{flex:none}.ne-grid .att-seg button{flex:none;padding:8px 12px;white-space:nowrap;font-size:14px}' +
+      '.ne-grid>[hidden],.ne-sched[hidden]{display:none}.ne-grid #nePushWhen{display:inline-flex;gap:8px}.ne-grid #nePushWhen[hidden]{display:none}' +
+      '.ne-sched{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:14px;padding:10px;background:var(--warn-bg);border:1px solid #f3d3a6;border-radius:12px}' +
+      '.ne-sched{flex-wrap:nowrap}.ne-sched b{color:var(--warn);font-size:14px;white-space:nowrap}.ne-sched .input{margin:0;min-width:0;flex:1 1 auto}.ne-sched .tp{flex:0 1 84px}' +
+      '.ne-sched .x{flex:none;margin-left:auto;border:0;background:none;color:var(--warn);font-size:16px;cursor:pointer;padding:6px}' +
+      '.btn-row>.chk{margin:0}.ne-split{display:inline-flex;position:relative}' +
+      '.ne-split>.btn:first-child:not(:last-of-type){border-radius:10px 0 0 10px}' +
+      '.ne-split>.arr{border-radius:0 10px 10px 0;border-left-color:rgba(255,255,255,.5);padding:10px 12px;font-size:12px}' +
+      '.ne-menu{position:absolute;right:0;bottom:calc(100% + 6px);background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:6px;min-width:150px;z-index:5}' +
+      '.ne-menu[hidden]{display:none}.ne-menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 14px;border-radius:8px;font:inherit;color:var(--ink);cursor:pointer;white-space:nowrap}' +
+      '.ne-menu button:hover{background:var(--brand-2);color:var(--brand)}';
+    document.head.appendChild(st);
+  })();
+  function addDay(ymdStr, k) { var d = new Date(ymdStr + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + k); return d.toISOString().slice(0, 10); }
 
   // 從後端讀附件（不公開）；同一個檔案只抓一次（記憶體快取，縮圖和點開共用）
   function fileKey(action, data) { return action + '|' + JSON.stringify(data); }
@@ -83,8 +104,8 @@
     var m = BM.modal('<div class="art-h"><h2>' + esc(n.title) + '</h2><span id="nReaders"></span></div><div class="small muted">' + ymd(n.publishedAt || n.createdAt) + '</div>' +
       (n.body ? '<div class="news-body">' + BM.linkify(n.body) + '</div>' : '') +
       (n.files.length ? thumbs(n.files) : '') +
-      (isAdmin() ? '<div class="btn-row"><button class="btn danger ghost" id="nDel">刪除</button><span class="grow"></span>' +
-        (n.eventId ? '<button class="btn" id="nEv">前往活動報名</button>' : '<button class="btn" id="nEdit">編輯</button>') + '</div>' : ''));
+      (isAdmin() ? '<div class="btn-row" style="justify-content:flex-end">' +
+        BM.split(n.eventId ? '<button class="btn" id="nEv">前往活動報名</button>' : '<button class="btn" id="nEdit">編輯</button>', ['<button type="button" class="d" id="nDel">刪除</button>']) + '</div>' : ''));
     if ($('#nEv', m.el)) $('#nEv', m.el).onclick = function () { m.close(); BM.modules.events.openFromNews(n.eventId); };
     bindThumbs(m.el, 'newsFile', function (fid) { return { fileId: fid }; });
     // 讀過的人（自己剛讀的，送出後再查）
@@ -110,24 +131,44 @@
     var m = BM.modal('<h2>' + (n.id ? '編輯公告' : '新增公告') + '</h2>' +
       '<label class="f" for="neT">標題</label><input class="input" id="neT" maxlength="80" value="' + esc(n.title) + '">' +
       '<label class="f" for="neB">內容</label><textarea class="input" id="neB" rows="6" maxlength="5000">' + esc(n.body) + '</textarea>' +
-      '<label class="f">附件</label><div class="att-files" id="neF"></div>' +
-      '<div class="ne-opts"><label class="chk' + (n.pinned ? ' on' : '') + '"><input type="checkbox" id="neP"' + (n.pinned ? ' checked' : '') + '>置頂</label></div>' +
-      (n.status !== 'published' ? '<label class="f">發布時間</label><div class="ne-opts"><div class="att-seg"><button type="button" data-pm="now" class="' + (n.publishAt ? '' : 'on') + '">立即</button><button type="button" data-pm="at" class="' + (n.publishAt ? 'on' : '') + '">排定</button></div>' +
-        '<span id="neWhen"' + (n.publishAt ? '' : ' hidden') + '>' + whenFields('neP', n.publishAt) + '</span></div>' : '') +
-      (!n.pushedAt || !n.phonePushedAt ? '<label class="f">推播</label>' +
-        // 手機通知預設打勾、放前面；LINE 預設不勾
-        (!n.phonePushedAt ? '<div class="ne-opts"><label class="chk' + (n.pushPhone !== false ? ' on' : '') + '"><input type="checkbox" id="neM"' + (n.pushPhone !== false ? ' checked' : '') + '>手機通知</label></div>' : '') +
-        (!n.pushedAt ? '<div class="ne-opts"><label class="chk' + (n.pushLine === true ? ' on' : '') + '"><input type="checkbox" id="neL"' + (n.pushLine === true ? ' checked' : '') + '>LINE</label>' +
-          '<select class="input" id="neG" style="max-width:150px"><option value="main"' + ((n.pushTarget || target) === 'main' ? ' selected' : '') + '>正式群組</option><option value="test"' + ((n.pushTarget || target) === 'test' ? ' selected' : '') + '>測試群組</option></select></div>' : '') +
-        '<div class="ne-opts"><div class="att-seg"><button type="button" data-qm="same" class="' + (n.pushAt ? '' : 'on') + '">同發布時間</button><button type="button" data-qm="at" class="' + (n.pushAt ? 'on' : '') + '">另訂</button></div>' +
-        '<span id="nePushWhen"' + (n.pushAt ? '' : ' hidden') + '>' + whenFields('neQ', n.pushAt) + '</span></div>' : '') +
+      '<div class="att-files" id="neF" style="margin-top:10px"></div>' +
+      // 通知：左邊標籤、一行一件事；LINE 群組、彈窗到期、通知時間跟著勾選才出現
+      '<div class="ne-grid"><div class="k">通知</div><div class="v">' +
+        // 手機通知預設打勾、放前面；LINE 預設不勾；站內彈窗預設不勾（已發布的也能開關）
+        (!n.phonePushedAt ? chip('neM', '手機', n.pushPhone !== false) : '') +
+        (!n.pushedAt ? chip('neL', 'LINE', n.pushLine === true) : '') +
+        chip('neW', '彈窗', !!n.popup) + '</div>' +
+        (!n.pushedAt ? '<div class="k" data-for="neL">LINE 群組</div><div class="v" data-for="neL"><select class="input" id="neG" style="max-width:150px"><option value="main"' + ((n.pushTarget || target) === 'main' ? ' selected' : '') + '>正式群組</option><option value="test"' + ((n.pushTarget || target) === 'test' ? ' selected' : '') + '>測試群組</option></select></div>' : '') +
+        '<div class="k" data-for="neW">彈窗到期</div><div class="v" data-for="neW"><input class="input" type="date" id="neWD" min="' + BM.today() + '" value="' + esc(n.popupUntil || addDay(BM.today(), 3)) + '" style="max-width:150px"></div>' +
+        (!n.pushedAt || !n.phonePushedAt ? '<div class="k" data-for="any">通知時間</div><div class="v" data-for="any"><div class="att-seg"><button type="button" data-qm="same" class="' + (n.pushAt ? '' : 'on') + '">同發布時間</button><button type="button" data-qm="at" class="' + (n.pushAt ? 'on' : '') + '">另訂</button></div>' +
+          '<span id="nePushWhen"' + (n.pushAt ? '' : ' hidden') + '>' + whenFields('neQ', n.pushAt) + '</span></div>' : '') +
+      '</div>' +
+      // 排定發布：從發布按鈕的箭頭選，才出現這一條
+      (n.status !== 'published' ? '<div class="ne-sched" id="neS"' + (n.publishAt ? '' : ' hidden') + '><b>排定</b>' + whenFields('neP', n.publishAt) + '<button type="button" class="x" id="neSX" aria-label="取消排定">✕</button></div>' : '') +
       '<div class="btn-row">' + (n.status === 'published' || n.status === 'scheduled' ? '<button class="btn ghost" id="neUn">撤回</button>' : '<button class="btn ghost" id="neD">草稿</button>') +
-      '<span class="grow"></span><button class="btn" id="neOk">' + (n.status === 'published' ? '儲存' : '發布') + '</button></div>');
+      '<span class="grow"></span>' + chip('neP', '置頂', !!n.pinned) +
+      '<span class="ne-split"><button class="btn" id="neOk">' + (n.status === 'published' ? '儲存' : '發布') + '</button>' +
+        (n.status !== 'published' ? '<button type="button" class="btn arr" id="neArr" aria-label="其他發布方式">▲</button><div class="ne-menu" id="neMenu" hidden><button type="button" id="neAt">排定發布…</button></div>' : '') + '</span></div>');
     var el = m.el;
-    $$('.chk input', el).forEach(function (i) { i.onchange = function () { i.parentElement.classList.toggle('on', i.checked); }; });
+    var shown = function () {
+      var on = function (id) { return !!($('#' + id, el) && $('#' + id, el).checked); };
+      $$('[data-for]', el).forEach(function (x) { var f = x.dataset.for; x.hidden = f === 'any' ? !(on('neM') || on('neL') || (on('neW') && n.status !== 'published')) : !on(f); });
+    };
+    $$('.chk input', el).forEach(function (i) { i.onchange = function () { i.parentElement.classList.toggle('on', i.checked); shown(); }; });
+    shown();
     var pubMode = n.publishAt ? 'at' : 'now', pushMode = n.pushAt ? 'at' : 'same';
-    var setBtn = function () { if ($('#neOk', el) && n.status !== 'published') $('#neOk', el).textContent = pubMode === 'at' ? '排定發布' : '發布'; };
-    $$('[data-pm]', el).forEach(function (b) { b.onclick = function () { pubMode = b.dataset.pm; $$('[data-pm]', el).forEach(function (x) { x.classList.toggle('on', x === b); }); $('#neWhen', el).hidden = pubMode !== 'at'; setBtn(); }; });
+    var setBtn = function () {
+      if (n.status === 'published') return;
+      $('#neOk', el).textContent = pubMode === 'at' ? '排定發布' : '發布';
+      $('#neS', el).hidden = pubMode !== 'at';
+    };
+    if ($('#neArr', el)) {
+      var menu = $('#neMenu', el);
+      $('#neArr', el).onclick = function (e) { e.stopPropagation(); menu.hidden = !menu.hidden; };
+      el.addEventListener('click', function () { menu.hidden = true; });
+      $('#neAt', el).onclick = function () { pubMode = 'at'; menu.hidden = true; setBtn(); $('#nePD', el).focus(); };
+      $('#neSX', el).onclick = function () { pubMode = 'now'; setBtn(); };
+    }
     $$('[data-qm]', el).forEach(function (b) { b.onclick = function () { pushMode = b.dataset.qm; $$('[data-qm]', el).forEach(function (x) { x.classList.toggle('on', x === b); }); $('#nePushWhen', el).hidden = pushMode !== 'at'; }; });
     setBtn();
     var whenOf = function (p) { var d = $('#' + p + 'D', el).value; return d ? d + 'T' + $('#' + p + 'T', el).value : ''; };
@@ -149,18 +190,23 @@
       var pushLine = publish && $('#neL', el) && $('#neL', el).checked;
       var pushPhone = publish && $('#neM', el) && $('#neM', el).checked;
       var tgt = $('#neG', el) ? $('#neG', el).value : 'test';
+      var popup = $('#neW', el).checked, popupUntil = popup ? $('#neWD', el).value : '';
+      if (popup && (!popupUntil || popupUntil < BM.today())) return BM.toast('請選擇彈窗到期日', true);
+      // 已發布的公告：彈窗只是開關，馬上生效，不跟推播時間
+      var timed = pushLine || pushPhone || (popup && publish && n.status !== 'published');
       var publishAt = publish && n.status !== 'published' && pubMode === 'at' ? whenOf('neP') : '';
-      var pushAt = (pushLine || pushPhone) && pushMode === 'at' ? whenOf('neQ') : '';
+      var pushAt = timed && pushMode === 'at' && $('#neQD', el) ? whenOf('neQ') : '';
       var nowMin = BM.today() + 'T' + new Date(Date.now() + (new Date().getTimezoneOffset() + 480) * 60000).toTimeString().slice(0, 5);
       if (publish && n.status !== 'published' && pubMode === 'at' && (!publishAt || publishAt <= nowMin)) return BM.toast('請選擇未來的發布時間', true);
-      if ((pushLine || pushPhone) && pushMode === 'at' && (!pushAt || pushAt <= nowMin)) return BM.toast('請選擇未來的推播時間', true);
+      if (timed && pushMode === 'at' && $('#neQD', el) && (!pushAt || pushAt <= nowMin)) return BM.toast('請選擇未來的推播時間', true);
       if (pushAt && publishAt && pushAt < publishAt) return BM.toast('推播時間不能早於發布時間', true);
-      if (pushLine || pushPhone) {
+      if (popup && popupUntil < (pushAt || publishAt || nowMin).slice(0, 10)) return BM.toast('彈窗到期日不能早於推播時間', true);
+      if (timed) {
         var whenTxt = pushAt ? fmtWhen(pushAt) : publishAt ? fmtWhen(publishAt) : '現在';
-        var how = [pushPhone ? '手機通知' : '', pushLine ? 'LINE ' + (tgt === 'main' ? '正式群組' : '測試群組') : ''].filter(Boolean).join('、');
+        var how = [pushPhone ? '手機通知' : '', pushLine ? 'LINE ' + (tgt === 'main' ? '正式群組' : '測試群組') : '', popup && publish && n.status !== 'published' ? '站內彈窗到 ' + ymd(popupUntil).slice(5) : ''].filter(Boolean).join('、');
         if (!await BM.ask((publishAt ? '排定 ' + fmtWhen(publishAt) + ' 發布' : '發布') + '，' + whenTxt + ' 推播（' + how + '）？', { ok: '確定' })) return;
       }
-      var r = await api('newsSave', { news: x, publish: publish, unpublish: !!unpublish, pushLine: pushLine, pushPhone: pushPhone, pushTarget: tgt, publishAt: publishAt, pushAt: pushAt });
+      var r = await api('newsSave', { news: x, publish: publish, unpublish: !!unpublish, pushLine: pushLine, pushPhone: pushPhone, pushTarget: tgt, publishAt: publishAt, pushAt: pushAt, popup: popup, popupUntil: popupUntil });
       N.list = r.list; BM.cache('news', N.list);
       var fails = [r.pushed && !r.pushed.ok ? 'LINE：' + r.pushed.error : '', r.phoned && !r.phoned.ok ? '手機通知：' + r.phoned.error : ''].filter(Boolean);
       if (fails.length) BM.notice('已發布，但推播沒有送出。\n' + fails.join('\n'));
@@ -185,6 +231,38 @@
     });
   }
 
+  // ======================= 站內彈窗 =======================
+  // 進網站時（shell.js 呼叫）、回到 App 時檢查：還沒按「我已了解」的彈窗一則一則跳；沒有 ×、點旁邊不會關
+  var popBusy = false, popAt = 0;
+  function popups(again) {
+    if (popBusy || !token()) return;
+    if (again && (Date.now() - popAt < 5 * 60000 || document.querySelector('.modal-wrap'))) return;
+    popBusy = true; popAt = Date.now();
+    BM.api('newsPopups', { token: token() }).then(function (list) {
+      var next = function () {
+        var n = (list || []).shift();
+        if (!n || !token()) { popBusy = false; return; }
+        var m = BM.modal('<h2>📢 ' + esc(n.title) + '</h2><div class="small muted">' + ymd(n.publishedAt) + '</div>' +
+          (n.body ? '<div class="news-body">' + BM.linkify(n.body) + '</div>' : '') +
+          ((n.files || []).length ? thumbs(n.files) : '') +
+          '<div class="btn-row"><button class="btn block" id="npOk">我已了解</button></div>', { locked: true });
+        // 手機上也置中（一般視窗在手機是從下面滑出）
+        m.el.parentElement.style.cssText = 'align-items:center;padding:18px';
+        m.el.style.borderRadius = '18px';
+        bindThumbs(m.el, 'newsFile', function (fid) { return { fileId: fid }; });
+        $('#npOk', m.el).onclick = function () {
+          m.close();
+          var r = readSet(); r['news:' + n.id] = 1; r[n.id] = 1; BM.store('newsRead', r);
+          BM.api('newsAck', { token: token(), id: n.id }).catch(function () { });
+          if ($('#nList')) drawNews();
+          next();
+        };
+      };
+      next();
+    }).catch(function () { popBusy = false; });
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') popups(true); });
+
   // ======================= 規章 =======================
   var R = { me: null };
   function isHR() { return !!(R.me && (R.me.admin || R.me.role === 'admin')); }
@@ -205,20 +283,10 @@
   function bodyHtml(t) {
     return String(t || '').split(/\n{2,}/).map(function (p) { return '<p>' + BM.linkify(p).replace(/\n/g, '<br>') + '</p>'; }).join('');
   }
-  // 影片在畫面下方播放，後面的規章頁面照樣可以捲動；換頁就關掉
+  // 影片：全畫面播放，關掉回到規章頁面
   function openVideo(d) {
-    var old = document.querySelector('.vdock');
-    if (old) old.remove();
-    var el = document.createElement('div');
-    el.className = 'vdock';
-    el.innerHTML = '<div class="vd-head"><b>' + esc(d.videoLabel || '觀看影片') + '</b><button type="button" class="vd-x" aria-label="關閉">×</button></div>' +
-      '<div class="video-wrap"><iframe src="https://www.youtube-nocookie.com/embed/' + encodeURIComponent(d.video) +
-      '?rel=0&autoplay=1&playsinline=1" title="' + esc(d.videoLabel || d.title) + '" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>';
-    document.body.appendChild(el);
-    document.body.classList.add('has-vdock');
-    var close = function () { el.remove(); document.body.classList.remove('has-vdock'); window.removeEventListener('hashchange', close); };
-    el.querySelector('.vd-x').onclick = close;
-    window.addEventListener('hashchange', close);
+    BM.viewer(d.videoLabel || d.title || '觀看影片', '<div class="video-wrap fv-yt"><iframe src="https://www.youtube-nocookie.com/embed/' + encodeURIComponent(d.video) +
+      '?rel=0&autoplay=1&playsinline=1" title="' + esc(d.videoLabel || d.title) + '" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>', { dark: true });
   }
   function renderDoc(root, id) {
     root.innerHTML = '<div id="modRules">' + BM.skel() + '</div>';
@@ -235,7 +303,7 @@
       var meta = [d.sub, d.meta].filter(Boolean);
       box.innerHTML = (meta.length ? '<div class="doc-meta">' + meta.map(esc).join('<br>') + '</div>' : '') +
         ((d.video || R.me.admin) ? '<div class="bar-row">' + (d.video ? '<button type="button" class="vbtn" id="rVideo"><i>▶</i>' + esc(d.videoLabel || '觀看影片') + '</button>' : '') +
-          (R.me.admin ? '<span class="grow"></span><button class="btn small ghost" id="rEdit">編輯</button>' : '') + '</div>' : '') +
+          (R.me.admin ? '<span class="grow"></span>' + BM.ibtn('edit', 'id="rEdit"', 'small') : '') + '</div>' : '') +
         (heads.length ? '<nav class="toc">' + heads.map(function (x) { return '<a href="#" data-to="' + x.id + '">' + esc(x.textContent) + '</a>'; }).join('') + '</nav>' : '') +
         (html ? '<div class="card manual' + (d.builtin ? ' manual-box' : '') + '" id="manBox">' + html + '</div>' : '') +
         ((d.files || []).length ? '<div class="card">' + thumbs(d.files) + '</div>' : '');
@@ -289,7 +357,7 @@
       '<label class="f">可以看見</label><div class="att-seg"><button type="button" data-who="all">全部</button><button type="button" data-who="custom">指定</button></div>' +
       '<div id="reWho"></div>' +
       '<label class="chk to-news" id="reNewsL"><input type="checkbox" id="reNews">推至公告</label>' +
-      '<div class="btn-row">' + (d.id && !d.builtin ? '<button class="btn danger ghost" id="reDel">刪除</button>' : '') + '<span class="grow"></span><button class="btn" id="reOk">儲存</button></div>');
+      '<div class="btn-row" style="justify-content:flex-end">' + BM.split('<button class="btn" id="reOk">儲存</button>', d.id && !d.builtin ? ['<button type="button" class="d" id="reDel">刪除</button>'] : []) + '</div>');
     var el = m.el;
     var ck = function (on, all, attr) { return '<button type="button" class="ck ' + (all && on === all ? 'on' : on ? 'part' : '') + '" ' + attr + ' aria-label="勾選"></button>'; };
     var drawWho = function () {
@@ -367,6 +435,6 @@
   }
 
   // 預先載入（登入後閒置時，由 shell.js 呼叫）
-  BM.modules.news = { mount: mountNews, isRead: isRead, markRead: markRead, warm: function () { BM.warm('news', function () { return BM.api('newsList', { token: token() }); }); } };
+  BM.modules.news = { mount: mountNews, isRead: isRead, markRead: markRead, popups: popups, warm: function () { BM.warm('news', function () { return BM.api('newsList', { token: token() }); }); } };
   BM.modules.rules = { mount: mountRules, warm: function () { BM.warm('rules', function () { return BM.api('rulesList', { token: token() }); }); } };
 })();

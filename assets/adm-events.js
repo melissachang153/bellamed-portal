@@ -206,7 +206,9 @@
         : '<label class="f">公開方式</label><div class="choice">' +
           '<label class="chk"><input type="checkbox" id="pubNews">系統公告</label>' +
           '<label class="chk"><input type="checkbox" id="pubLine">LINE</label></div>' +
-          '<div class="btn-row" style="justify-content:flex-end"><button class="btn ghost" data-save="draft">草稿</button><button class="btn" data-save="published">公開</button></div>'), { wide: true });
+          '<div class="btn-row" style="justify-content:flex-end">' + (!isNew && e.status === 'published'
+            ? '<button class="btn" data-save="published">儲存</button>' // 已公開：只能儲存，不能改回草稿
+            : BM.split('<button class="btn" data-save="published">公開</button>', ['<button type="button" data-save="draft">存成草稿</button>'])) + '</div>'), { wide: true });
     var root = m.el;
     $$('#pubNews, #pubLine', root).forEach(function (c) { c.onchange = function () { c.parentElement.classList.toggle('on', c.checked); }; });
 
@@ -249,7 +251,7 @@
           return '<div class="list-item" style="margin-bottom:6px">' +
             (isImg(a) ? '<img src="' + BM.img(a.id, 120) + '" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:6px">' : '') +
             '<div class="grow">📎 <button type="button" class="link-btn ev-file" data-evf="' + esc(a.id) + '" data-nm="' + esc(a.name) + '" data-mt="' + esc(a.mime || '') + '">' + esc(a.name) + '</button></div>' +
-            '<button class="btn small danger" data-rm="' + (a.poster ? 'poster' : a.id) + '">移除</button></div>';
+            BM.ibtn('delete', 'data-rm="' + (a.poster ? 'poster' : a.id) + '"', 'small', '移除') + '</div>';
         }).join('') : '<div class="small muted">尚無附件</div>') +
         '<label class="btn small ghost" style="margin-top:6px">上傳附件<input type="file" id="upAtt" hidden></label>';
       $$('[data-evf]', box).forEach(function (b) {
@@ -466,8 +468,8 @@
         (on ? (STAFF_VIEW.dir > 0 ? ' ▲' : ' ▼') : ' <span class="sort-hint">▲▼</span>') + '</th>';
     };
     var seg = [['active', '在職 ' + nActive], ['off', '停用 ' + nOff], ['all', '全部']];
-    box.innerHTML = '<div class="btn-row" style="margin-top:0"><button class="btn" id="addStaff">＋ 新增</button>' +
-      '<a class="btn ghost" href="' + esc(D.settings.staffSheetUrl) + '" target="_blank" rel="noopener">開啟人員主檔</a></div>' +
+    box.innerHTML = '<div class="btn-row" style="margin-top:0">' + BM.split('<button class="btn" id="addStaff">＋ 新增</button>',
+      ['<a href="' + esc(D.settings.staffSheetUrl) + '" target="_blank" rel="noopener">開啟人員主檔</a>']) + '</div>' +
       BM.tabs(seg, STAFF_VIEW.filter, 'sf', 'st-tabs') +
       '<div class="card scroll-x" style="padding:0"><table class="grid"><thead><tr>' + th('name', '姓名') + th('region', '地區') +
       '<th>角色</th><th>狀態</th><th></th></tr></thead><tbody>' +
@@ -480,7 +482,7 @@
           (s.active ? '<span class="badge">在職</span>' : '<span class="badge gray">停用</span>') +
           (s.active && s.mustChange ? ' <span class="badge warn">尚未設定密碼</span>' : '') +
           (s.locked ? ' <span class="badge bad">🔒 鎖定中</span>' : '') + '</td>' +
-          '<td style="white-space:nowrap"><button class="btn small ghost" data-edit="' + s.id + '">編輯</button></td></tr>';
+          '<td style="white-space:nowrap">' + BM.ibtn('edit', 'data-edit="' + s.id + '"', 'small') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
     $('#addStaff').onclick = function () { staffEditor(null); };
     $$('[data-sf]', box).forEach(function (b) { b.onclick = function () { STAFF_VIEW.filter = b.dataset.sf; renderStaff(); }; });

@@ -1046,6 +1046,7 @@ td.ad-st .att-reason { display: block; }
 /* 共用小書籤：接在下面卡片的上緣 */
 .bk-bar { display: flex; align-items: flex-end; padding-left: 10px; }
 .bk-bar + .card, .bk-bar + .bk-panel { margin-top: 0; }
+.st-tabs { margin-top: 16px; }
 .bk-panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
 .bk-panel .bk-panel { border-radius: 12px; }
 .bk-panel .card { border: 0; box-shadow: none; }
@@ -1208,3 +1209,53 @@ td.ad-st .att-reason { display: block; }
 /* 出勤申請：書籤下的表單；送出靠右（手機滿版） */
 .att-form.bk-panel { padding: 16px; }
 .sub-row { justify-content: flex-end; }
+
+/* 網站更新提示 */
+.upd-wrap { position: fixed; inset: 0; z-index: 250; background: rgba(15, 25, 20, .45); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.upd { background: #fff; border-radius: 18px; width: 100%; max-width: 300px; padding: 28px 22px 20px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,.18); }
+.upd p { margin: 0 0 22px; font-size: 18px; font-weight: 700; }
+.upd .btn { width: 100%; font-size: 16px; font-weight: 700; }
+.upd .btn:disabled { opacity: 1; background: #c9d3d0; border-color: #c9d3d0; color: #fff; }
+
+/* 全畫面閱讀（附件、影片） */
+.fv { position: fixed; inset: 0; z-index: 240; background: #e9eded; display: flex; flex-direction: column; }
+.fv-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: calc(6px + env(safe-area-inset-top)) 10px 6px 4px; background: #fff; border-bottom: 1px solid var(--line); }
+.fv-back { flex: none; width: 44px; height: 44px; border: 0; background: none; font-size: 32px; line-height: 1; color: var(--ink); cursor: pointer; border-radius: 50%; }
+.fv-back:hover { background: rgba(0,0,0,.06); }
+.fv-name { flex: 1; min-width: 0; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fv-dl { flex: none; border: 1px solid var(--brand); background: #fff; color: var(--brand); border-radius: 8px; padding: 5px 14px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.fv-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); }
+.fv .pv-body { flex: 1; min-height: 0; height: auto; max-height: none; width: 100%; max-width: 920px; margin: 0 auto; border-radius: 0; background: transparent; padding: 10px; }
+.fv .pv-body.pv-img { display: flex; align-items: center; justify-content: center; padding: 0; }
+.fv .pv-body.pv-img img { max-width: 100%; max-height: 100%; border-radius: 0; }
+.fv .pv-body audio { display: block; width: 100%; max-width: 520px; margin: 30vh auto 0; }
+.fv .pv-txt { white-space: pre-wrap; margin: 0; padding: 16px; font-size: 15px; line-height: 1.7; font-family: inherit; background: #fff; border-radius: 6px; }
+.fv.dark { background: #111; }
+.fv.dark .fv-bar { background: #111; border-color: #262626; }
+.fv.dark .fv-back, .fv.dark .fv-name { color: #fff; }
+.fv.dark .fv-back:hover { background: rgba(255,255,255,.12); }
+.fv.dark .fv-dl { background: transparent; border-color: #7cc4c4; color: #cdeeee; }
+.fv.dark .pv-none { color: #bbb; }
+.fv-video { flex: 1; min-height: 0; width: 100%; background: #000; }
+.fv-yt { margin: auto; width: 100%; max-width: 1100px; border-radius: 0; }
+
+/* 分割按鈕（主動作＋右邊 ▲） */
+.split { display: inline-flex; position: relative; vertical-align: middle; }
+.split > .btn:first-child { border-radius: 10px 0 0 10px; }
+.split > .split-arr { border-radius: 0 10px 10px 0; border-left-color: rgba(255,255,255,.45); padding: 0 12px; font-size: 12px; min-width: 40px; }
+.split.ghost > .split-arr { background: #fff; color: var(--brand); border-left-color: var(--line); }
+.btn-row .split { flex: none; }
+.split-menu { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 40; min-width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.14); padding: 6px; display: flex; flex-direction: column; }
+.split-menu.down { bottom: auto; top: calc(100% + 6px); }
+.split-menu.left { right: auto; left: 0; }
+.split-menu > button, .split-menu > a, .split-menu > label { display: block; text-align: left; white-space: nowrap; border: 0; background: none; padding: 10px 14px; border-radius: 8px; font: inherit; font-size: 15px; color: var(--ink); text-decoration: none; cursor: pointer; margin: 0; }
+.split-menu > button:hover, .split-menu > a:hover, .split-menu > label:hover { background: #f1f5f4; }
+.split-menu > .d { color: var(--bad); }
+
+/* 圖示按鈕 */
+.btn.ibtn { width: 44px; padding: 0; flex: none; }
+.btn.ibtn.small { width: 36px; min-height: 36px; }
+.btn.ibtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.btn.ibtn.small svg { width: 18px; height: 18px; }
+.fv-dl.ibtn { width: 40px; min-height: 40px; border-radius: 10px; padding: 0; }
+.fv.dark .fv-dl.ibtn { background: transparent; border-color: #555; color: #e6f3f3; }
