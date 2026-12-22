@@ -99,9 +99,13 @@ var ATT = (function () {
     // 整段都有請假：正常
     if (!gapsOf(need[0], need[1], lv).length) { d.status = 'ok'; d.reasons = ['請假']; return d; }
     if (today && !outT) {
-      // 今天還沒下班：先不判斷（只提示 9:30 後才上班）
+      // 今天還沒下班：下班的部分先不判斷；上班晚於 9:30（那段沒請假）當天就算異常
       d.status = inT ? 'working' : 'none';
-      if (inT && inMin > RULE.coreFrom && gapsOf(RULE.coreFrom, inMin, lv).length) d.reasons = ['9:30 後才上班'];
+      var late = inT && inMin > RULE.coreFrom ? gapsOf(RULE.coreFrom, inMin, lv) : [];
+      if (late.length) {
+        d.status = 'abnormal';
+        d.reasons = late.map(function (g) { return '缺 ' + fmtMin(g[0]) + '–' + fmtMin(g[1]); });
+      }
       return d;
     }
     if (!inT) { d.missingIn = true; d.reasons.push('缺上班卡'); }
@@ -268,9 +272,24 @@ var ATT = (function () {
       if (d.kind) return { inTime: d.kind === 'in' ? d.time : '', outTime: d.kind === 'out' ? d.time : '' }; // 舊格式
       return { inTime: d.inTime || '', outTime: d.outTime || '' };
     }
+    // 某人某天審核中的假（異常的缺口剛好被這些假補滿時，狀態顯示「審核中」）
+    function pendingLeavesOn(staffId, date) {
+      return reqs().filter(function (r) {
+        var x = dataOf(r);
+        return r.staffId === staffId && r.type === 'leave' && r.status === 'pending' && x.fromDate <= date && x.toDate >= date;
+      }).map(function (r) {
+        var x = dataOf(r);
+        return { from: date === x.fromDate ? x.fromTime : '09:00', to: date === x.toDate ? x.toTime : '18:00' };
+      });
+    }
     function dayOf(p, date, now, all) {
       var list = (all || punchesOf(p.id, date, date)).filter(function (x) { return x.date === date; });
-      var d = buildDay(date, list, infoFor(date, p), now, leavesOn(p.id, date));
+      var info = infoFor(date, p), lv = leavesOn(p.id, date);
+      var d = buildDay(date, list, info, now, lv);
+      if (d.status === 'abnormal') {
+        var pend = pendingLeavesOn(p.id, date);
+        if (pend.length && buildDay(date, list, info, now, lv.concat(pend)).status !== 'abnormal') d.pendingLeave = 1;
+      }
       // 出勤系統上線前、或到職前的日子：不判斷正常／異常
       var start = env.startDate ? env.startDate() : '';
       if (d.workday && ((start && date < start) || (p.hireDate && date < p.hireDate)) && !d.inTime && !d.outTime) {
@@ -653,7 +672,7 @@ var ATT = (function () {
             if (!d.workday && !d.inTime && !d.outTime) return;
             if (d.status === 'before') return;
             rows.push({ date: dt, staff: fullName(p), staffId: p.id, region: p.region, inTime: d.inTime, outTime: d.outTime, inFix: d.inFix, outFix: d.outFix,
-              status: d.status, holiday: d.holiday, workday: d.workday, pendingFix: d.pendingFix, reasons: me.role === 'admin' ? d.reasons : [] });
+              status: d.status, holiday: d.holiday, workday: d.workday, pendingFix: d.pendingFix, pendingLeave: d.pendingLeave || 0, reasons: me.role === 'admin' ? d.reasons : [] });
           });
         });
         return { ym: ym, rows: rows, detail: me.role === 'admin' };
@@ -796,7 +815,7 @@ var ATT = (function () {
           var all = punchesOf(me.id, days[0], days[days.length - 1] || days[0]);
           days.forEach(function (dt) {
             var d = dayOf(me, dt, now, all);
-            if (d.status === 'abnormal' && !d.pendingFix) out.push({ kind: 'abnormal', date: dt, title: md(dt) + ' 出勤異常' });
+            if (d.status === 'abnormal' && !d.pendingFix && !d.pendingLeave) out.push({ kind: 'abnormal', date: dt, title: md(dt) + ' 出勤異常' });
           });
         });
         out.sort(function (a, b) { return b.date.localeCompare(a.date); });

@@ -35,17 +35,30 @@
   }
 
   // ======================= 首頁的打卡卡片 =======================
+  // 卡片資料不是今天的（快取停在昨天）：先顯示今天的空卡片、按鈕暫停，等首頁抓到今天的資料再換上
   function todayCard(t, opts) {
-    var d = t.day, next = !d.inTime ? 'in' : 'out';
+    var d = t.day, today = BM.today(), old = d.date !== today;
+    if (old) d = { date: today, inTime: '', outTime: '' };
+    var next = !d.inTime ? 'in' : 'out';
     var tile = function (label, v) { return '<div class="' + (v ? 'has' : '') + '"><span>' + label + '</span><b>' + (v || '--:--') + '</b></div>'; };
     return '<div class="hc-title">' + BM.icon('attendance') + '今日出勤<small class="pc-date">' + md(d.date) + '（' + wd(d.date) + '）</small>' +
       (opts && opts.link ? '<a class="small hc-all" href="#/attendance/detail">出勤明細 ›</a>' : '') + '</div>' +
       '<div class="pc-tiles">' + tile('上班', d.inTime) + tile('下班', d.outTime) + '</div>' +
-      '<button type="button" class="pc-btn ' + next + '" data-punch="' + next + '" data-date="' + esc(d.date) + '">打卡<small id="attClock">' + esc(t.now) + '</small></button>';
+      '<button type="button" class="pc-btn ' + next + '" data-punch="' + next + '" data-date="' + esc(d.date) + '"' + (old ? ' disabled' : '') + '>打卡<small id="attClock">' + esc(old ? tpeNow() : t.now) + '</small></button>';
   }
   function punchButton() { return ''; }
+  var punchAfter = null;
   function bindPunch(root, after) {
+    punchAfter = after;
     $$('[data-punch]', root).forEach(function (btn) { btn.onclick = function () { doPunch(btn.dataset.punch, after, btn.dataset.date); }; });
+  }
+  // 頁面一直開著過了午夜：卡片日期不再是今天，就抓今天的資料換上
+  var rollBusy = false;
+  async function rollover() {
+    var b = document.querySelector('[data-punch]');
+    if (!b || rollBusy || !punchAfter || b.dataset.date === BM.today()) return;
+    rollBusy = true;
+    try { punchAfter(await api('attToday', {})); } catch (e) { /* 下次再試 */ } finally { rollBusy = false; }
   }
   var tickTimer = null;
   function tpeNow() {
@@ -59,6 +72,7 @@
       var c = document.getElementById('attClock');
       if (!c) return clearInterval(tickTimer);
       c.textContent = tpeNow();
+      rollover();
     }, 10000);
   }
   // 防誤打：卡片還是昨天（背景還沒更新）就先不打，抓今天的資料更新畫面，請使用者再按一次
@@ -74,11 +88,8 @@
       t = await api('attPunch', { kind: kind, overwrite: true, date: date || '' });
       if (t.stale) return stale(t);
     }
-    var d = t.day, tm = t.done.time;
     kind = t.done.kind;
-    if (kind === 'in' && d.reasons && d.reasons.length) BM.notice(tm + ' 上班打卡成功', '已超過 9:30', { tone: 'warn' });
-    else if (kind === 'out' && d.status === 'abnormal') BM.notice(tm + ' 下班打卡成功', d.reasons.join('、'), { tone: 'warn' });
-    else BM.toast((kind === 'in' ? '上班' : '下班') + '打卡成功 ' + tm);
+    BM.toast((kind === 'in' ? '上班' : '下班') + '打卡成功 ' + t.done.time);
     if (after) after(t);
   }
 
@@ -94,7 +105,7 @@
   // 狀態欄：審核中／異常（＋申請補登）／已補登；正常、上班中、休假日不標（其他補登到「休假申請 → 補登打卡」）
   function stCell(d, mine) {
     if (d.status === 'before') return '';
-    if (d.pendingFix) return '<span class="badge warn">審核中</span>';
+    if (d.pendingFix || d.pendingLeave) return '<span class="badge warn">審核中</span>';
     if (d.status === 'abnormal') return (mine ? '<button class="btn small" data-fix="' + esc(JSON.stringify(fixPrefill(d))) + '">補登</button>' : '') + '<span class="badge bad">異常</span>';
     if (d.inFix || d.outFix) return '<span class="badge fix">已補登</span>';
     return '';
@@ -179,7 +190,7 @@
   }
   // 匯出 Excel 的備註：只寫「審核中」和國定假日／停班的名稱（週末、正常、異常都不寫）
   function noteText(d) {
-    return [d.pendingFix ? '審核中' : '', !d.workday && d.holiday ? d.holiday : ''].filter(Boolean).join('、');
+    return [d.pendingFix || d.pendingLeave ? '審核中' : '', !d.workday && d.holiday ? d.holiday : ''].filter(Boolean).join('、');
   }
   // 出勤明細的年月：點了從下方跳出滑動選單（和時間欄位同一種），年、月一起選；月份只到這個月
   // 手指操作用滑動選單、滑鼠用下拉選單：用外框共用的 BM.useWheel()（還沒上線時用同一個判斷 pointer: coarse）
