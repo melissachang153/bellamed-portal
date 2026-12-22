@@ -390,12 +390,12 @@
   }
 
   // ---------- LINE 推播（編輯活動按「公開」且勾 LINE 時）----------
-  // 先預覽，確定才發到正式群組；這次公開的活動標 ★
+  // 先預覽，確定才發到正式群組；即將舉行的全部推播，勾選的標 ★（預設：這次的活動＋待推播的）
   async function openPush(id) {
     var p = await call('previewPush');
     p.target = 'main';
     if (!p.items.some(function (x) { return x.id === id; })) return BM.toast('這個活動已結束或沒有日期，不能推播', true);
-    var stars = [id];
+    var stars = p.items.filter(function (x) { return x.id === id || p.starIds.indexOf(x.id) >= 0; }).map(function (x) { return x.id; });
     var targetName = '正式群組';
     function text() {
       var lines = ['【活動更新】', ''];
@@ -405,10 +405,22 @@
       return lines.join('\n');
     }
     var m = BM.modal('<h2>LINE 推播預覽</h2>' +
+      '<label class="f">打 ★ 的活動</label><div id="pItems"></div>' +
       '<label class="f">推播內容</label><div class="preview" id="pText"></div>' +
       '<div id="pMissing"></div>' +
       '<div class="btn-row"><button class="btn ghost" id="pTest">推播測試</button><button class="btn danger" id="pSend" style="flex:1">推播到' + targetName + '</button></div>');
     function draw() {
+      $('#pItems', m.el).innerHTML = p.items.map(function (e) {
+        var on = stars.indexOf(e.id) >= 0;
+        return '<label class="chk' + (on ? ' on' : '') + '" style="display:flex;margin-bottom:6px;border-radius:10px"><input type="checkbox" data-id="' + e.id + '"' + (on ? ' checked' : '') + '>' +
+          '<span>' + esc(BM.fmtRange(e.dates) + ' ' + e.name) + (e.status === 'cancelled' ? ' 〔已取消〕' : '') + '</span></label>';
+      }).join('');
+      $$('#pItems input', m.el).forEach(function (c) {
+        c.onchange = function () {
+          if (c.checked) stars.push(c.dataset.id); else stars = stars.filter(function (x) { return x !== c.dataset.id; });
+          draw();
+        };
+      });
       $('#pText', m.el).textContent = text();
       var miss = p.items.filter(function (e) { return stars.indexOf(e.id) >= 0 && e.missing.length; });
       $('#pMissing', m.el).innerHTML = miss.length ? '<div class="notice">⚠️ 以下標 ★ 的活動還有欄位沒填：<br>' + miss.map(function (e) {

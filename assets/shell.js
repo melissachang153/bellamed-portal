@@ -382,7 +382,7 @@
     if (r === 'me') return renderMe(box);
     if (r === 'todo') return renderTodo(box);
     if (parts[0] === 'review' && isApprover()) return renderReview(box);
-    if ((parts[0] === 'settings' || parts[0] === 'admin') && isAdmin()) return renderSettings(box, parts[0] === 'settings' ? parts[1] : '');
+    if (parts[0] === 'settings' && isAdmin()) return renderSettings(box, parts[1]);
     var mod = moduleOf(parts[0]);
     if (!mod) return BM.go('home');
     if (mod.ready && BM.modules[mod.key]) {

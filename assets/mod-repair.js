@@ -130,14 +130,20 @@
     // 最上方：填寫人（自己，不能改）、業務（下拉，預設自己）
     var me = F.me || (R.me && (R.me.en || R.me.name)) || '';
     var sales = F.sales && F.sales.length ? F.sales : [me];
-    var html = '<div class="rp-grid rp-who"><div class="rp-f"><label class="f" for="rpWriter">填寫人</label><input class="input" id="rpWriter" value="' + esc(me) + '" disabled></div>' +
-      '<div class="rp-f"><label class="f" for="rpSales">業務</label><select class="input" id="rpSales">' + sales.map(function (n) { return '<option' + (n === me ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></div></div>';
+    var html = '<div class="card rp-who"><div class="rp-grid rp-g4"><div class="rp-f"><label class="f" for="rpWriter">填寫人</label><input class="input" id="rpWriter" value="' + esc(me) + '" disabled></div>' +
+      '<div class="rp-f"><label class="f" for="rpSales">業務</label><select class="input" id="rpSales">' + sales.map(function (n) { return '<option' + (n === me ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></div></div></div>';
+    // 每一區一張卡片：文字欄位排一起（電腦版一列三格），選項排一起（電腦版一列兩個）；最後一個選項後面的文字欄位（備機序號）跟著選項
+    var cell = function (f) { return '<div class="rp-f' + (f.t === 'long' ? ' wide' : '') + '">' + fieldHtml(f) + '</div>'; };
     ['p', 'd', 't', 's'].forEach(function (s) {
-      html += '<div class="rp-sec" data-sec="' + s + '"' + (s === 't' ? ' hidden' : '') + '><div class="rp-sh">' + SEC[s] + '</div><div class="rp-grid">' +
-        F.fields.filter(function (f) { return f.s === s; }).map(function (f) { return '<div class="rp-f' + (f.t === 'long' || f.t === 'pick' ? ' wide' : '') + '">' + fieldHtml(f) + '</div>'; }).join('') +
-        (s === 'd' ? '<div class="rp-f wide"><label class="f">附件</label><div class="att-files" id="rpFiles"></div></div>' : '') + '</div></div>';
+      var list = F.fields.filter(function (f) { return f.s === s; }), last = -1, ins = [], picks = [];
+      list.forEach(function (f, i) { if (f.t === 'pick') last = i; });
+      list.forEach(function (f, i) { (f.t === 'pick' || (last >= 0 && i > last) ? picks : ins).push(f); });
+      html += '<div class="card rp-sec" data-sec="' + s + '"' + (s === 't' ? ' hidden' : '') + '><div class="rp-sh">' + SEC[s] + '</div>' +
+        (ins.length ? '<div class="rp-grid rp-g3">' + ins.map(cell).join('') + '</div>' : '') +
+        (picks.length ? '<div class="rp-grid rp-g2">' + picks.map(cell).join('') + '</div>' : '') +
+        (s === 'd' ? '<div class="rp-f"><label class="f">附件</label><div class="att-files" id="rpFiles"></div></div>' : '') + '</div>';
     });
-    box.innerHTML = '<div class="card rp-form">' + html + '<div class="btn-row"><button class="btn block" id="rpSend">送出</button></div></div>';
+    box.innerHTML = '<div class="rp-form">' + html + '<div class="rp-send"><button class="btn" id="rpSend">送出</button></div></div>';
     var val = {};
     // 附件：選了就先上傳（照片、影片，每個 20 MB 以內，可以多個）
     var files = [];
@@ -165,6 +171,7 @@
       $$('input[type=checkbox]', g).forEach(function (c) {
         c.onchange = function () {
           if (c.checked) $$('input[type=checkbox]', g).forEach(function (x) { if (x !== c) x.checked = false; });
+          $$('.rp-ck', g).forEach(function (l) { l.classList.toggle('on', $('input', l).checked); });
           var v = c.checked ? c.dataset.v : '';
           var o = $('.rp-other', g);
           if (o) { o.hidden = v !== '__other'; if (!o.hidden) o.focus(); }

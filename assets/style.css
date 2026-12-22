@@ -1027,6 +1027,28 @@ td.ad-st .att-reason { display: block; }
 .rp-ck input { width: 18px; height: 18px; margin: 0; accent-color: var(--brand); }
 .rp-who { margin-bottom: 6px; }
 .rp-who .input:disabled { background: #f1f5f9; color: var(--muted); }
+/* 申請報修：每區一張卡片（自動編號）；電腦版區內文字欄位一列三格、選項一列兩個，手機一欄 */
+.rp-form { max-width: 1000px; counter-reset: rpsec; }
+.rp-form .card { padding: 6px 18px 18px; margin-bottom: 14px; }
+.rp-form .rp-sec { counter-increment: rpsec; }
+.rp-form .rp-sec + .rp-sec { margin-top: 0; }
+.rp-form .rp-sh { display: flex; align-items: center; gap: 8px; font-size: 16px; margin: 0; padding: 10px 0 8px; border-bottom: 1px solid var(--line); }
+.rp-form .rp-sh::before { content: counter(rpsec); width: 22px; height: 22px; border-radius: 50%; background: var(--brand); color: #fff; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+.rp-form .rp-g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rp-form .rp-g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rp-form .rp-g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
+.rp-form .rp-ck { position: relative; gap: 0; padding: 7px 14px; border: 1px solid var(--line); border-radius: 16px; background: #fff; font-size: 14px; }
+.rp-form .rp-ck input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.rp-form .rp-ck.on { border-color: var(--brand); background: var(--brand-2); color: var(--brand); font-weight: 700; }
+.rp-form .rp-ck:focus-within { outline: 2px solid var(--brand); outline-offset: 1px; }
+.rp-form .rp-cks .rp-other { flex-basis: 100%; }
+.rp-send { display: flex; justify-content: flex-end; }
+.rp-send .btn { min-width: 160px; }
+@media (max-width: 700px) {
+  .rp-form .rp-g3, .rp-form .rp-g2 { grid-template-columns: minmax(0, 1fr); }
+  .rp-form .rp-g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rp-send .btn { width: 100%; }
+}
 /* 清單：篩選與搜尋收在右邊的放大鏡 */
 .rp-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .rp-bar .rp-seg { flex: 1; margin-bottom: 0; }
