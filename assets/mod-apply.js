@@ -156,7 +156,9 @@
     var to = radios('fTo', [['hr', 'HR Melissa'], ['gm', '總經理 ' + gm + '（' + (notice ? '涉及 HR 時' : '被申訴人為 HR 時') + '）']], 'hr');
     var who = '<select class="input" id="fWho"><option value="">請選擇</option>' + ((A.list && A.list.staff) || []).map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.en) + '</option>'; }).join('') + '</select>';
     var known = '<input class="input" type="date" id="fKnown" max="' + BM.today() + '" value="' + (imp ? '' : BM.today()) + '">';
-    var html = (imp ? SIGROW + tr2(notice ? '通報人' : '申訴人', who, '紙本收件日', '<input class="input" type="date" id="fRecv" max="' + BM.today() + '">') +
+    // 單號範例（固定寫 01，不是真的下一號）：BL 職場霸凌、SH 性騷擾、KN 知悉通報
+    var noEx = function (p) { return '例：' + p + '-' + BM.today().slice(0, 4) + '-01（空白會自動編號）'; };
+    var html = (imp ? SIGROW + tr('單號', '<input class="input" id="fNo" maxlength="30" autocomplete="off" placeholder="' + noEx(notice ? 'KN' : 'BL') + '">') + tr2(notice ? '通報人' : '申訴人', who, '紙本收件日', '<input class="input" type="date" id="fRecv" max="' + BM.today() + '">') +
       (notice ? '' : tr('申訴方式', radios('fMethod', [['paper', '書面'], ['email', 'Email'], ['phone', '電話'], ['oral', '口頭']], 'paper'))) : '') + (notice ?
       (imp ? tr('知悉日期', known) : tr2('通報人', esc(A.me.name), '知悉日期', known)) +
       tr('知悉方式', radios('fHow', [['self', '當事人主動反映'], ['noticed', '自行察覺'], ['told', '他人告知']], 'self') + '<div id="fTellerW" hidden style="margin-top:6px">' + inp('fTeller', '告知人') + '</div>') +
@@ -193,12 +195,13 @@
       tr('醫療資料同意', '<div class="opts"><label><input type="checkbox" id="fMedOk">同意公司為處理本申訴，蒐集、處理及利用我提供的醫療相關資料（個人資料保護法第 6 條第 1 項第 6 款）</label></div>', '選填') +
       (imp ? '' : tr('確認', '<div class="opts"><label><input type="checkbox" id="fOk">我已閱讀上述告知，以上內容屬實</label></div>')) + (imp ? '' : SIGROW));
     var box = $('#modApply');
-    var swap = A.list && A.list.canImport ? '<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><a class="btn ghost small" href="#/apply/' + (imp ? '' : 'import-') + kind + '">' + (imp ? '改為線上填寫' : '紙本匯入') + '</a></div>' : '';
+    var swap = A.list && A.list.canImport ? '<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><a class="btn ghost small" href="#/apply/' + (imp ? '' : 'import-') + kind + '">' + (imp ? '線上填寫' : '紙本匯入') + '</a></div>' : '';
     box.innerHTML = '<div class="card" style="max-width:900px;padding:12px">' + swap + '<table class="frm"><tbody>' + html + '</tbody></table>' +
       '<div class="btn-row sub-row"><button class="btn" id="fSend">' + (imp ? '匯入' : notice ? '送出通報' : '送出申訴') + '</button></div></div>';
     var val = function (id) { var e = $('#' + id, box); return e ? e.value.trim() : ''; };
     var rv = function (n) { var e = $('input[name=' + n + ']:checked', box); return e ? e.value : ''; };
     var cv = function (n) { return $$('input[name=' + n + ']:checked', box).map(function (e) { return e.value; }); };
+    if ($('#fNo', box)) $$('input[name=fType]', box).forEach(function (r) { r.addEventListener('change', function () { $('#fNo', box).placeholder = noEx(rv('fType') === 'harass' ? 'SH' : 'BL'); }); });
     if ($('#fTellerW', box)) $$('input[name=fHow]', box).forEach(function (r) { r.onchange = function () { $('#fTellerW', box).hidden = rv('fHow') !== 'told'; }; });
     if ($('#fWillW', box)) $$('input[name=fWill]', box).forEach(function (r) { r.onchange = function () { $('#fWillW', box).hidden = rv('fWill') !== 'other'; }; });
     // 附件、紙本掃描檔：上傳到不公開的雲端資料夾
@@ -280,7 +283,7 @@
       if (imp) {
         // 紙本掃描檔自動成為附件之一
         data.files = files.concat(paper.filter(function (x) { return !files.some(function (y) { return y.id === x.id; }); })).slice(0, 10);
-        var p = { kind: kind, staffId: val('fWho'), received: val('fRecv'), method: rv('fMethod'), to: rv('fTo'), data: data, paper: paper };
+        var p = { kind: kind, no: val('fNo'), staffId: val('fWho'), received: val('fRecv'), method: rv('fMethod'), to: rv('fTo'), data: data, paper: paper };
         if (!p.staffId) return BM.toast(notice ? '請選擇通報人' : '請選擇申訴人', true);
         if (!p.received) return BM.toast('請選擇紙本收件日', true);
         if (!paper.length) return BM.toast('請上傳紙本掃描檔', true);

@@ -351,7 +351,10 @@
       var data = JSON.parse(JSON.stringify(d.data || {})); data.confirm = true;
       var prefix = kind === 'notice' ? 'KN' : data.type === 'harass' ? 'SH' : 'BL', at = d.received + 'T00:00:00';
       var n = CASES.filter(function (c) { return c.no.indexOf(prefix) === 0; }).length + 1;
-      var c = { id: 'case' + (++caseSeq), no: prefix + '-' + today().slice(0, 4) + '-' + ('0' + n).slice(-2) + '（測試）', kind: kind, en: d.staffId, staffId: d.staffId, to: to, data: data,
+      var own = String(d.no || '').normalize('NFKC').trim().toUpperCase();
+      if (own && !/^[A-Z0-9\u4e00-\u9fff]+(-[A-Z0-9\u4e00-\u9fff]+)*$/.test(own)) return fail('單號只能用中文、英文、數字和「-」');
+      if (own && CASES.some(function (x) { return x.no.replace('（測試）', '') === own; })) return fail('單號 ' + own + ' 已經用過，請換一個');
+      var c = { id: 'case' + (++caseSeq), no: (own || prefix + '-' + today().slice(0, 4) + '-' + ('0' + n).slice(-2)) + '（測試）', kind: kind, en: d.staffId, staffId: d.staffId, to: to, data: data,
         status: kind === 'notice' ? 'received' : 'submitted', history: [{ t: stamp(), who: s.en, act: 'submit', note: '紙本匯入（收件日 ' + d.received.replace(/-/g, '/') + '）' }], createdAt: at };
       if (kind === 'notice') c.history.push({ t: at, who: s.en, act: 'receive', note: '紙本' });
       var f = CaseCore.flow(c);

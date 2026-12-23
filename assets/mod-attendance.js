@@ -494,6 +494,8 @@
   function afterSave(res) {
     BM.toast(res.status === 'approved' ? '已送出並生效' : '已送出');
     S.edit = null; S.prefill = null;
+    var mine = BM.cached(key('reqs')); // 先把這一張放進暫存，清單和加班預設時間馬上是新的
+    if (mine && res.id) BM.cache(key('reqs'), [res].concat(mine.filter(function (x) { return x.id !== res.id; })));
     refreshAfter(S.ym);
     renderApply($('#attBody'));
   }
@@ -588,7 +590,27 @@
     });
   }
 
-  // 加班：選日期後帶出當天打卡，預設從應下班時間到下班卡
+  // 加班預設的時間：上班滿 9 小時之後（休假日、二階段從上班卡）到下班卡，扣掉已經申請過的（審核中也算）；沒有剩就回傳 null
+  function otLeft(date, seg, day, reqs, skipId) {
+    var p = seg ? (day && day.seg2) || {} : day || {};
+    if (!p.inTime || !p.outTime) return null;
+    var live = reqs.filter(function (r) { return r.id !== skipId && (r.status === 'approved' || r.status === 'pending'); });
+    var of = function (type) { return live.filter(function (r) { return r.type === type; }).map(function (r) { return r.pendingData || r.data; }); };
+    var from = ATT.toMin(p.inTime), to = ATT.toMin(p.outTime) + (p.next ? 1440 : 0);
+    if (!seg && day.workday) {
+      // 當天有請假：照系統算好的應下班時間
+      var lv = of('leave').some(function (x) { return x.fromDate <= date && x.toDate >= date; });
+      from = Math.max(ATT.toMin(day.expectedOut), lv ? 0 : from + ATT.RULE.workSpan);
+    }
+    of('ot').filter(function (x) { return x.date === date; }).map(function (x) {
+      return [ATT.toMin(x.from) + (x.fromNext ? 1440 : 0), ATT.toMin(x.to) + (x.toNext ? 1440 : 0)];
+    }).sort(function (a, b) { return a[0] - b[0]; }).forEach(function (x) {
+      if (x[1] <= from || x[0] >= to) return;
+      if (x[0] <= from) from = x[1]; else to = x[0];
+    });
+    return from < to ? [ATT.fmtMin(from % 1440), ATT.fmtMin(to % 1440)] : null;
+  }
+  // 加班：選日期後帶出當天打卡和預設時間
   function otForm(el) {
     var d = S.edit ? (S.edit.pendingData || S.edit.data) : { date: BM.today(), comp: true };
     var seg = d.seg === '2' ? '2' : '';
@@ -605,7 +627,12 @@
     $$('[data-comp]', el).forEach(function (b) {
       b.onclick = function () { comp = b.dataset.comp === '1'; $$('[data-comp]', el).forEach(function (x) { x.classList.toggle('on', x === b); }); };
     });
-    var day = null;
+    var day = null, auto = null, seen = {}; // auto：上次自動帶入的時間（自己改過就不再動）
+    var fillTime = function () {
+      var t = otLeft($('#otDate', el).value, seg, day, BM.cached(key('reqs')) || [], S.edit ? S.edit.id : '') || ['', ''];
+      $('#otFrom', el).value = t[0]; $('#otTo', el).value = t[1];
+      auto = t.join();
+    };
     var calc = function () {
       var a = ATT.toMin($('#otFrom', el).value), b2 = ATT.toMin($('#otTo', el).value);
       // 二階段：比上班卡早的時間＝翌日
@@ -622,21 +649,26 @@
       var date = $('#otDate', el).value;
       if (!date) return;
       var ym = date.slice(0, 7), k = key('m_me_' + ym);
-      var m = BM.cached(k) || await api('attMonth', { ym: ym }, { silent: true });
-      BM.cache(k, m);
+      var get = function () { return BM.api('attMonth', { token: token(), ym: ym, staffId: '' }); };
+      var m = BM.cached(k), old = !!m, mine = BM.cached(key('reqs')) ? null : api('attMyReqs', {}, { silent: true });
+      if (!m) { m = await BM.run(get, { silent: true }); BM.cache(k, m); }
+      if (mine) BM.cache(key('reqs'), await mine);
+      if (!el.isConnected || $('#otDate', el).value !== date) return; // 等資料時又換了日期
+      // 先用暫存的打卡，背景抓一次最新的（剛打完下班卡就來申請）
+      if (old && !seen[ym]) BM.refresh(k, get).then(function () { if (el.isConnected && $('#otDate', el).value.slice(0, 7) === ym) loadDay(false).then(S.otSync); }, function () { });
+      seen[ym] = true;
       day = m.days.filter(function (x) { return x.date === date; })[0] || null;
       var p = seg ? (day && day.seg2) || {} : day || {};
       $('#otPunch', el).textContent = p.inTime || p.outTime ? (p.inTime || '—') + ' → ' + (p.next ? '翌日 ' : '') + (p.outTime || '—') : '—';
-      if (fill) {
-        var has = !!p.outTime && (!seg || !!p.inTime);
-        if (has || seg || fill === 'seg') {
-          $('#otFrom', el).value = !has ? '' : seg || !day.workday ? p.inTime : day.expectedOut;
-          $('#otTo', el).value = has ? p.outTime : '';
-        }
-      }
+      if (fill) fillTime();
       calc();
     };
-    bindSeg(el, function (v) { seg = v; loadDay('seg'); });
+    // 申請紀錄或打卡更新了：還是自動帶入的時間就重算
+    S.otSync = function () {
+      if (!el.isConnected || !day || auto === null || [$('#otFrom', el).value, $('#otTo', el).value].join() !== auto) return;
+      fillTime(); calc();
+    };
+    bindSeg(el, function (v) { seg = v; loadDay(true); });
     $('#otDate', el).onchange = function () { loadDay(true); };
     $('#otFrom', el).onchange = calc; $('#otTo', el).onchange = calc;
     loadDay(!S.edit);
@@ -649,6 +681,7 @@
   function drawMine(list) {
     var box = $('#attMine');
     if (!box) return;
+    if (S.applyType === 'ot' && S.otSync) S.otSync();
     var mine = list.filter(function (r) { return r.type === S.applyType; }).slice(0, 50);
     box.innerHTML = mine.length ? '<div class="card">' + mine.map(reqRow).join('') + '</div>' : '<div class="card empty">—</div>';
     bindReqRows(box, mine);
