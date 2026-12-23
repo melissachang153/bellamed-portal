@@ -48,8 +48,23 @@ var ATT_MOCK = function (opts) {
     canExport: function (m) { return m.role === 'manager' || m.dept === '行政'; },
     adjust: function (id, y, k) { return ((DB.Adj || {})[id] || {})[y] && DB.Adj[id][y][k] || 0; },
     notify: function (toId, text) { if (opts.notify) opts.notify(toId, text); },
-    uid: function () { return 'm' + (++seq) + Date.now().toString(36); }
+    net: { on: function (m) { return netSt().on[m.region] === true; }, check: function (m, net) {
+      var code = netCode(net), st = netSt(), n = ATT.NET.find(st, code);
+      if (!code) return 'unknown';
+      if (!n) { ATT.NET.see(st, code, m.id, now().stamp, uid); netSave(st); return 'other'; }
+      n.last = now().date; netSave(st);
+      return '';
+    } },
+    uid: uid
   });
+  // 測試模式的公司網路：不連中繼服務，假裝連著「A」；要試別的，在主控台設 localStorage['bellamed.test.net']＝'B'（別的網路）或 'x'（查不到）
+  function uid() { return 'm' + (++seq) + Date.now().toString(36); }
+  function netSt() { return ATT.NET.fix(DB.Net); }
+  function netSave(st) { DB.Net = copy(st); persist(); }
+  function netCode(net) { return /^test:/.test(net || '') && net !== 'test:x' ? net : ''; }
+  BM.netToken = async function () { var v = 'A'; try { v = localStorage.getItem('bellamed.test.net') || 'A'; } catch (e) { } return 'test:' + v; };
+  function netAdmin(d) { var m = me(d); if (m.role !== 'admin') throw new Error('沒有權限'); return netSt(); }
+  function netView(d, st) { netSave(st); return ATT.NET.view(st, netCode(d.net), function (id) { var p = opts.people().filter(function (x) { return x.id === id; })[0]; return p ? p.en : ''; }); }
   function me(d) { var m = opts.me(d.token); if (!m) { var e = new Error('登入已失效，請重新登入'); e.auth = true; throw e; } return m; }
   function calView(y) {
     var c = svc && opts.cal(y) || { days: {}, overrides: [] };
@@ -59,7 +74,7 @@ var ATT_MOCK = function (opts) {
     service: svc,
     handlers: {
       attToday: function (d) { return svc.today(me(d)); },
-      attPunch: function (d) { return svc.punch(me(d), d.kind, !!d.overwrite, String(d.date || ''), { seg: String(d.seg || ''), wifi: d.wifi === true }); },
+      attPunch: function (d) { return svc.punch(me(d), d.kind, !!d.overwrite, String(d.date || ''), { seg: String(d.seg || ''), wifi: d.wifi === true, net: d.net }); },
       attMonth: function (d) {
         var m = me(d);
         var r = String(d.staffId) === 'all' ? svc.monthAll(m, String(d.ym || '')) : svc.month(m, String(d.ym || ''), String(d.staffId || ''));
@@ -100,6 +115,15 @@ var ATT_MOCK = function (opts) {
       },
       attCancel: function (d) { return svc.cancel(me(d), String(d.id || '')); },
       attMyReqs: function (d) { return svc.myRequests(me(d)); },
+      attNetGet: function (d) { var st = netAdmin(d); ATT.NET.prune(st, now().date); return netView(d, st); },
+      attNetAdd: function (d) {
+        var st = netAdmin(d), x = d.seen ? st.seen.filter(function (y) { return y.id === d.seen; })[0] : null;
+        if (d.seen && !x) throw new Error('這個網路已經處理過了');
+        ATT.NET.add(st, x ? x.code : netCode(d.net), String(d.region || ''), now().stamp, uid);
+        return netView(d, st);
+      },
+      attNetRemove: function (d) { var st = netAdmin(d); st.nets = st.nets.filter(function (n) { return n.id !== d.id; }); return netView(d, ATT.NET.fix(st)); },
+      attNetOn: function (d) { var st = netAdmin(d); ATT.NET.turn(st, String(d.region || ''), d.on === true); return netView(d, ATT.NET.fix(st)); },
       attReview: function (d) { return svc.review(me(d)); },
       attDecide: function (d) { return svc.decide(me(d), String(d.id || ''), !!d.approve, d.note); },
       attCalendar: function (d) { return calView(String(d.year || now().date.slice(0, 4))); },

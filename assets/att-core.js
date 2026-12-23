@@ -55,6 +55,8 @@ var ATT = (function () {
     var wd = weekday(date);
     return { workday: wd !== 0 && wd !== 6, name: '' };
   }
+  // 打卡的 WiFi 標記：'OK'＝系統確認過是公司網路、true＝以前自己勾的（沒檢查）、false＝沒有
+  function wifiOf(p) { return p && p.wifi === 'OK' ? 'OK' : bool(p && p.wifi); }
   function bool(v) { return v === true || String(v).toUpperCase() === 'TRUE'; }
 
   // ---------------- 一天的出勤狀態 ----------------
@@ -97,7 +99,7 @@ var ATT = (function () {
     var open = pin && !pout && (date === now.date || (date === addDays(now.date, -1) && now.time < RULE.segEnd));
     return {
       inTime: pin ? pin.time.slice(0, 5) : '', outTime: pout ? pout.time.slice(0, 5) : '', next: !!(pin && pout && pout.time < pin.time),
-      inFix: !!(pin && pin.source === 'fix'), outFix: !!(pout && pout.source === 'fix'), inWifi: bool(pin && pin.wifi), outWifi: bool(pout && pout.wifi),
+      inFix: !!(pin && pin.source === 'fix'), outFix: !!(pout && pout.source === 'fix'), inWifi: wifiOf(pin), outWifi: wifiOf(pout),
       status: pin && pout ? 'ok' : open ? 'working' : 'abnormal'
     };
   }
@@ -111,7 +113,7 @@ var ATT = (function () {
     var d = {
       date: date, workday: info.workday, holiday: info.name || '', inTime: inT.slice(0, 5), outTime: outT.slice(0, 5),
       inFix: !!(pin && pin.source === 'fix'), outFix: !!(pout && pout.source === 'fix'),
-      inWifi: bool(pin && pin.wifi), outWifi: bool(pout && pout.wifi),
+      inWifi: wifiOf(pin), outWifi: wifiOf(pout),
       expectedOut: fmtMin(exp), status: 'ok', reasons: [], missingIn: false, missingOut: false, leaveMin: 0
     };
     if (!info.workday) { d.status = 'off'; return d; }
@@ -658,13 +660,16 @@ var ATT = (function () {
       return reqView(cur, me);
     }
 
+    // 這個人的地區有沒有開「檢查公司網路」（北中南各自開關）
+    function netOn(me) { return !!(env.net && env.net.on(me)); }
+
     return {
       leaveTypes: function () { return { types: LEAVE_TYPES, funeral: FUNERAL }; },
       // 首頁：今天的狀態
       today: function (me) {
         var now = env.now();
         var d = openSeg2(me, now) || dayOf(me, now.date, now); // 二階段過了午夜還沒下班：先留在開始那一天
-        return { now: now.time.slice(0, 5), day: d, next: d.inTime ? 'out' : 'in' };
+        return { now: now.time.slice(0, 5), day: d, next: d.inTime ? 'out' : 'in', netOn: netOn(me) };
       },
       // 打卡提醒：今天要不要提醒（放假、到職前、已經打過這張卡、那段時間在請假 → 不提醒）
       shouldRemind: function (p, kind, now) {
@@ -679,7 +684,9 @@ var ATT = (function () {
       // 打卡：今天已經有同一種卡時，先回傳 needConfirm，使用者確認後帶 overwrite 再送一次（舊的作廢）
       // 防誤打：date＝畫面上卡片的日期，不是今天（畫面還停在昨天）就不打卡，回傳 stale＋今天的資料讓畫面更新；
       // 早上 5:00–12:00 今天還沒有上班卡卻送來下班卡，當成上班卡（凌晨 5 點前的下班卡照舊，跨夜加班不受影響）
-      // opts.seg＝'2' 打二階段（第一段下班後才能打）；opts.wifi 打卡時有勾 WiFi（只做標記）。
+      // opts.seg＝'2' 打二階段（第一段下班後才能打）；opts.wifi 打卡時有勾 WiFi；opts.net＝中繼服務的簽章。
+      // 有開「檢查公司網路」又勾 WiFi：不是公司網路（other）或查不到（unknown）就不打卡，回傳 blocked。
+      // 舊網頁不會送 net：照以前的方式打卡，只記成「自己勾的」；net＝'skip'（網頁不知道已經開了）→ needNet，請網頁查了再送
       // 二階段過了午夜、清晨 5:00 前打下班：記在開始那一天
       punch: function (me, kind, overwrite, date, opts) {
         opts = opts || {};
@@ -702,6 +709,13 @@ var ATT = (function () {
           if (s2 && (s2.outTime || s2.inFix)) return stale();
           drop = !!s2;
         }
+        var wifi = opts.wifi ? 'TRUE' : '';
+        if (wifi && opts.net !== undefined && netOn(me)) {
+          if (opts.net === 'skip') return { needNet: true };
+          var why = env.net.check(me, String(opts.net || ''));
+          if (why) return { blocked: why === 'other' ? 'other' : 'unknown' };
+          wifi = 'OK';
+        }
         var label = (seg2 ? '二階段' : '') + KIND_LABEL[kind];
         var all = punchesOf(me.id, day, day);
         var prev = all.filter(function (x) { return x.kind === kind && isSeg2(x) === seg2; });
@@ -714,7 +728,7 @@ var ATT = (function () {
           x.voided = 'TRUE'; x.voidedAt = now.stamp; x.voidReason = '覆蓋'; store.update('Punches', x);
         });
         store.insert('Punches', { id: env.uid(), staffId: me.id, date: day, time: now.time, kind: kind, source: 'punch', reqId: '', voided: '', createdAt: now.stamp,
-          seg: seg2 ? '2' : '', wifi: opts.wifi ? 'TRUE' : '' });
+          seg: seg2 ? '2' : '', wifi: wifi });
         env.audit(me.en, label + '打卡' + (prevEff ? '（覆蓋 ' + prevEff.time.slice(0, 5) + '）' : ''), day + ' ' + now.time);
         var t = this.today(me);
         t.done = { kind: kind, seg: seg2 ? '2' : '', label: label, time: hm, replaced: prevEff ? prevEff.time.slice(0, 5) : '' };
@@ -907,7 +921,58 @@ var ATT = (function () {
     };
   }
 
-  return {
+  // ======================= 公司網路 =======================
+  // on＝{ 北: true, … }：那一區的人勾 WiFi 要不要檢查；檢查時，任何一區加入的網路都算公司網路
+  // st＝{ on, nets: [{ id, code, region, at, last }], seen: [{ id, code, at, who: [員編] }] }；code 是中繼服務給的亂碼，不是 IP
+  var NET = {
+    regions: ['北', '中', '南'], keep: 7, max: 20, maxSeen: 15,
+    // 一區的網路都移除了，那一區就自動關掉
+    fix: function (st) {
+      st = st || {};
+      var o = { on: {}, nets: st.nets || [], seen: st.seen || [] };
+      NET.regions.forEach(function (g) { if (st.on && st.on[g] === true && NET.has(o, g)) o.on[g] = true; });
+      return o;
+    },
+    has: function (st, region) { return st.nets.some(function (n) { return n.region === region; }); },
+    turn: function (st, region, on) {
+      if (NET.regions.indexOf(region) < 0) throw new Error('請選擇地點');
+      if (on && !NET.has(st, region)) throw new Error('請先加入' + region + '區的網路');
+      st.on[region] = on;
+    },
+    find: function (st, code) { return code ? st.nets.filter(function (n) { return n.code === code; })[0] || null : null; },
+    prune: function (st, today) { var min = addDays(today, -NET.keep); st.seen = st.seen.filter(function (x) { return x.at.slice(0, 10) > min; }); },
+    // 沒認出的網路：被擋的那次才記，同一個網路只留一筆
+    see: function (st, code, staffId, stamp, uid) {
+      NET.prune(st, stamp.slice(0, 10));
+      var x = st.seen.filter(function (y) { return y.code === code; })[0];
+      if (!x) { x = { id: uid(), code: code, who: [] }; st.seen.push(x); }
+      x.at = stamp;
+      if (x.who.indexOf(staffId) < 0) x.who = x.who.concat(staffId).slice(-5);
+      st.seen.sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+      st.seen = st.seen.slice(0, NET.maxSeen);
+    },
+    // 加入：已經有的不會多一筆
+    add: function (st, code, region, stamp, uid) {
+      if (NET.regions.indexOf(region) < 0) throw new Error('請選擇地點');
+      if (!code) throw new Error('查不到網路，請再試一次');
+      var had = NET.find(st, code);
+      if (!had) {
+        if (st.nets.length >= NET.max) throw new Error('公司網路最多 ' + NET.max + ' 個，請先移除不用的');
+        st.nets.push({ id: uid(), code: code, region: region, at: stamp.slice(0, 10), last: '' });
+      }
+      st.seen = st.seen.filter(function (x) { return x.code !== code; });
+      return !had;
+    },
+    // 給設定頁看的：不含亂碼；cur＝HR 現在的網路（'' 查不到）
+    view: function (st, cur, nameOf) {
+      var n = NET.find(st, cur);
+      return { on: st.on, cur: !cur ? 'unknown' : n ? 'in' : 'out', curRegion: n ? n.region : '',
+        nets: st.nets.map(function (x) { return { id: x.id, region: x.region, at: x.at, last: x.last }; }),
+        seen: st.seen.map(function (x) { return { id: x.id, at: x.at.slice(0, 16), who: x.who.map(nameOf).filter(Boolean) }; }) };
+    }
+  };
+
+  return { NET: NET,
     RULE: RULE, FLOWS: FLOWS, KIND_LABEL: KIND_LABEL, TYPE_LABEL: TYPE_LABEL, STAGE_LABEL: STAGE_LABEL, LEAVE_TYPES: LEAVE_TYPES, FUNERAL: FUNERAL,
     toMin: toMin, fmtMin: fmtMin, fmtDur: fmtDur, fmtDays: fmtDays, addDays: addDays, weekday: weekday, monthDays: monthDays,
     expectedOut: expectedOut, dayInfo: dayInfo, buildDay: buildDay, effective: effective, annualMinutes: annualMinutes, leaveMinutes: leaveMinutes, eventWindow: eventWindowOf,

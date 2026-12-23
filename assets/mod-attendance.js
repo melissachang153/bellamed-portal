@@ -39,6 +39,21 @@
   // WiFi、二階段兩個勾選：手動勾的先記著（背景更新畫面不會跑掉），打完卡就回到預設
   var PICK = {}, CARD = null;
   var WIFI = '<svg class="wf" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" role="img" aria-label="WiFi"><path d="M2 9a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 16.8a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg>';
+  var WIFI_OLD = WIFI.replace('class="wf"', 'class="wf old"').replace('aria-label="WiFi"', 'aria-label="自己勾的 WiFi"');
+  // 'OK'＝確認過是公司網路；true＝以前自己勾的（灰色）
+  function wfIcon(w) { return w === 'OK' ? WIFI : w ? WIFI_OLD : ''; }
+  // 問中繼服務現在連的是哪個網路，拿到簽章（內容是亂碼，由後端判斷）；2 秒沒回應或失敗＝查不到，回傳 ''
+  async function netToken() {
+    if (BM.netToken) return BM.netToken(); // 測試模式
+    var url = (window.BELLAMED_CONFIG || {}).netUrl, ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, 2000);
+    try {
+      if (!url) return '';
+      var h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('net|' + token())));
+      var who = Array.from(h).map(function (x) { return x.toString(16).padStart(2, '0'); }).join('');
+      var r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: who, signal: ctl.signal, cache: 'no-store', credentials: 'omit' });
+      return r.ok ? (await r.text()).trim() : '';
+    } catch (e) { return ''; } finally { clearTimeout(timer); }
+  }
   function hasSeg2(d) { return !!(d.seg2 && (d.seg2.inTime || d.seg2.outTime)); }
   // 二階段過了午夜還沒打下班：清晨 5:00 前卡片留在開始那一天
   function carryOver(d) {
@@ -48,23 +63,23 @@
     CARD = { t: t, opts: opts };
     var d = t.day, today = BM.today(), carry = carryOver(d), old = d.date !== today && !carry;
     if (old) d = { date: today, inTime: '', outTime: '' };
-    if (PICK.date !== d.date) PICK = { date: d.date };
+    if (PICK.date !== d.date) PICK = { date: d.date, wifi: PICK.wifi }; // WiFi 自己勾過或取消過的，留到打完卡
     var s2 = hasSeg2(d) ? d.seg2 : null;
     // 二階段打完（或過了午夜）就固定勾著；第一段還沒下班不能勾
     var lock = !!s2 && (carry || !!s2.outTime || s2.inFix), can = !!s2 || !!d.outTime;
     var two = can && (lock || (PICK.two === undefined ? !!s2 : PICK.two));
     var wifi = PICK.wifi === undefined ? !!(BM.store('remind') || {}).wifiOn : PICK.wifi;
     var next = two ? (s2 && s2.inTime ? 'out' : 'in') : !d.inTime ? 'in' : 'out';
-    var tile = function (label, v, w) { return '<div class="' + (v ? 'has' : '') + '"><span>' + label + '</span><b>' + (v || '--:--') + (v && w ? WIFI : '') + '</b></div>'; };
+    var tile = function (label, v, w) { return '<div class="' + (v ? 'has' : '') + '"><span>' + label + '</span><b>' + (v || '--:--') + (v ? wfIcon(w) : '') + '</b></div>'; };
     var pick = function (k, label, on, dis) {
       return '<label class="chk' + (on ? ' on' : '') + (dis ? ' dis' : '') + '"><input type="checkbox" data-pick="' + k + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '>' + label + '</label>';
     };
     return '<div class="hc-title">' + BM.icon('attendance') + '今日出勤<small class="pc-date">' + md(d.date) + '（' + wd(d.date) + '）</small>' +
       (opts && opts.link ? '<a class="small hc-all" href="#/attendance/detail">出勤明細 ›</a>' : '') + '</div>' +
       '<div class="pc-tiles">' + tile('上班', d.inTime, d.inWifi) + tile('下班', d.outTime, d.outWifi) + '</div>' +
-      (two || s2 ? '<div class="pc-tiles">' + tile('二階段上班', s2 && s2.inTime, s2 && s2.inWifi) + tile('二階段下班', s2 && s2.outTime, s2 && s2.outWifi) + '</div>' : '') +
-      '<div class="pc-opts">' + pick('wifi', 'WiFi', wifi, old) + pick('two', '二階段', two, old || lock || !can) + '</div>' +
-      '<button type="button" class="pc-btn ' + next + '" data-punch="' + next + '" data-date="' + esc(d.date) + '"' + (carry ? ' data-carry="1"' : '') + (old ? ' disabled' : '') + '>打卡<small id="attClock">' + esc(old ? tpeNow() : t.now) + '</small></button>';
+      (two || s2 ? '<div class="pc-seg">二階段</div><div class="pc-tiles">' + tile('上班', s2 && s2.inTime, s2 && s2.inWifi) + tile('下班', s2 && s2.outTime, s2 && s2.outWifi) + '</div>' : '') +
+      '<div class="pc-go"><div class="pc-opts">' + pick('wifi', 'WiFi', wifi, old) + pick('two', '二階段', two, old || lock || !can) + '</div>' +
+      '<button type="button" class="pc-btn ' + next + '" data-punch="' + next + '" data-date="' + esc(d.date) + '"' + (carry ? ' data-carry="1"' : '') + (old ? ' disabled' : '') + '>打卡<small id="attClock">' + esc(old ? tpeNow() : t.now) + '</small></button></div>';
   }
   function punchButton() { return ''; }
   var punchAfter = null;
@@ -105,18 +120,34 @@
   }
   // 防誤打：卡片還是昨天（背景還沒更新）就先不打，抓今天的資料更新畫面，請使用者再按一次
   async function doPunch(kind, after, date, root) {
-    var stale = function (t) { PICK = {}; BM.toast('畫面已更新，請再按一次'); if (after) after(t); };
+    var stale = function (t) { PICK = { wifi: PICK.wifi }; BM.toast('畫面已更新，請再按一次'); if (after) after(t); };
     var on = function (k) { var c = root && $('[data-pick="' + k + '"]', root); return !!(c && c.checked); };
     var btn = root && $('[data-punch]', root);
     var carry = !!(btn && btn.dataset.carry) && tpeNow() < ATT.RULE.segEnd;
     if (date && date !== BM.today() && !carry) return stale(await api('attToday', {}));
     var data = { kind: kind, date: date || '', seg: on('two') ? '2' : '', wifi: on('wifi') };
-    var t = await api('attPunch', data);
+    // 有勾 WiFi 才查網路，而且是按下打卡才查；後端說不是公司網路或查不到，就沒有打卡
+    var netOn = !!(CARD && CARD.t.netOn);
+    var send = function (d) {
+      return BM.run(async function () {
+        var go = async function (net) { return BM.api('attPunch', Object.assign({ token: token() }, d, d.wifi ? { net: net } : {})); };
+        var r = await go(!d.wifi ? '' : netOn ? await netToken() : 'skip');
+        if (r.needNet) { netOn = true; r = await go(await netToken()); }
+        return r;
+      });
+    };
+    var blocked = function (t) {
+      PICK.wifi = true; // 不自動取消，由本人自己取消
+      return BM.notice('打卡失敗', (t.blocked === 'other' ? '不是公司網路。' : '查不到網路。') + '\n請取消勾選 WiFi 繼續。', { tone: 'warn' });
+    };
+    var t = await send(data);
+    if (t.blocked) return blocked(t);
     if (t.stale) return stale(t);
     if (t.needConfirm) {
       var ok = await BM.ask('要覆蓋今天的' + t.kindLabel + '卡嗎？\n今天已在 ' + t.prev + ' 打過' + t.kindLabel + '卡' + (t.dropSeg2 ? '\n二階段上班 ' + t.dropSeg2 + ' 會一起取消' : ''), { ok: '確定覆蓋' });
       if (!ok) return;
-      t = await api('attPunch', Object.assign({}, data, { kind: t.kind, overwrite: true }));
+      t = await send(Object.assign({}, data, { kind: t.kind, overwrite: true }));
+      if (t.blocked) return blocked(t);
       if (t.stale) return stale(t);
     }
     PICK = {};
@@ -194,7 +225,7 @@
     });
     return p;
   }
-  function tw(t, w) { return tm(t) + (t && w ? WIFI : ''); }
+  function tw(t, w) { return tm(t) + (t ? wfIcon(w) : ''); }
   // 二階段的狀態欄：審核中／異常（＋補登）／已補登
   function st2Cell(d, mine) {
     var x = d.seg2;
@@ -325,7 +356,11 @@
       }
       // 依姓名、日期排序
       list.sort(function (a, b) { return a.staff.localeCompare(b.staff) || a.date.localeCompare(b.date); });
-      var rows = [], wf = function (d) { return d.inWifi && d.outWifi ? '上、下班' : d.inWifi ? '上班' : d.outWifi ? '下班' : ''; }; // 哪一張卡是 WiFi 打的
+      var rows = [], own = '（自己勾）'; // WiFi 欄：哪一張卡是 WiFi 打的；沒檢查過的加註「自己勾」
+      var wf = function (d) {
+        var a = d.inWifi, b = d.outWifi, tag = function (w) { return w === 'OK' ? '' : own; };
+        return a && b ? (a === b ? '上、下班' + tag(a) : '上班' + tag(a) + '、下班' + tag(b)) : a ? '上班' + tag(a) : b ? '下班' + tag(b) : '';
+      };
       list.forEach(function (x) {
         rows.push([x.staff, x.date, wd(x.date), x.inTime + (x.inFix ? '（補登）' : ''), x.outTime + (x.outFix ? '（補登）' : ''), wf(x), noteText(x)]);
         var y = x.seg2;
@@ -710,11 +745,76 @@
   // ======================= 出勤設定（HR）：工作日曆、假別額度 =======================
   function renderSettings(body) {
     S.setSeg = S.setSeg || 'cal';
-    body.innerHTML = BM.tabs([['cal', '工作日曆'], ['quota', '休假額度']], S.setSeg, 'seg') + '<div id="setBody" class="bk-panel"></div>';
+    body.innerHTML = BM.tabs([['cal', '工作日曆'], ['quota', '休假額度'], ['net', '公司網路']], S.setSeg, 'seg') + '<div id="setBody" class="bk-panel"></div>';
     $$('[data-seg]', body).forEach(function (b) { b.onclick = function () { S.setSeg = b.dataset.seg; renderSettings(body); }; });
     if (S.setSeg === 'quota') return renderQuota($('#setBody', body));
+    if (S.setSeg === 'net') return renderNet($('#setBody', body));
     return renderCalendar($('#setBody', body));
   }
+  // 公司網路：HR 連上公司 WiFi，按一下就加入；畫面和後端都沒有 IP，只有亂碼
+  var NW_REGION = { '北': '北區', '中': '中區', '南': '南區' };
+  function nwSeg(cur) {
+    return '<div class="att-seg">' + ATT.NET.regions.map(function (r) { return '<button type="button" data-nr="' + r + '" class="' + (r === cur ? 'on' : '') + '">' + NW_REGION[r] + '</button>'; }).join('') + '</div>';
+  }
+  async function renderNet(el) {
+    if (!el.firstChild) el.innerHTML = BM.skel();
+    var r = await netApi('attNetGet', {}, { silent: true, report: true });
+    if (alive() && el.isConnected) drawNet(el, r);
+  }
+  function netApi(action, data, opts) {
+    return BM.run(async function () { return BM.api(action, Object.assign({ token: token(), net: await netToken() }, data)); }, opts);
+  }
+  function drawNet(el, r) {
+    var st = S.nwRegion || String(S.me.region || '').charAt(0);
+    S.nwRegion = ATT.NET.regions.indexOf(st) >= 0 ? st : '北';
+    var chip = r.cur === 'in' ? '<span class="net y">' + WIFI + '已加入・' + NW_REGION[r.curRegion] + '</span>' : '<span class="net">' + (r.cur === 'out' ? '還沒加入' : '查不到') + '</span>';
+    el.innerHTML = '<div class="card"><div class="nw-now"><b>目前的網路</b>' + chip + '<button type="button" class="btn ghost small" id="nwRe">↻ 重查</button></div>' +
+      (r.cur === 'out' ? '<div class="nw-add">' + nwSeg(S.nwRegion) + '<button type="button" class="btn" id="nwAdd">加入目前的網路</button></div>' : '') + '</div>' +
+      '<div class="card"><p class="nw-h">檢查公司網路</p>' + ATT.NET.regions.map(function (g) {
+        var ns = r.nets.filter(function (n) { return n.region === g; }), on = !!r.on[g];
+        return '<div class="nw-reg"><div class="nw-sw"><b>' + NW_REGION[g] + '</b><button type="button" class="sw' + (on ? ' on' : '') + '" data-no="' + g + '" role="switch" aria-checked="' + on + '" aria-label="' + NW_REGION[g] + '檢查公司網路"' + (ns.length ? '' : ' disabled') + '></button></div>' +
+          (ns.map(function (n) {
+            return '<div class="nw-row"><div class="grow"><small>' + md(n.at) + ' 加入，最近打卡 ' + (n.last ? md(n.last) : '—') + '</small></div><button type="button" class="btn ghost small" data-nx="' + esc(n.id) + '">移除</button></div>';
+          }).join('') || '<div class="nw-row"><small>還沒加入</small></div>') + '</div>';
+      }).join('') + '</div>' +
+      (r.seen.length ? '<div class="card"><p class="nw-h">沒認出的網路</p>' + r.seen.map(function (x) {
+        return '<div class="nw-row"><div class="grow">' + md(x.at.slice(0, 10)) + ' ' + esc(x.at.slice(11, 16)) + '<small>' + esc(x.who.join('、')) + '</small></div><button type="button" class="btn small" data-ns="' + esc(x.id) + '">加入</button></div>';
+      }).join('') + '</div>' : '');
+    var act = async function (action, data, ok) {
+      var n = await netApi(action, data);
+      if (ok) BM.toast(ok);
+      if (el.isConnected) drawNet(el, n);
+    };
+    var regionBind = function (root) {
+      $$('[data-nr]', root).forEach(function (b) { b.onclick = function () { S.nwRegion = b.dataset.nr; $$('[data-nr]', root).forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
+    };
+    regionBind(el);
+    $$('[data-no]', el).forEach(function (b) {
+      b.onclick = function () { var g = b.dataset.no; return act('attNetOn', { region: g, on: !r.on[g] }, NW_REGION[g] + (r.on[g] ? '已關閉' : '已開啟')); };
+    });
+    $('#nwRe', el).onclick = function () { return act('attNetGet', {}); };
+    if ($('#nwAdd', el)) $('#nwAdd', el).onclick = function () { return act('attNetAdd', { region: S.nwRegion }, '已加入'); };
+    $$('[data-nx]', el).forEach(function (b) {
+      b.onclick = async function () {
+        var x = r.nets.filter(function (n) { return n.id === b.dataset.nx; })[0], g = x.region;
+        var last = r.nets.filter(function (n) { return n.region === g; }).length === 1;
+        var any = ATT.NET.regions.some(function (k) { return r.on[k] && !(last && k === g); });
+        if (await BM.ask('移除這個公司網路嗎？' + (last && r.on[g] ? '\n' + NW_REGION[g] + '會關閉檢查' : '') + (any ? '\n連這個網路的人勾 WiFi 會不能打卡' : ''), { ok: '移除' })) await act('attNetRemove', { id: x.id }, '已移除');
+      };
+    });
+    $$('[data-ns]', el).forEach(function (b) {
+      b.onclick = function () {
+        var m = BM.modal('<h2>加入公司網路</h2><label class="f">地點</label>' + nwSeg(S.nwRegion) + '<div class="btn-row sub-row"><button type="button" class="btn" id="nsOk">加入</button></div>');
+        regionBind(m.el);
+        $('#nsOk', m.el).onclick = async function () { await act('attNetAdd', { seen: b.dataset.ns, region: S.nwRegion }, '已加入'); m.close(); };
+      };
+    });
+  }
+  // 換了 WiFi 再回到這一頁：自動重查
+  document.addEventListener('visibilitychange', function () {
+    var el = document.getElementById('setBody');
+    if (!document.hidden && el && S.tab === 'settings' && S.setSeg === 'net' && !document.querySelector('.modal-wrap')) renderNet(el).catch(function () { });
+  });
   // 假別額度：依人員（一個人的所有假）或依假別（一種假的所有人）
   function renderQuota(el) {
     S.qMode = S.qMode || 'person';

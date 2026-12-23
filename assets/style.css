@@ -643,7 +643,10 @@ button.nav-item { width: 100%; border: 0; background: none; font: inherit; color
 .home-att .hc-title { margin-bottom: 10px; }
 .pc-date { color: var(--muted); font-weight: 400; font-size: 14px; }
 .pc-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
-.pc-tiles > div { background: #f5f8f8; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; }
+.pc-tiles > div { background: #f5f8f8; border-radius: 12px; padding: 8px 10px; display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.pc-tiles > div > span { flex: none; }
+.pc-seg { font-size: 13px; color: var(--muted); font-weight: 600; margin: 0 0 4px 2px; }
+@media (max-width: 359px) { .pc-tiles > div { flex-direction: column; align-items: flex-start; gap: 0; } } /* 最窄的手機一列放不下，照舊上下排 */
 .pc-tiles span { font-size: 13px; color: var(--muted); }
 .pc-tiles b { font-size: 26px; font-variant-numeric: tabular-nums; color: #c2cccc; line-height: 1.3; }
 .pc-tiles .has b { color: var(--ink); }
@@ -1296,9 +1299,12 @@ td.ad-st .att-reason { display: block; }
 .fv.dark .fv-dl.ibtn { background: transparent; border-color: #555; color: #e6f3f3; }
 
 /* 打卡：WiFi／二階段勾選、明細的 WiFi 圖示與二階段那一行 */
-.pc-opts { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 10px; }
-.pc-opts .chk { margin: 0; padding: 3px 10px 3px 8px; font-size: 13px; gap: 5px; min-height: 0; border-radius: 99px; }
-.pc-opts .chk input { width: 14px; height: 14px; }
+/* 打卡：左邊 WiFi、二階段上下排，右邊打卡按鈕（約三分之二），一樣高 */
+.pc-go { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; }
+.pc-opts { display: flex; flex-direction: column; gap: 8px; }
+.pc-opts .chk { margin: 0; padding: 0 8px; font-size: 14px; gap: 6px; min-height: 40px; border-radius: 12px; white-space: nowrap; }
+.pc-opts .chk input { width: 17px; height: 17px; margin: 0; flex: none; }
+.pc-go .pc-btn { height: auto; min-height: 88px; }
 .wf { width: 12px; height: 12px; vertical-align: -1px; margin-left: 3px; color: var(--brand); }
 .pc-tiles b .wf { width: 17px; height: 17px; margin-left: 6px; }
 .att-day.v2 .ad-t { white-space: nowrap; }
@@ -1361,3 +1367,26 @@ td.ad-st .att-reason { display: block; }
   .st-fb .grow { flex-basis: calc(100% - 90px); }
   .st-fb-b { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
 }
+
+/* 最窄的手機（320px）：公告標題太長時不要把整頁撐寬 */
+.home-grid > * { min-width: 0; }
+/* 公司網路：灰色 WiFi＝以前自己勾的；出勤設定 › 公司網路 */
+.wf.old { color: #b3bcbc; }
+.net { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; border-radius: 99px; padding: 3px 11px; background: #eef0ef; color: var(--muted); }
+.net.y { background: var(--brand-2); color: var(--brand); }
+.net .wf { width: 14px; height: 14px; margin: 0; color: inherit; }
+.nw-sw { display: flex; align-items: center; justify-content: space-between; }
+.nw-sw .sw:disabled { opacity: .5; cursor: not-allowed; }
+.nw-now, .nw-add { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.nw-now .btn { margin-left: auto; }
+.nw-add { margin-top: 12px; }
+.nw-add .att-seg { flex: 0 1 240px; }
+.nw-h { font-size: 14px; color: var(--muted); font-weight: 700; margin: 0 0 4px; }
+.nw-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.nw-h + .nw-row { border-top: 0; }
+.nw-reg { padding: 14px 0 4px; border-top: 1px solid var(--line); }
+.nw-h + .nw-reg { border-top: 0; }
+.nw-reg .nw-sw { margin-bottom: 8px; }
+.nw-reg .nw-row { border-top: 0; padding: 6px 0; min-height: 44px; }
+.nw-row .grow { flex: 1; min-width: 0; }
+.nw-row small { display: block; color: var(--muted); font-size: 13px; }
