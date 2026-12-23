@@ -783,6 +783,10 @@ table.q-t tr.na td { color: var(--muted); }
 .frm .input { margin: 0; }
 .frm textarea.input { min-height: 110px; }
 .frm .notice-txt { font-size: 13px; line-height: 1.6; color: #33404a; }
+/* 申請與通報首頁：申請／通報書籤 */
+.ap-tabs { max-width: 760px; }
+.ap-tabs .bk-bar { border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.ap-tabs .bk-tabs button.on { background: var(--bg); }
 .case-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 760px; }
 .case-hist { font-size: 13px; color: var(--muted); border-left: 2px solid var(--line); margin: 12px 0 0 6px; padding-left: 14px; }
 .case-hist div { margin: 6px 0; white-space: pre-wrap; }
@@ -877,7 +881,9 @@ img.ava { display: block; border-radius: 50%; object-fit: cover; }
 .sg-prev img { max-width: 100%; max-height: 110px; }
 .ava25 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .ava25 .ava-pick { padding: 6px 0; font-size: 12px; }
-/* 打卡提醒 */
+/* 打卡設定 */
+.rm-row.rm-wifi { border-top: 0; padding-top: 4px; }
+.rm-sec { font-size: 13px; font-weight: 700; color: var(--muted); margin: 10px 0 4px; }
 .rm-dev { display: flex; align-items: center; gap: 10px; background: #f5f8f8; border-radius: 12px; padding: 10px 12px; margin: 4px 0 6px; min-height: 52px; }
 .rm-dev .t { flex: 1; }
 .rm-dev .ok { color: #2f7d3a; font-weight: 600; font-size: 14px; }
@@ -966,6 +972,13 @@ body.has-vdock { padding-bottom: calc(56vw + 130px); }
   .vdock { left: auto; right: 20px; bottom: 20px; width: 420px; border-radius: 16px; padding-bottom: 10px; }
   body.has-vdock { padding-bottom: 0; }
 }
+/* 首頁：即將舉行的醫學會合成一張卡片，一個活動一列 */
+.home-evs { margin: 12px 0 0; }
+.he-title { font-weight: 700; color: var(--brand); padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.home-ev { padding: 11px 0; border-top: 1px dashed var(--line); }
+.he-title + .home-ev { border-top: 0; }
+.home-ev:last-child { padding-bottom: 2px; }
+.home-ev:hover b { color: var(--brand); }
 @media (max-width: 959px) { .home-evs { display: none; } }
 .fx { color: #b45309; background: #fef3c7; border-color: #fcd34d; font-weight: 700; }
 
@@ -1281,3 +1294,70 @@ td.ad-st .att-reason { display: block; }
 .btn.ibtn.small svg { width: 18px; height: 18px; }
 .fv-dl.ibtn { width: 40px; min-height: 40px; border-radius: 10px; padding: 0; }
 .fv.dark .fv-dl.ibtn { background: transparent; border-color: #555; color: #e6f3f3; }
+
+/* 打卡：WiFi／二階段勾選、明細的 WiFi 圖示與二階段那一行 */
+.pc-opts { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 10px; }
+.pc-opts .chk { margin: 0; padding: 3px 10px 3px 8px; font-size: 13px; gap: 5px; min-height: 0; border-radius: 99px; }
+.pc-opts .chk input { width: 14px; height: 14px; }
+.wf { width: 12px; height: 12px; vertical-align: -1px; margin-left: 3px; color: var(--brand); }
+.pc-tiles b .wf { width: 17px; height: 17px; margin-left: 6px; }
+.att-day.v2 .ad-t { white-space: nowrap; }
+.att-day.v2.s1 { border-bottom: 0; padding-bottom: 3px; }
+.att-day.v2.s2 { padding-top: 3px; }
+.att-day.v2.s2 .ad-date { color: var(--muted); font-size: 12.5px; padding-left: 2px; }
+.att-all tr.s2 td:first-child { color: var(--muted); }
+.att-next { font-size: 13px; color: var(--muted); }
+@media (max-width: 520px) { .att-day.v2 { grid-template-columns: 84px 58px 58px 1fr; } }
+
+/* 醫學會：活動視窗、設定 */
+.ev-edit .rp-sec { box-shadow: none; }
+.ev-edit .ev-w2 { grid-column: span 2; }
+.ev-edit .date-range > div, .ev-edit .date-range .input { min-width: 0; }
+.ev-edit .rp-send .split .btn:first-child { min-width: 120px; }
+.ev-edit .rp-send .split .split-arr { min-width: 44px; }
+.ev-set .rp-sh::before { content: none !important; }
+.ev-set .rp-sh .r { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 14px; font-weight: 400; font-size: 13px; }
+.ev-set .year-chips .btn { min-width: 0; min-height: 0; border-color: var(--line); border-radius: 16px; color: var(--ink); line-height: 1.5; padding: 6px 14px; }
+.ev-set .rp-opts button { padding: 6px 14px; }
+.ev-err { color: var(--bad); font-size: 13px; margin-top: 4px; }
+@media (max-width: 700px) {
+  .ev-edit .ev-w2 { grid-column: auto; }
+  .ev-edit .rp-send .split { width: 100%; }
+  .ev-edit .rp-send .split .btn:first-child { flex: 1; }
+  .ev-edit .rp-send .split .split-arr { width: 44px; flex: none; }
+}
+
+/* 醫學會：活動報名、年份篩選 */
+.ev-top { display: flex; gap: 8px; align-items: flex-start; }
+.ev-top > .ev-open, .ev-top > .ev-name { flex: 1; min-width: 0; margin: 0; padding-top: 5px; }
+.ev-top > .small, .ev-top > .more-wrap { flex: none; }
+.ev-top > .small.muted { padding-top: 7px; }
+.ev-top .more-pop { top: 42px; }
+.ev-year { flex: none; }
+.ev-year .btn { border-color: var(--line); }
+.ev-year .more-pop { top: 48px; min-width: 110px; z-index: 9; }
+.ev-year .more-pop button { text-align: center; font-size: 15px; }
+.ev-year .more-pop button.on { background: var(--brand-2); color: var(--brand); font-weight: 700; }
+
+/* 後台設定：新增在標題右邊、儲存在右下角、LINE 兩張卡片並排、問題回報一筆一列、員工視窗分區（欄位樣式沿用 .rp-form） */
+.page-head #setAct { flex: none; }
+#setAct .split-menu { bottom: auto; top: calc(100% + 6px); }
+.st-send { justify-content: flex-end; }
+.st-send #pSave { min-width: 160px; }
+.st-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.st-two .set-t { color: var(--brand); padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.st-fb { display: flex; align-items: center; gap: 8px; padding: 12px 0; border-bottom: 1px dashed var(--line); }
+.st-fb:first-child { padding-top: 0; }
+.st-fb:last-child { border-bottom: 0; padding-bottom: 0; }
+.st-fb .grow { flex: 1; min-width: 0; }
+.st-fb .badge { flex: none; }
+.st-fb-b { display: flex; gap: 8px; flex: none; }
+.modal.st-staff { max-width: 760px; }
+.st-staff .rp-form .card { box-shadow: none; }
+@media (max-width: 700px) {
+  .st-send #pSave { flex: 1; min-width: 0; }
+  .st-two { grid-template-columns: minmax(0, 1fr); }
+  .st-fb { flex-wrap: wrap; }
+  .st-fb .grow { flex-basis: calc(100% - 90px); }
+  .st-fb-b { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
+}

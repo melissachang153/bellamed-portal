@@ -90,39 +90,46 @@
     var thisYear = today.slice(0, 4);
     var past = D.events.filter(function (e) { return ended(e) && e.dates[0].slice(0, 4) === thisYear; });
     var mineOf = function (e) { return BM.modules.events && BM.modules.events.mineOf ? BM.modules.events.mineOf(e.id) : []; };
-    var regBtn = function (e) {
-      if (e.status !== 'published' || ended(e)) return '';
-      var m = mineOf(e);
-      if (!m.length) return '<button class="btn small" data-act="reg" data-id="' + e.id + '">報名</button>';
-      return '<span class="mine mine-line">✓ 我已報名 ' + esc(m.map(function (k) { var p = k.split('|'); return p[0].slice(5).replace('-', '/') + ' ' + BM.sess(p[1]); }).join('、')) + '</span>' +
-        '<button class="btn small ghost" data-act="reg" data-id="' + e.id + '">修改</button>';
+    var canReg = function (e) { return e.status === 'published' && !ended(e); };
+    var mineLine = function (e) {
+      var m = canReg(e) ? mineOf(e) : [];
+      return m.length ? '<div class="adm-row"><span class="mine mine-line">✓ 已報名 ' + esc(m.map(function (k) { var p = k.split('|'); return p[0].slice(5).replace('-', '/') + ' ' + BM.sess(p[1]); }).join('、')) + '</span></div>' : '';
     };
     var meta = function (e) {
       var rows = [['日期', e.dates.length ? BM.fmtRange(e.dates) : '待定'], ['主辦', e.host], ['地點', e.location]].filter(function (r) { return r[1]; });
       return rows.map(function (r) { return '<div>' + r[0] + '：' + esc(r[1]) + '</div>'; }).join('');
     };
     var card = function (e) {
-      var more = '<button data-act="edit" data-id="' + e.id + '">編輯</button>' + (e.status === 'published' ? '<button data-act="draft" data-id="' + e.id + '">撤回</button><button data-act="cancel" data-id="' + e.id + '">取消活動</button>' : '') +
+      var more = (canReg(e) ? '<button data-act="reg" data-id="' + e.id + '">' + (mineOf(e).length ? '修改報名' : '報名') + '</button>' : '') +
+        '<button data-act="regs" data-id="' + e.id + '">報名名單（' + e.regCount + '）</button>' +
+        (e.status === 'draft' ? '<button data-act="publish" data-id="' + e.id + '">公開</button>' : '') +
+        '<button data-act="edit" data-id="' + e.id + '">編輯</button>' + (e.status === 'published' ? '<button data-act="draft" data-id="' + e.id + '">撤回</button><button data-act="cancel" data-id="' + e.id + '">取消活動</button>' : '') +
         (e.status === 'cancelled' ? '<button data-act="publish" data-id="' + e.id + '">恢復公開</button>' : '') +
         '<button class="d" data-act="delete" data-id="' + e.id + '">刪除</button>';
       return '<div class="card ev-adm' + (e.status === 'draft' ? ' draft' : '') + '">' +
-        '<a href="#" class="ev-open" data-open="' + e.id + '"><b class="ev-name">' + esc(e.name) + '</b></a>' +
+        '<div class="ev-top"><a href="#" class="ev-open" data-open="' + e.id + '"><b class="ev-name">' + esc(e.name) + '</b></a>' +
+        '<span class="more-wrap">' + BM.ibtn('edit', 'data-more', 'small', '修改') + '<span class="more-pop" hidden>' + more + '</span></span></div>' +
         '<div class="ev-meta">' + meta(e) + '</div>' +
-        '<div class="ev-foot"><span class="small muted">已報名 ' + e.regCount + ' 人' + (e.suggested !== '' ? '／建議 ' + esc(e.suggested) + ' 人' : '') + '</span>' + statusBadge(e) + '</div>' +
-        '<div class="adm-row">' + regBtn(e) + '<span class="grow"></span>' +
-        '<button class="btn small ghost" data-act="regs" data-id="' + e.id + '">報名名單（' + e.regCount + '）</button>' +
-        (e.status === 'draft' ? '<button class="btn small" data-act="publish" data-id="' + e.id + '">公開</button>' : '') +
-        '<span class="more-wrap"><button class="btn small ghost" data-more aria-label="更多">⋯</button><span class="more-pop" hidden>' + more + '</span></span></div></div>';
+        '<div class="ev-foot"><span class="small muted">已報名 ' + e.regCount + ' 人' + (e.suggested !== '' ? '／建議 ' + esc(e.suggested) + ' 人' : '') + '</span>' + statusBadge(e) + '</div>' + mineLine(e) + '</div>';
     };
     var box = $('#tab-events');
     box.innerHTML =
-      '<div class="adm-bar"><div class="section-title" style="flex:1;margin:0">即將舉行</div><button class="btn" id="newEv">＋ 新增</button></div>' +
+      '<div class="adm-bar"><div class="section-title" style="flex:1;margin:0">即將舉行</div></div>' +
       (upcoming.length ? upcoming.map(card).join('') : '<div class="card empty">尚無活動</div>') +
       (drafts.length ? '<div class="section-title">草稿</div>' + drafts.map(card).join('') : '') +
       (past.length ? '<details><summary class="section-title" style="cursor:pointer">' + thisYear + ' 已結束（' + past.length + '）</summary>' + past.map(card).join('') + '</details>' : '');
-    $('#newEv').onclick = function () { openEditor(null); };
+    var head = $('#content .page-head');
+    if (S.tab === 'events' && head) { // 已經換到別的分頁就不放
+      if (!$('#newEv', head)) head.insertAdjacentHTML('beforeend', '<button class="btn" id="newEv">＋ 新增</button>');
+      $('#newEv', head).onclick = function () { openEditor(null); };
+    }
     $$('[data-act]', box).forEach(function (b) {
-      b.onclick = function () { $$('.more-pop', box).forEach(function (p) { p.hidden = true; }); eventAction(b.dataset.act, b.dataset.id); };
+      b.onclick = async function (ev) {
+        var hide = function () { $$('.more-pop', box).forEach(function (p) { p.hidden = true; }); };
+        if (b.dataset.act !== 'regs') { hide(); return eventAction(b.dataset.act, b.dataset.id); }
+        ev.stopPropagation(); // 報名名單要等資料：選單先開著顯示「送出中…」，名單出來再關
+        try { await eventAction('regs', b.dataset.id); } finally { hide(); }
+      };
     });
     $$('[data-more]', box).forEach(function (b) {
       b.onclick = function (ev) {
@@ -179,6 +186,9 @@
       }).join('') + '</div></div>';
   }
 
+  // 一區一張卡片（標題＋內容）；放在 .rp-form 裡會自動編號（和申請報修同一套樣式）
+  function sec(t, body) { return '<div class="card rp-sec"><div class="rp-sh">' + t + '</div>' + body + '</div>'; }
+
   function openEditor(e) {
     var isNew = !e;
     e = e || { name: '', dates: [], location: '', host: '', suggested: '', dress: '商務', meetPlace: '', meetTimes: {}, notes: '', poster: '', attachments: [] };
@@ -186,29 +196,29 @@
     var mt = JSON.parse(JSON.stringify(e.meetTimes || {}));
 
     var m = BM.modal('<h2>' + (isNew ? '新增活動' : '編輯活動') + '</h2>' +
-      '<p class="small muted" style="margin:0">所有欄位都可以之後再補，填到一半可以先存成草稿。</p>' +
-      '<label class="f">活動名稱 *</label><input class="input" id="eName" value="' + esc(e.name) + '">' +
-      '<label class="f">日期（可多天）</label><div id="dateList"></div>' +
-      '<div class="date-range"><div><span class="small muted">開始</span><input class="input" type="date" id="dateFrom"></div>' +
-      '<div><span class="small muted">結束（單日可不填）</span><input class="input" type="date" id="dateTo"></div>' +
-      '<button class="btn ghost" id="dateAddBtn">加入</button></div>' +
-      '<p class="small muted" style="margin:4px 0 0">可以直接輸入日期或點日曆選取。加入後，不需要的日子可以按 ✕ 移除。</p>' +
-      '<label class="f">地點</label><input class="input" id="eLoc" value="' + esc(e.location) + '">' +
-      '<label class="f">主辦</label><input class="input" id="eHost" value="' + esc(e.host) + '" placeholder="例如：高醫">' +
-      '<div class="row2"><div><label class="f">建議名額</label><input class="input" id="eSug" type="number" min="0" inputmode="numeric" value="' + esc(e.suggested) + '"></div>' +
-      '<div><label class="f">服裝</label><input class="input" id="eDress" value="' + esc(e.dress) + '"></div></div>' +
-      '<label class="f">集合地點</label><input class="input" id="eMeetPlace" value="' + esc(e.meetPlace) + '">' +
-      '<label class="f">集合時間（每天）</label><div id="mtList"></div>' +
-      '<label class="f">其他說明</label><textarea class="input" id="eNotes">' + esc(e.notes) + '</textarea>' +
-      '<div id="fileBox"></div>' +
+      '<div class="rp-form ev-edit">' +
+      sec('活動', '<div class="rp-grid rp-g3">' +
+        '<div class="ev-w2"><label class="f">活動名稱 *</label><input class="input" id="eName" value="' + esc(e.name) + '"></div>' +
+        '<div><label class="f">主辦</label><input class="input" id="eHost" value="' + esc(e.host) + '" placeholder="例如：高醫"></div>' +
+        '<div><label class="f">地點</label><input class="input" id="eLoc" value="' + esc(e.location) + '"></div>' +
+        '<div><label class="f">服裝</label><input class="input" id="eDress" value="' + esc(e.dress) + '"></div>' +
+        '<div><label class="f">建議名額</label><input class="input" id="eSug" type="number" min="0" inputmode="numeric" value="' + esc(e.suggested) + '"></div></div>') +
+      sec('日期與集合', '<label class="f">日期（可多天）</label><div id="dateList"></div>' +
+        '<div class="date-range"><div><span class="small muted">開始</span><input class="input" type="date" id="dateFrom"></div>' +
+        '<div><span class="small muted">結束（單日可不填）</span><input class="input" type="date" id="dateTo"></div>' +
+        '<button class="btn ghost" id="dateAddBtn">加入</button></div>' +
+        '<p class="small muted" style="margin:4px 0 0">可以直接輸入日期或點日曆選取。加入後，不需要的日子可以按 ✕ 移除。</p>' +
+        '<label class="f">集合地點</label><input class="input" id="eMeetPlace" value="' + esc(e.meetPlace) + '">' +
+        '<label class="f">集合時間（每天）</label><div id="mtList"></div>') +
+      sec('說明與附件', '<label class="f">其他說明</label><textarea class="input" id="eNotes">' + esc(e.notes) + '</textarea><div id="fileBox"></div>') +
       (e.status === 'cancelled'
-        ? '<div class="btn-row"><button class="btn block" data-save="keep">儲存（此活動已取消）</button></div>'
-        : '<label class="f">公開方式</label><div class="choice">' +
-          '<label class="chk"><input type="checkbox" id="pubNews">系統公告</label>' +
-          '<label class="chk"><input type="checkbox" id="pubLine">LINE</label></div>' +
-          '<div class="btn-row" style="justify-content:flex-end">' + (!isNew && e.status === 'published'
+        ? '<div class="rp-send"><button class="btn" data-save="keep">儲存（此活動已取消）</button></div>'
+        : sec('公開', '<label class="f">公開方式</label><div class="rp-opts">' +
+          '<label class="rp-ck"><input type="checkbox" id="pubNews">系統公告</label>' +
+          '<label class="rp-ck"><input type="checkbox" id="pubLine">LINE</label></div>') +
+          '<div class="rp-send">' + (!isNew && e.status === 'published'
             ? '<button class="btn" data-save="published">儲存</button>' // 已公開：只能儲存，不能改回草稿
-            : BM.split('<button class="btn" data-save="published">公開</button>', ['<button type="button" data-save="draft">存成草稿</button>'])) + '</div>'), { wide: true });
+            : BM.split('<button class="btn" data-save="published">公開</button>', ['<button type="button" data-save="draft">存成草稿</button>'])) + '</div>') + '</div>', { wide: true });
     var root = m.el;
     $$('#pubNews, #pubLine', root).forEach(function (c) { c.onchange = function () { c.parentElement.classList.toggle('on', c.checked); }; });
 
@@ -407,7 +417,6 @@
     var m = BM.modal('<h2>LINE 推播預覽</h2>' +
       '<label class="f">打 ★ 的活動</label><div id="pItems"></div>' +
       '<label class="f">推播內容</label><div class="preview" id="pText"></div>' +
-      '<div id="pMissing"></div>' +
       '<div class="btn-row"><button class="btn ghost" id="pTest">推播測試</button><button class="btn danger" id="pSend" style="flex:1">推播到' + targetName + '</button></div>');
     function draw() {
       $('#pItems', m.el).innerHTML = p.items.map(function (e) {
@@ -422,10 +431,6 @@
         };
       });
       $('#pText', m.el).textContent = text();
-      var miss = p.items.filter(function (e) { return stars.indexOf(e.id) >= 0 && e.missing.length; });
-      $('#pMissing', m.el).innerHTML = miss.length ? '<div class="notice">⚠️ 以下標 ★ 的活動還有欄位沒填：<br>' + miss.map(function (e) {
-        return '・' + esc(e.name) + '：' + esc(e.missing.join('、'));
-      }).join('<br>') + '<br>確認是刻意留空再推播；若是遺漏，請先關閉此視窗補上。</div>' : '';
     }
     draw();
     $('#pTest', m.el).onclick = async function () {
@@ -433,10 +438,7 @@
       BM.toast('已推播到' + r.sentTo);
     };
     $('#pSend', m.el).onclick = async function () {
-      var miss = p.items.filter(function (e) { return stars.indexOf(e.id) >= 0 && e.missing.length; });
-      var msg = '確定推播到「' + targetName + '」？';
-      if (miss.length) msg = '有 ' + miss.length + ' 個活動還有欄位未填寫。\n' + msg;
-      if (!await BM.ask(msg)) return;
+      if (!await BM.ask('確定推播到「' + targetName + '」？')) return;
       var r = await call('pushUpdate', { starIds: stars, target: p.target });
       BM.toast('已推播到' + r.sentTo);
       m.close();
@@ -480,9 +482,10 @@
         (on ? (STAFF_VIEW.dir > 0 ? ' ▲' : ' ▼') : ' <span class="sort-hint">▲▼</span>') + '</th>';
     };
     var seg = [['active', '在職 ' + nActive], ['off', '停用 ' + nOff], ['all', '全部']];
-    box.innerHTML = '<div class="btn-row" style="margin-top:0">' + BM.split('<button class="btn" id="addStaff">＋ 新增</button>',
-      ['<a href="' + esc(D.settings.staffSheetUrl) + '" target="_blank" rel="noopener">開啟人員主檔</a>']) + '</div>' +
-      BM.tabs(seg, STAFF_VIEW.filter, 'sf', 'st-tabs') +
+    // 新增放在頁面標題右邊
+    $('#setAct').innerHTML = BM.split('<button class="btn" id="addStaff">＋ 新增</button>',
+      ['<a href="' + esc(D.settings.staffSheetUrl) + '" target="_blank" rel="noopener">開啟人員主檔</a>']);
+    box.innerHTML = BM.tabs(seg, STAFF_VIEW.filter, 'sf') +
       '<div class="card scroll-x" style="padding:0"><table class="grid"><thead><tr>' + th('name', '姓名') + th('region', '地區') +
       '<th>角色</th><th>狀態</th><th></th></tr></thead><tbody>' +
       (list.length ? '' : '<tr><td colspan="5" class="muted">沒有資料</td></tr>') +
@@ -516,45 +519,58 @@
     s = s || { id: '', name: '', enName: '', region: '北', dept: '業務', birthday: '', active: true, note: '', role: 'staff' };
     var isTemp = /^A\d{3}$/.test(s.id);
     var pwLabel = function (t) { return t ? '預設密碼（4 碼數字）' : '生日（MMDD，作為預設密碼）'; };
+    var cap = function (attrs, on, text) { return '<label class="rp-ck' + (on ? ' on' : '') + '"><input ' + attrs + (on ? ' checked' : '') + '>' + text + '</label>'; };
     var radios = function (name, opts, cur) {
-      return '<div class="choice">' + opts.map(function (o) {
-        var on = o[0] === cur;
-        return '<label class="chk' + (on ? ' on' : '') + '"><input type="radio" name="' + name + '" value="' + o[0] + '"' + (on ? ' checked' : '') + '>' + o[1] + '</label>';
-      }).join('') + '</div>';
+      return '<div class="rp-opts">' + opts.map(function (o) { return cap('type="radio" name="' + name + '" value="' + o[0] + '"', o[0] === cur, o[1]); }).join('') + '</div>';
     };
-    var m = BM.modal('<h2>' + (isNew ? '新增員工' : '編輯員工') + (isTemp ? ' <span class="badge gray">非正式</span>' : '') + '</h2>' +
-      (isNew ? '<label class="chk" style="margin-bottom:4px"><input type="checkbox" id="sTemp">非正式員工</label>' +
-        '<label class="f">員編</label><input class="input" id="sId" inputmode="numeric" value="">' : '') +
-      '<label class="f">地區</label>' + radios('sReg', REG.map(function (r) { return [r, r + '區']; }), s.region) +
-      (s.admin ? '' : '<label class="f">角色</label>' + radios('sRole', [['staff', '職員'], ['manager', '主管'], ['finance', '財務']], s.role === 'manager' || s.role === 'finance' ? s.role : 'staff')) +
-      '<div class="row2"><div><label class="f">中文名' + (isTemp ? '（選填）' : '') + '</label><input class="input" id="sName" value="' + esc(s.name) + '"></div>' +
-      '<div><label class="f">英文名（登入帳號）</label><input class="input" id="sEn" autocapitalize="off" value="' + esc(s.enName) + '"></div></div>' +
-      '<div class="row2"><div><label class="f">性別</label>' + radios('sGender', [['F', '女'], ['M', '男']], s.gender || '') + '</div>' +
-      '<div><label class="f">原住民</label>' + radios('sAbo', [['1', '是'], ['0', '否']], s.aboriginal ? '1' : '0') + '</div></div>' +
-      '<div class="row2"><div><label class="f">部門</label><input class="input" id="sDept" value="' + esc(s.dept) + '"></div>' +
-      '<div><label class="f" id="sBdayLbl">' + pwLabel(isTemp) + '</label><input class="input" id="sBday" inputmode="numeric" maxlength="4" value="' + esc(s.birthday) + '"></div></div>' +
-      '<div class="row2"><div><label class="f">到職日</label><input class="input" id="sHire" type="date" value="' + esc(s.hireDate || '') + '"></div>' +
-      '<div><label class="f">直屬主管</label><select class="input" id="sMgr"><option value="">自動（主管）</option>' +
-      (D.staff || []).filter(function (x) { return x.active && x.id !== s.id && (x.admin || x.role === 'manager'); }).map(function (x) {
-        return '<option value="' + esc(x.id) + '"' + (x.id === s.managerId ? ' selected' : '') + '>' + esc(x.enName || x.name) + '</option>';
-      }).join('') + '</select></div></div>' +
-      '<label class="f">備註</label><input class="input" id="sNote" value="' + esc(s.note) + '">' +
-      '<h3 class="st-sec">聯絡資料</h3>' +
-      '<div class="row2"><div><label class="f">公務機</label><input class="input" id="sPhW" type="tel" inputmode="tel" value="' + esc(s.phoneWork || '') + '"></div>' +
-      '<div><label class="f">私人手機</label><input class="input" id="sPhM" type="tel" inputmode="numeric" maxlength="12" value="' + esc(s.phoneMobile || '') + '">' +
-      '<label class="chk' + (s.mobilePublic ? ' on' : '') + '" style="margin-top:6px"><input type="checkbox" id="sPub"' + (s.mobilePublic ? ' checked' : '') + '>公開</label></div></div>' +
-      '<label class="f">email</label><input class="input" id="sMail" type="email" autocapitalize="off" maxlength="100" value="' + esc(s.email || '') + '">' +
-      '<h3 class="st-sec">健檢</h3>' +
-      '<div class="row2"><div><label class="f">狀態</label>' + radios('sHs', [['normal', '正常'], ['abnormal', '異常'], ['', '未填']], s.healthStatus || '') + '</div>' +
-      '<div><label class="f">上次健檢日</label><input class="input" id="sHl" type="date" value="' + esc(s.healthLast || '') + '"></div></div>' +
-      '<div class="row2"><div><label class="f">出生年（西元）</label><input class="input" id="sBy" inputmode="numeric" maxlength="4" value="' + esc(s.birthYear || '') + '"></div>' +
-      '<div class="small muted st-next" id="sNext"></div></div>' +
-      (isNew || s.admin ? '' :
-        '<label class="chk' + (s.active ? ' on' : '') + '" style="margin-top:12px"><input type="checkbox" id="sActive"' + (s.active ? ' checked' : '') + '>在職</label>') +
-      '<div class="btn-row"><button class="btn" id="sSave">儲存</button></div>' +
+    var fld = function (label, body, id) { return '<div class="rp-f"><label class="f"' + (id ? ' id="' + id + '"' : '') + '>' + label + '</label>' + body + '</div>'; };
+    var inp = function (id, v, attrs) { return '<input class="input" id="' + id + '" value="' + esc(v || '') + '"' + (attrs ? ' ' + attrs : '') + '>'; };
+    var sec = function (t, texts, opts) { // 一區一張卡片：文字欄位一列三格、選項一列兩個（和申請報修一樣）
+      return '<div class="card rp-sec"><div class="rp-sh">' + t + '</div><div class="rp-grid rp-g3">' + texts.join('') + '</div>' +
+        (opts ? '<div class="rp-grid rp-g2">' + opts.join('') + '</div>' : '') + '</div>';
+    };
+    var m = BM.modal('<h2>' + (isNew ? '新增員工' : '編輯員工') + (isTemp ? ' <span class="badge gray">非正式</span>' : '') + '</h2><div class="rp-form">' +
+      sec('基本', [
+        isNew ? fld('員編', inp('sId', '', 'inputmode="numeric"')) : '',
+        fld('中文名' + (isTemp ? '（選填）' : ''), inp('sName', s.name)),
+        fld('英文名（登入帳號）', inp('sEn', s.enName, 'autocapitalize="off"')),
+        fld(pwLabel(isTemp), inp('sBday', s.birthday, 'inputmode="numeric" maxlength="4"'), 'sBdayLbl'),
+        fld('到職日', inp('sHire', s.hireDate, 'type="date"'))
+      ], [
+        fld('地區', radios('sReg', REG.map(function (r) { return [r, r + '區']; }), s.region)),
+        fld('性別', radios('sGender', [['F', '女'], ['M', '男']], s.gender || '')),
+        fld('原住民', radios('sAbo', [['1', '是'], ['0', '否']], s.aboriginal ? '1' : '0')),
+        isNew ? fld('類別', '<div class="rp-opts">' + cap('type="checkbox" id="sTemp"', false, '非正式員工') + '</div>') :
+          s.admin ? '' : fld('狀態', '<div class="rp-opts">' + cap('type="checkbox" id="sActive"', s.active, '在職') + '</div>')
+      ]) +
+      sec('職務', [
+        fld('部門', inp('sDept', s.dept)),
+        fld('直屬主管', '<select class="input" id="sMgr"><option value="">自動（主管）</option>' +
+          (D.staff || []).filter(function (x) { return x.active && x.id !== s.id && (x.admin || x.role === 'manager'); }).map(function (x) {
+            return '<option value="' + esc(x.id) + '"' + (x.id === s.managerId ? ' selected' : '') + '>' + esc(x.enName || x.name) + '</option>';
+          }).join('') + '</select>'),
+        fld('備註', inp('sNote', s.note))
+      ], s.admin ? null : [
+        fld('角色', radios('sRole', [['staff', '職員'], ['manager', '主管'], ['finance', '財務']], s.role === 'manager' || s.role === 'finance' ? s.role : 'staff'))
+      ]) +
+      sec('聯絡', [
+        fld('公務機', inp('sPhW', s.phoneWork, 'type="tel" inputmode="tel"')),
+        fld('私人手機', inp('sPhM', s.phoneMobile, 'type="tel" inputmode="numeric" maxlength="12"') +
+          '<div class="rp-opts" style="margin-top:6px">' + cap('type="checkbox" id="sPub"', s.mobilePublic, '公開') + '</div>'),
+        fld('email', inp('sMail', s.email, 'type="email" autocapitalize="off" maxlength="100"'))
+      ]) +
+      sec('健檢', [
+        fld('出生年（西元）', inp('sBy', s.birthYear, 'inputmode="numeric" maxlength="4"')),
+        fld('上次健檢日', inp('sHl', s.healthLast, 'type="date"')),
+        '<div class="small muted st-next" id="sNext"></div>'
+      ], [
+        fld('狀態', radios('sHs', [['normal', '正常'], ['abnormal', '異常'], ['', '未填']], s.healthStatus || ''))
+      ]) +
+      '<div class="rp-send"><button class="btn" id="sSave">儲存</button></div></div>' +
       (isNew || s.admin ? '' : '<h3 style="margin-top:24px">密碼</h3>' +
         '<div class="btn-row"><button class="btn ghost" id="sReset">還原並解鎖</button>' +
         '<input class="input" id="sPw" placeholder="指定新密碼" style="flex:1;min-width:160px"><button class="btn ghost" id="sSetPw">設定</button></div>'));
+    m.el.classList.add('st-staff');
     var r = m.el;
     // 按鈕式選項：點了就亮起來
     $$('input[type=radio]', r).forEach(function (x) {
@@ -562,7 +578,7 @@
         $$('input[name="' + x.name + '"]', r).forEach(function (y) { y.parentElement.classList.toggle('on', y.checked); });
       };
     });
-    $('#sPub', r).onchange = function () { this.parentElement.classList.toggle('on', this.checked); };
+    ['#sPub', '#sActive'].forEach(function (k) { if ($(k, r)) $(k, r).onchange = function () { this.parentElement.classList.toggle('on', this.checked); }; });
     var picked = function (name) { var x = $('input[name="' + name + '"]:checked', r); return x ? x.value : ''; };
     // 下次建議健檢日：依出生年＋生日（MMDD）和上次健檢日自動算
     var nextHint = function () {
@@ -623,6 +639,12 @@
   // 原則：能點就不用選、能選就不用打字；點了就直接儲存
   var FB_FILTER = 'open';
   var SET_OPEN = {}; // 設定頁各區塊是否展開（預設全部收起）
+  // 醫學會設定：同一個「儲存」一起存的欄位
+  var EV_SET = [
+    { id: 'bk', key: 'backupSpreadsheetId', name: '年度備份試算表', show: function (v) { return v ? 'https://docs.google.com/spreadsheets/d/' + v : ''; } },
+    { id: 'tg', key: 'testGroupId', name: '測試群組', show: function (v) { return String(v || ''); } },
+    { id: 'mg', key: 'mainGroupId', name: '正式群組', show: function (v) { return String(v || ''); } }
+  ];
   function renderSettings() {
     var st = D.settings;
     var box = $('#tab-settings');
@@ -631,39 +653,40 @@
     var fbOpen = D.feedback.filter(function (f) { return f.status === 'new'; }).length;
     var fbSched = D.feedback.filter(function (f) { return f.status === 'scheduled'; }).length;
 
-    // 三種用法：醫學會「設定」分頁（紀錄／推播／進階）、系統設定「LINE 與推播」、系統設定「問題回報」
+    // 三種用法：醫學會「設定」分頁（紀錄／推播／資料來源與群組）、系統設定「LINE 與推播」、系統設定「問題回報」
     var card = function (t, body) { return '<div class="card set-card"><div class="set-t">' + t + '</div>' + body + '</div>'; };
     var mode = S.setMode || 'events';
     var html = '';
     if (mode === 'events') {
       html =
-        '<div class="grp-t">紀錄</div>' +
-        card('年度鎖定', BM.yearChips('', { noNext: true, label: function (yy) { return (st.lockedYears.indexOf(yy) >= 0 ? '🔒 ' : '🔓 ') + yy; } })
-          .replace('class="year-chips"', 'class="year-chips" id="lockChips"')) +
-        card('年度備份', BM.yearChips('', { noNext: true }).replace('class="year-chips"', 'class="year-chips" id="bkChips"') +
-          (st.backupSpreadsheetId ? '<div class="small" style="margin-top:8px"><a href="https://docs.google.com/spreadsheets/d/' + esc(st.backupSpreadsheetId) + '" target="_blank" rel="noopener">備份試算表</a></div>' : '')) +
-        '<div class="grp-t">推播</div>' +
-        card('推播群組', '<div class="choice">' +
-          '<button class="btn small ' + (target === 'test' ? '' : 'ghost') + '" data-pt="test">測試</button>' +
-          '<button class="btn small ' + (target === 'main' ? '' : 'ghost') + '" data-pt="main">正式</button></div>') +
-        card('年底提醒', '<div class="btn-row" style="margin-top:0"><button class="btn small ghost" id="yePreview">預覽／手動推播</button></div>') +
-        '<div class="grp-t">進階</div>' +
-        card('資料來源', '<div class="small"><a href="' + esc(st.dataSheetUrl) + '" target="_blank" rel="noopener">報名資料試算表</a>　' +
-          '<a href="' + esc(st.staffSheetUrl) + '" target="_blank" rel="noopener">人員主檔</a></div>' +
-          '<label class="f">年度備份試算表</label><div class="row2"><input class="input" id="bk" value="' + esc(st.backupSpreadsheetId ? 'https://docs.google.com/spreadsheets/d/' + st.backupSpreadsheetId : '') + '">' +
-          '<div><button class="btn small ghost" id="saveBk">儲存</button></div></div>') +
-        card('LINE 群組 ID', '<label class="f">測試群組</label><input class="input" id="tg" value="' + esc(st.testGroupId) + '">' +
-          '<label class="f">正式群組</label><input class="input" id="mg" value="' + esc(st.mainGroupId) + '">' +
-          '<div class="btn-row"><button class="btn small ghost" id="saveGroups">儲存</button></div>');
+        '<div class="rp-form ev-set">' +
+        sec('紀錄', '<div class="rp-grid rp-g2">' +
+          '<div><label class="f">年度鎖定</label>' + BM.yearChips('', { noNext: true, label: function (yy) { return (st.lockedYears.indexOf(yy) >= 0 ? '🔒 ' : '🔓 ') + yy; } })
+            .replace('class="year-chips"', 'class="year-chips" id="lockChips"') + '</div>' +
+          '<div><label class="f">年度備份</label>' + BM.yearChips('', { noNext: true }).replace('class="year-chips"', 'class="year-chips" id="bkChips"') +
+          (st.backupSpreadsheetId ? '<div class="small" style="margin-top:8px"><a href="https://docs.google.com/spreadsheets/d/' + esc(st.backupSpreadsheetId) + '" target="_blank" rel="noopener">備份試算表</a></div>' : '') + '</div></div>') +
+        sec('推播', '<div class="rp-grid rp-g2">' +
+          '<div><label class="f">推播群組</label><div class="rp-opts">' +
+          '<button type="button" class="' + (target === 'test' ? 'on' : '') + '" data-pt="test">測試</button>' +
+          '<button type="button" class="' + (target === 'main' ? 'on' : '') + '" data-pt="main">正式</button></div></div>' +
+          '<div><label class="f">年底提醒</label><button class="btn small ghost" id="yePreview">預覽／手動推播</button></div></div>') +
+        sec('資料來源與群組<span class="r"><a href="' + esc(st.dataSheetUrl) + '" target="_blank" rel="noopener">報名資料試算表</a><a href="' + esc(st.staffSheetUrl) + '" target="_blank" rel="noopener">人員主檔</a></span>',
+          '<div class="rp-grid rp-g3">' + EV_SET.map(function (f) {
+            return '<div><label class="f">' + f.name + '</label><input class="input" id="' + f.id + '" value="' + esc(f.show(st[f.key])) + '"><div class="ev-err" id="' + f.id + 'Err" hidden></div></div>';
+          }).join('') + '</div>') +
+        '<div class="rp-send"><button class="btn" id="saveEvSet">儲存</button></div></div>';
     } else if (mode === 'line') {
-      html =
+      html = '<div class="st-two">' +
         card('LINE 連線', '<div class="small">' + (st.lineTokenSet ? '✅ LINE Token' : '❌ LINE Token') + '　' + (st.adminBound ? '✅ 管理員 LINE' : '❌ 管理員 LINE') + '</div>') +
         card('LINE 選單', (st.richMenuErr ? '<div class="notice">' + esc(st.richMenuErr) + '</div>' : '') +
-          '<div class="btn-row" style="margin-top:0"><button class="btn small ghost" id="rmBtn">重新建立 LINE 選單</button></div>');
+          '<div class="btn-row" style="margin-top:0"><button class="btn small ghost" id="rmBtn">重新建立 LINE 選單</button></div>') + '</div>';
     } else if (mode === 'fb') {
       html = BM.tabs([['open', '未處理 ' + fbOpen], ['scheduled', '排程 ' + fbSched], ['done', '已處理'], ['all', '全部']], FB_FILTER, 'fbf') + '<div id="fbList" class="bk-panel"></div>';
     }
+    // 重畫時保留還沒存的輸入（例如打到一半去按推播群組）
+    var typed = EV_SET.map(function (f) { var i = $('#' + f.id, box); return i && i.value !== i.defaultValue ? [f.id, i.value] : null; }).filter(Boolean);
     box.innerHTML = html;
+    if (mode === 'events') typed.forEach(function (t) { $('#' + t[0], box).value = t[1]; });
 
     $$('details[data-sec]', box).forEach(function (d) {
       d.open = !!SET_OPEN[d.dataset.sec];
@@ -678,9 +701,29 @@
         saveD('推播目標', '推播目標：' + (pt === 'main' ? '正式群組' : '測試群組'), function (d) { d.settings.pushTarget = pt; }, 'saveSettings', { settings: { pushTarget: pt } });
       };
     });
-    if ($('#saveGroups')) $('#saveGroups').onclick = async function () {
-      var g = { testGroupId: $('#tg').value, mainGroupId: $('#mg').value };
-      saveD('群組 ID', '已儲存群組 ID', function (d) { Object.assign(d.settings, g); }, 'saveSettings', { settings: g });
+    // 一個「儲存」存三個欄位：有改的才存，一項一項送；沒存到的保留輸入、在欄位下面寫原因
+    if ($('#saveEvSet')) $('#saveEvSet').onclick = async function () {
+      var todo = EV_SET.map(function (f) { return { f: f, v: $('#' + f.id).value.trim() }; })
+        .filter(function (x) { return x.v !== x.f.show(D.settings[x.f.key]); });
+      if (!todo.length) return BM.toast('沒有修改');
+      var bad = [];
+      await BM.run(async function () {
+        bad = [];
+        for (var i = 0; i < todo.length; i++) {
+          var s = {}; s[todo[i].f.key] = todo[i].v;
+          try { D = await BM.api('saveSettings', { token: token(), settings: s }); BM.cache('adminData2', D); }
+          catch (err) {
+            if (err.auth || err.reauth || err.pwchange) throw err; // 要重新登入或輸入密碼：交給共用流程，完成後整批再送一次
+            bad.push({ f: todo[i].f, msg: err.message });
+          }
+        }
+      });
+      if (!$('#saveEvSet')) return bad.length ? BM.toast(bad.map(function (x) { return x.f.name; }).join('、') + ' 沒有存到', true) : undefined;
+      if (S.tab === 'settings') renderSettings();
+      EV_SET.forEach(function (f) { var x = bad.filter(function (b) { return b.f === f; })[0]; if (!x) $('#' + f.id).value = f.show(D.settings[f.key]); });
+      bad.forEach(function (x) { var el = $('#' + x.f.id + 'Err'); el.textContent = '沒有存到：' + x.msg; el.hidden = false; });
+      if (bad.length) BM.toast(bad.map(function (x) { return x.f.name; }).join('、') + ' 沒有存到', true);
+      else BM.toast('已儲存');
     };
     // 年度鎖定：點年份切換
     $$('#lockChips [data-year]', box).forEach(function (b) {
@@ -701,10 +744,6 @@
         BM.toast('已備份到「' + r.sheet + '」分頁');
       };
     });
-    if ($('#saveBk')) $('#saveBk').onclick = async function () {
-      var bk = $('#bk').value;
-      saveD('備份試算表', '已儲存', function (d) { d.settings.backupSpreadsheetId = bk; }, 'saveSettings', { settings: { backupSpreadsheetId: bk } });
-    };
     // 年底提醒
     if ($('#yePreview')) $('#yePreview').onclick = async function () {
       var p = await call('previewYearEnd');
@@ -742,10 +781,10 @@
       });
       var badge = function (s) { return s === 'done' ? '<span class="badge">已處理</span>' : s === 'scheduled' ? '<span class="badge gray">排程處理</span>' : '<span class="badge warn">未處理</span>'; };
       $('#fbList').innerHTML = list.length ? list.map(function (f) {
-        return '<div class="card fb-item" style="margin-bottom:8px"><div class="list-item"><div class="grow">' +
+        return '<div class="fb-item st-fb"><div class="grow">' +
           '<div class="small muted">' + esc(f.time.replace('T', ' ').slice(0, 16)) + '・' + esc(f.who) + '・' + esc(f.page) + '</div>' +
-          (f.type ? '<span class="badge gray">' + esc(f.type) + '</span> ' : '') + esc(f.message) + '</div>' + badge(f.status) + '</div>' +
-          '<div class="btn-row">' + (f.fileId ? '<button class="btn small ghost" data-fbshot="' + f.id + '">截圖</button>' : '') +
+          (f.type ? '<span class="badge gray">' + esc(f.type) + '</span> ' : '') + esc(f.message) + '</div>' + badge(f.status) +
+          '<div class="st-fb-b">' + (f.fileId ? '<button class="btn small ghost" data-fbshot="' + f.id + '">截圖</button>' : '') +
           (f.status !== 'done' ? '<button class="btn small" data-fb="' + f.id + '" data-s="done">處理</button>' : '') +
           (f.status !== 'scheduled' ? '<button class="btn small ghost" data-fb="' + f.id + '" data-s="scheduled">🗓 排程處理</button>' : '') +
           (f.status !== 'new' ? '<button class="btn small ghost" data-fb="' + f.id + '" data-s="new">還原</button>' : '') +

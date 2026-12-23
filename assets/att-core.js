@@ -11,7 +11,9 @@ var ATT = (function () {
     coreTo: 18 * 60,         // 18:00
     workSpan: 9 * 60,        // 9 小時（含午休 1 小時）
     lunchFrom: 12 * 60 + 30,
-    lunchTo: 13 * 60 + 30
+    lunchTo: 13 * 60 + 30,
+    segEnd: '05:00',         // 二階段可以跨午夜，清晨 5:00 前打的下班算開始那一天
+    segMax: 12 * 60          // 二階段最長 12 小時（補登防打錯）
   };
   var KIND_LABEL = { 'in': '上班', out: '下班' };
   var TYPE_LABEL = { fix: '補登打卡', leave: '請假', ot: '加班' };
@@ -81,7 +83,25 @@ var ATT = (function () {
   // punches：當天這個人有效的打卡（{ time: 'HH:mm:ss', kind: 'in'/'out', source, createdAt }）
   // leaves：當天已核准的假（[{ from: 'HH:mm', to: 'HH:mm' }]；請假功能上線後才會有）
   // status：ok＝正常、abnormal＝異常、working＝今天還在上班中、none＝今天還沒打卡、off＝休假日
+  // 二階段（同一天第二段上下班，打卡的 seg＝'2'）另外放在 seg2，不影響第一段的正常／異常
   function buildDay(date, punches, info, now, leaves) {
+    var d = firstDay(date, punches.filter(function (p) { return !isSeg2(p); }), info, now, leaves);
+    d.seg2 = secondSeg(date, punches.filter(isSeg2), now);
+    return d;
+  }
+  function isSeg2(x) { return String(x && x.seg || '') === '2'; }
+  // 二階段：下班時間比上班早＝翌日（next）；缺一張卡＝異常（今天、或翌日清晨 5:00 前還沒下班＝上班中）
+  function secondSeg(date, punches, now) {
+    var pin = effective(punches, 'in'), pout = effective(punches, 'out');
+    if (!pin && !pout) return null;
+    var open = pin && !pout && (date === now.date || (date === addDays(now.date, -1) && now.time < RULE.segEnd));
+    return {
+      inTime: pin ? pin.time.slice(0, 5) : '', outTime: pout ? pout.time.slice(0, 5) : '', next: !!(pin && pout && pout.time < pin.time),
+      inFix: !!(pin && pin.source === 'fix'), outFix: !!(pout && pout.source === 'fix'), inWifi: bool(pin && pin.wifi), outWifi: bool(pout && pout.wifi),
+      status: pin && pout ? 'ok' : open ? 'working' : 'abnormal'
+    };
+  }
+  function firstDay(date, punches, info, now, leaves) {
     var pin = effective(punches, 'in'), pout = effective(punches, 'out');
     var inT = pin ? pin.time : '', outT = pout ? pout.time : '';
     var inMin = toMin(inT), outMin = toMin(outT);
@@ -91,6 +111,7 @@ var ATT = (function () {
     var d = {
       date: date, workday: info.workday, holiday: info.name || '', inTime: inT.slice(0, 5), outTime: outT.slice(0, 5),
       inFix: !!(pin && pin.source === 'fix'), outFix: !!(pout && pout.source === 'fix'),
+      inWifi: bool(pin && pin.wifi), outWifi: bool(pout && pout.wifi),
       expectedOut: fmtMin(exp), status: 'ok', reasons: [], missingIn: false, missingOut: false, leaveMin: 0
     };
     if (!info.workday) { d.status = 'off'; return d; }
@@ -295,8 +316,18 @@ var ATT = (function () {
       if (d.workday && ((start && date < start) || (p.hireDate && date < p.hireDate)) && !d.inTime && !d.outTime) {
         d.status = 'before'; d.reasons = []; d.missingIn = d.missingOut = false;
       }
-      d.pendingFix = reqs().filter(function (r) { return r.staffId === p.id && r.type === 'fix' && r.status === 'pending' && dataOf(r).date === date; }).length;
+      var pf = reqs().filter(function (r) { return r.staffId === p.id && r.type === 'fix' && r.status === 'pending' && dataOf(r).date === date; });
+      var pf2 = pf.filter(function (r) { return isSeg2(dataOf(r)); }).length;
+      d.pendingFix = pf.length - pf2;
+      if (pf2 && !d.seg2) d.seg2 = { inTime: '', outTime: '', status: 'none' };
+      if (d.seg2) d.seg2.pendingFix = pf2;
       return d;
+    }
+    // 過了午夜還沒打下班的二階段（清晨 5:00 前）：回傳開始那一天，沒有就 null
+    function openSeg2(p, now) {
+      if (now.time >= RULE.segEnd) return null;
+      var d = dayOf(p, addDays(now.date, -1), now);
+      return d.seg2 && d.seg2.inTime && !d.seg2.outTime ? d : null;
     }
     function canExport(me) { return me.role === 'admin' || !!(env.canExport && env.canExport(me)); }
     function activePeople() { return env.people().filter(function (p) { return p.active !== false; }); }
@@ -308,25 +339,24 @@ var ATT = (function () {
       if (r.type === 'leave') { var t = leaveType(dataOf(r).leaveType); return t ? t.name : '請假'; }
       return TYPE_LABEL[r.type] || r.type;
     }
+    function seg2Text(d) { return isSeg2(d) ? '二階段 ' : ''; }
+    function fixText(d) {
+      var f = fixParts(d);
+      return seg2Text(d) + [f.inTime ? '上班 ' + f.inTime : '', f.outTime ? '下班 ' + (d.next ? '翌日 ' : '') + f.outTime : ''].filter(Boolean).join('、');
+    }
     function summary(r) {
       var d = dataOf(r);
-      if (r.type === 'fix') {
-        var f = fixParts(d);
-        return md(d.date) + ' ' + [f.inTime ? '上班 ' + f.inTime : '', f.outTime ? '下班 ' + f.outTime : ''].filter(Boolean).join('、');
-      }
+      if (r.type === 'fix') return md(d.date) + ' ' + fixText(d);
       if (r.type === 'leave') {
         return md(d.fromDate) + ' ' + d.fromTime + ' – ' + (d.toDate === d.fromDate ? '' : md(d.toDate) + ' ') + d.toTime + '（' + fmtDays(d.minutes) + '）';
       }
-      if (r.type === 'ot') return md(d.date) + ' ' + d.from + '–' + d.to + '（' + fmtDur(d.minutes) + '，' + (d.comp ? '補休' : '加班費') + '）';
+      if (r.type === 'ot') return md(d.date) + ' ' + seg2Text(d) + (d.fromNext ? '翌日 ' : '') + d.from + '–' + (d.toNext ? '翌日 ' : '') + d.to + '（' + fmtDur(d.minutes) + '，' + (d.comp ? '補休' : '加班費') + '）';
       return '';
     }
     // 清單標題：11/30 事假 1天、11/27 加班換補休 2小時、11/26 補登 上班 09:00
     function head(r) {
       var d = dataOf(r);
-      if (r.type === 'fix') {
-        var f = fixParts(d);
-        return md(d.date) + ' 補登 ' + [f.inTime ? '上班 ' + f.inTime : '', f.outTime ? '下班 ' + f.outTime : ''].filter(Boolean).join('、');
-      }
+      if (r.type === 'fix') return md(d.date) + ' 補登 ' + fixText(d);
       if (r.type === 'leave') return md(d.fromDate) + ' ' + title(r) + ' ' + shortDur(d.minutes);
       if (r.type === 'ot') return md(d.date) + ' ' + (d.comp ? '加班換補休' : '加班費') + ' ' + shortDur(d.minutes, true);
       return title(r);
@@ -416,11 +446,28 @@ var ATT = (function () {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date)) throw new Error('請選擇日期');
       if (!x.inTime && !x.outTime) throw new Error('請勾選要補登的卡，並填寫時間');
       [x.inTime, x.outTime].forEach(function (t) { if (t && !/^\d{2}:\d{2}$/.test(t)) throw new Error('時間格式不正確'); });
-      if (x.inTime && x.outTime && x.outTime <= x.inTime) throw new Error('下班時間要晚於上班時間');
-      noFuture(x.date, x.outTime || x.inTime, now, '不能補登未來的時間');
+      // 當天已經有的卡（修改時不含這張單自己補的）
+      var day = buildDay(x.date, punchesOf(me.id, x.date, x.date).filter(function (k) { return !skipId || k.reqId !== skipId; }), infoFor(x.date, me), now, []);
+      var s2 = day.seg2 || {};
+      if (isSeg2(data)) {
+        // 二階段：下班比上班早＝翌日
+        x.seg = '2';
+        var inT = x.inTime || s2.inTime, outT = x.outTime || s2.outTime;
+        if (!inT) throw new Error('二階段還沒有上班卡，請一起填上班時間');
+        var next = !!outT && outT <= inT;
+        if (outT && toMin(outT) + (next ? 1440 : 0) - toMin(inT) > RULE.segMax) throw new Error('二階段最長 12 小時，請確認時間');
+        if (x.inTime && day.outTime && x.inTime < day.outTime) throw new Error('二階段上班要在下班（' + day.outTime + '）之後');
+        if (x.outTime && next) x.next = true;
+        noFuture(x.date, x.inTime, now, '不能補登未來的時間');
+        if (x.outTime) noFuture(next ? addDays(x.date, 1) : x.date, x.outTime, now, '不能補登未來的時間');
+      } else {
+        if (x.inTime && x.outTime && x.outTime <= x.inTime) throw new Error('下班時間要晚於上班時間');
+        if (x.outTime && s2.inTime && x.outTime > s2.inTime) throw new Error('下班要在二階段上班（' + s2.inTime + '）之前');
+        noFuture(x.date, x.outTime || x.inTime, now, '不能補登未來的時間');
+      }
       if (x.date < addDays(now.date, -400)) throw new Error('日期太久以前了');
       if (!x.reason) throw new Error('請填寫原因');
-      var dup = reqs().filter(function (r) { return r.id !== skipId && r.staffId === me.id && r.type === 'fix' && r.status === 'pending' && dataOf(r).date === x.date; })[0];
+      var dup = reqs().filter(function (r) { return r.id !== skipId && r.staffId === me.id && r.type === 'fix' && r.status === 'pending' && dataOf(r).date === x.date && isSeg2(dataOf(r)) === isSeg2(x); })[0];
       if (dup) throw new Error('這一天已經有一張補登在審核中');
       return x;
     }
@@ -471,23 +518,37 @@ var ATT = (function () {
       if (clash) throw new Error('這段時間已經有請假：' + summary(clash));
       return x;
     }
+    // 加班單的開始／結束換成分鐘（翌日加一天）
+    function otAt(e, k) { return toMin(e[k]) + (e[k + 'Next'] ? 1440 : 0); }
     function checkOt(me, data, now, skipId) {
       var x = { date: String(data.date || ''), from: String(data.from || ''), to: String(data.to || ''), comp: !!data.comp };
       if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date)) throw new Error('請選擇日期');
       if (!/^\d{2}:\d{2}$/.test(x.from) || !/^\d{2}:\d{2}$/.test(x.to)) throw new Error('請填寫開始和結束時間');
-      if (x.to <= x.from) throw new Error('結束要晚於開始');
-      noFuture(x.date, x.to, now, '加班要在加班之後才申請');
-      var d = dayOf(me, x.date, now);
-      if (!d.inTime || !d.outTime) throw new Error('這一天沒有完整的上下班打卡');
-      var ws = d.workday ? d.expectedOut : d.inTime, we = d.outTime;
-      if (x.from < ws || x.to > we) throw new Error('加班時間要在 ' + ws + '–' + we + ' 之間');
-      var a = toMin(x.from), b = toMin(x.to);
+      var d = dayOf(me, x.date, now), s2 = d.seg2, a, b;
+      if (isSeg2(data)) {
+        // 二階段：比上班卡早的時間＝翌日；時數都算在開始那一天
+        if (!s2 || !s2.inTime || !s2.outTime) throw new Error('這一天沒有完整的二階段打卡');
+        x.seg = '2';
+        if (x.from < s2.inTime) x.fromNext = true;
+        if (x.to < s2.inTime) x.toNext = true;
+        a = otAt(x, 'from'); b = otAt(x, 'to');
+        if (b <= a) throw new Error('結束要晚於開始');
+        if (b > toMin(s2.outTime) + (s2.next ? 1440 : 0)) throw new Error('加班時間要在 ' + s2.inTime + '–' + (s2.next ? '翌日 ' : '') + s2.outTime + ' 之間');
+        noFuture(x.toNext ? addDays(x.date, 1) : x.date, x.to, now, '加班要在加班之後才申請');
+      } else {
+        if (x.to <= x.from) throw new Error('結束要晚於開始');
+        noFuture(x.date, x.to, now, '加班要在加班之後才申請');
+        if (!d.inTime || !d.outTime) throw new Error('這一天沒有完整的上下班打卡');
+        var ws = d.workday ? d.expectedOut : d.inTime, we = d.outTime;
+        if (x.from < ws || x.to > we) throw new Error('加班時間要在 ' + ws + '–' + we + ' 之間');
+        a = toMin(x.from); b = toMin(x.to);
+      }
       x.minutes = b - a - (d.workday ? 0 : overlap(a, b, RULE.lunchFrom, RULE.lunchTo));
       if (x.minutes <= 0) throw new Error('加班時數要大於 0');
       var dup = reqs().filter(function (r) {
         if (r.id === skipId || r.staffId !== me.id || r.type !== 'ot' || !live(r)) return false;
         var e = dataOf(r);
-        return e.date === x.date && e.from < x.to && x.from < e.to;
+        return e.date === x.date && otAt(e, 'from') < b && a < otAt(e, 'to');
       })[0];
       if (dup) throw new Error('這段時間已經申請過加班');
       return x;
@@ -507,7 +568,7 @@ var ATT = (function () {
         [['in', f.inTime], ['out', f.outTime]].forEach(function (k) {
           if (!k[1]) return;
           store.insert('Punches', { id: env.uid(), staffId: r.staffId, date: eff.data.date, time: k[1] + ':00', kind: k[0],
-            source: 'fix', reqId: r.id, voided: '', createdAt: now.stamp });
+            source: 'fix', reqId: r.id, voided: '', createdAt: now.stamp, seg: isSeg2(eff.data) ? '2' : '', wifi: '' });
         });
       }
     }
@@ -521,9 +582,10 @@ var ATT = (function () {
 
     // 審核關卡：當月補登自動通過（補登紀錄照樣留著）——休假日一律通過；上班日補完後那一天會是「正常」就通過
     // （和出勤明細同一套判斷：9:30 前上班滿 9 小時、請假都算）。今天還沒下班的：補完後上班沒有晚於 9:30（或那段有請假）就通過。
-    // 上個月以前的都要審核
+    // 上個月以前的、二階段的都要審核
     var AUTO_NOTE = '當月補登，自動通過';
     function autoFix(x, now, r) {
+      if (isSeg2(x)) return false;
       if (x.date.slice(0, 7) !== now.date.slice(0, 7)) return false;
       var p = person(r.staffId);
       if (!p) return false;
@@ -601,7 +663,7 @@ var ATT = (function () {
       // 首頁：今天的狀態
       today: function (me) {
         var now = env.now();
-        var d = dayOf(me, now.date, now);
+        var d = openSeg2(me, now) || dayOf(me, now.date, now); // 二階段過了午夜還沒下班：先留在開始那一天
         return { now: now.time.slice(0, 5), day: d, next: d.inTime ? 'out' : 'in' };
       },
       // 打卡提醒：今天要不要提醒（放假、到職前、已經打過這張卡、那段時間在請假 → 不提醒）
@@ -617,25 +679,45 @@ var ATT = (function () {
       // 打卡：今天已經有同一種卡時，先回傳 needConfirm，使用者確認後帶 overwrite 再送一次（舊的作廢）
       // 防誤打：date＝畫面上卡片的日期，不是今天（畫面還停在昨天）就不打卡，回傳 stale＋今天的資料讓畫面更新；
       // 早上 5:00–12:00 今天還沒有上班卡卻送來下班卡，當成上班卡（凌晨 5 點前的下班卡照舊，跨夜加班不受影響）
-      punch: function (me, kind, overwrite, date) {
-        var now = env.now();
-        if (date && date !== now.date) { var st = this.today(me); st.stale = true; return st; }
+      // opts.seg＝'2' 打二階段（第一段下班後才能打）；opts.wifi 打卡時有勾 WiFi（只做標記）。
+      // 二階段過了午夜、清晨 5:00 前打下班：記在開始那一天
+      punch: function (me, kind, overwrite, date, opts) {
+        opts = opts || {};
+        var now = env.now(), svc = this;
+        var stale = function () { var st = svc.today(me); st.stale = true; return st; };
         kind = kind === 'out' ? 'out' : 'in';
         var hm = now.time.slice(0, 5);
-        if (kind === 'out' && hm >= '05:00' && hm < '12:00' && !effective(punchesOf(me.id, now.date, now.date), 'in')) kind = 'in';
-        var prev = punchesOf(me.id, now.date, now.date).filter(function (x) { return x.kind === kind; });
+        var carry = openSeg2(me, now), day = carry ? carry.date : now.date;
+        if (date && date !== day) return stale();
+        var d = carry || dayOf(me, day, now), s2 = d.seg2 && (d.seg2.inTime || d.seg2.outTime) ? d.seg2 : null;
+        var seg2 = !!carry || isSeg2(opts), drop = false;
+        if (seg2) {
+          if (!d.outTime && !s2) throw new Error('先打下班卡，才能打二階段');
+          var want = s2 && s2.inTime ? 'out' : 'in';
+          if (kind === 'in' && want === 'out') return stale(); // 上班卡已經打過（連按兩次、或別的裝置打的）
+          kind = want;
+        } else {
+          if (kind === 'out' && hm >= '05:00' && hm < '12:00' && !d.inTime) kind = 'in';
+          // 二階段打完了就不能再改第一段；只打了二階段上班（打錯）：重打下班卡時一起取消
+          if (s2 && (s2.outTime || s2.inFix)) return stale();
+          drop = !!s2;
+        }
+        var label = (seg2 ? '二階段' : '') + KIND_LABEL[kind];
+        var all = punchesOf(me.id, day, day);
+        var prev = all.filter(function (x) { return x.kind === kind && isSeg2(x) === seg2; });
         var prevEff = effective(prev, kind);
         if (prevEff && !overwrite) {
-          return { needConfirm: true, kind: kind, kindLabel: KIND_LABEL[kind], prev: prevEff.time.slice(0, 5), now: now.time.slice(0, 5), prevFix: prevEff.source === 'fix' };
+          return { needConfirm: true, kind: kind, kindLabel: label, prev: prevEff.time.slice(0, 5), now: hm, prevFix: prevEff.source === 'fix', dropSeg2: drop ? s2.inTime : '' };
         }
-        prev.forEach(function (x) {
+        prev.concat(drop ? all.filter(isSeg2) : []).forEach(function (x) {
           if (x.source === 'fix') return;
           x.voided = 'TRUE'; x.voidedAt = now.stamp; x.voidReason = '覆蓋'; store.update('Punches', x);
         });
-        store.insert('Punches', { id: env.uid(), staffId: me.id, date: now.date, time: now.time, kind: kind, source: 'punch', reqId: '', voided: '', createdAt: now.stamp });
-        env.audit(me.en, KIND_LABEL[kind] + '打卡' + (prevEff ? '（覆蓋 ' + prevEff.time.slice(0, 5) + '）' : ''), now.date + ' ' + now.time);
+        store.insert('Punches', { id: env.uid(), staffId: me.id, date: day, time: now.time, kind: kind, source: 'punch', reqId: '', voided: '', createdAt: now.stamp,
+          seg: seg2 ? '2' : '', wifi: opts.wifi ? 'TRUE' : '' });
+        env.audit(me.en, label + '打卡' + (prevEff ? '（覆蓋 ' + prevEff.time.slice(0, 5) + '）' : ''), day + ' ' + now.time);
         var t = this.today(me);
-        t.done = { kind: kind, time: now.time.slice(0, 5), replaced: prevEff ? prevEff.time.slice(0, 5) : '' };
+        t.done = { kind: kind, seg: seg2 ? '2' : '', label: label, time: hm, replaced: prevEff ? prevEff.time.slice(0, 5) : '' };
         return t;
       },
       // 出勤明細：自己，或（有匯出權限）某一個人
@@ -669,9 +751,9 @@ var ATT = (function () {
           var mine = all.filter(function (x) { return x.staffId === p.id; });
           days.forEach(function (dt) {
             var d = dayOf(p, dt, now, mine);
-            if (!d.workday && !d.inTime && !d.outTime) return;
-            if (d.status === 'before') return;
-            rows.push({ date: dt, staff: fullName(p), staffId: p.id, region: p.region, inTime: d.inTime, outTime: d.outTime, inFix: d.inFix, outFix: d.outFix,
+            if (!d.workday && !d.inTime && !d.outTime && !d.seg2) return;
+            if (d.status === 'before' && !d.seg2) return;
+            rows.push({ date: dt, staff: fullName(p), staffId: p.id, region: p.region, inTime: d.inTime, outTime: d.outTime, inFix: d.inFix, outFix: d.outFix, inWifi: d.inWifi, outWifi: d.outWifi, seg2: d.seg2,
               status: d.status, holiday: d.holiday, workday: d.workday, pendingFix: d.pendingFix, pendingLeave: d.pendingLeave || 0, reasons: me.role === 'admin' ? d.reasons : [] });
           });
         });
@@ -816,6 +898,7 @@ var ATT = (function () {
           days.forEach(function (dt) {
             var d = dayOf(me, dt, now, all);
             if (d.status === 'abnormal' && !d.pendingFix && !d.pendingLeave) out.push({ kind: 'abnormal', date: dt, title: md(dt) + ' 出勤異常' });
+            if (d.seg2 && d.seg2.status === 'abnormal' && !d.seg2.pendingFix) out.push({ kind: 'abnormal', date: dt, title: md(dt) + ' 二階段異常' });
           });
         });
         out.sort(function (a, b) { return b.date.localeCompare(a.date); });

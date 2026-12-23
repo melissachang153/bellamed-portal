@@ -36,27 +36,55 @@
 
   // ======================= 首頁的打卡卡片 =======================
   // 卡片資料不是今天的（快取停在昨天）：先顯示今天的空卡片、按鈕暫停，等首頁抓到今天的資料再換上
+  // WiFi、二階段兩個勾選：手動勾的先記著（背景更新畫面不會跑掉），打完卡就回到預設
+  var PICK = {}, CARD = null;
+  var WIFI = '<svg class="wf" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" role="img" aria-label="WiFi"><path d="M2 9a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 16.8a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg>';
+  function hasSeg2(d) { return !!(d.seg2 && (d.seg2.inTime || d.seg2.outTime)); }
+  // 二階段過了午夜還沒打下班：清晨 5:00 前卡片留在開始那一天
+  function carryOver(d) {
+    return d.date === ATT.addDays(BM.today(), -1) && tpeNow() < ATT.RULE.segEnd && !!d.seg2 && !!d.seg2.inTime && !d.seg2.outTime;
+  }
   function todayCard(t, opts) {
-    var d = t.day, today = BM.today(), old = d.date !== today;
+    CARD = { t: t, opts: opts };
+    var d = t.day, today = BM.today(), carry = carryOver(d), old = d.date !== today && !carry;
     if (old) d = { date: today, inTime: '', outTime: '' };
-    var next = !d.inTime ? 'in' : 'out';
-    var tile = function (label, v) { return '<div class="' + (v ? 'has' : '') + '"><span>' + label + '</span><b>' + (v || '--:--') + '</b></div>'; };
+    if (PICK.date !== d.date) PICK = { date: d.date };
+    var s2 = hasSeg2(d) ? d.seg2 : null;
+    // 二階段打完（或過了午夜）就固定勾著；第一段還沒下班不能勾
+    var lock = !!s2 && (carry || !!s2.outTime || s2.inFix), can = !!s2 || !!d.outTime;
+    var two = can && (lock || (PICK.two === undefined ? !!s2 : PICK.two));
+    var wifi = PICK.wifi === undefined ? !!(BM.store('remind') || {}).wifiOn : PICK.wifi;
+    var next = two ? (s2 && s2.inTime ? 'out' : 'in') : !d.inTime ? 'in' : 'out';
+    var tile = function (label, v, w) { return '<div class="' + (v ? 'has' : '') + '"><span>' + label + '</span><b>' + (v || '--:--') + (v && w ? WIFI : '') + '</b></div>'; };
+    var pick = function (k, label, on, dis) {
+      return '<label class="chk' + (on ? ' on' : '') + (dis ? ' dis' : '') + '"><input type="checkbox" data-pick="' + k + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '>' + label + '</label>';
+    };
     return '<div class="hc-title">' + BM.icon('attendance') + '今日出勤<small class="pc-date">' + md(d.date) + '（' + wd(d.date) + '）</small>' +
       (opts && opts.link ? '<a class="small hc-all" href="#/attendance/detail">出勤明細 ›</a>' : '') + '</div>' +
-      '<div class="pc-tiles">' + tile('上班', d.inTime) + tile('下班', d.outTime) + '</div>' +
-      '<button type="button" class="pc-btn ' + next + '" data-punch="' + next + '" data-date="' + esc(d.date) + '"' + (old ? ' disabled' : '') + '>打卡<small id="attClock">' + esc(old ? tpeNow() : t.now) + '</small></button>';
+      '<div class="pc-tiles">' + tile('上班', d.inTime, d.inWifi) + tile('下班', d.outTime, d.outWifi) + '</div>' +
+      (two || s2 ? '<div class="pc-tiles">' + tile('二階段上班', s2 && s2.inTime, s2 && s2.inWifi) + tile('二階段下班', s2 && s2.outTime, s2 && s2.outWifi) + '</div>' : '') +
+      '<div class="pc-opts">' + pick('wifi', 'WiFi', wifi, old) + pick('two', '二階段', two, old || lock || !can) + '</div>' +
+      '<button type="button" class="pc-btn ' + next + '" data-punch="' + next + '" data-date="' + esc(d.date) + '"' + (carry ? ' data-carry="1"' : '') + (old ? ' disabled' : '') + '>打卡<small id="attClock">' + esc(old ? tpeNow() : t.now) + '</small></button>';
   }
   function punchButton() { return ''; }
   var punchAfter = null;
   function bindPunch(root, after) {
     punchAfter = after;
-    $$('[data-punch]', root).forEach(function (btn) { btn.onclick = function () { doPunch(btn.dataset.punch, after, btn.dataset.date); }; });
+    $$('[data-punch]', root).forEach(function (btn) { btn.onclick = function () { doPunch(btn.dataset.punch, after, btn.dataset.date, root); }; });
+    $$('[data-pick]', root).forEach(function (c) {
+      c.onchange = function () {
+        PICK[c.dataset.pick] = c.checked;
+        root.innerHTML = todayCard(Object.assign({}, CARD.t, { now: tpeNow() }), CARD.opts);
+        bindPunch(root, after);
+      };
+    });
   }
   // 頁面一直開著過了午夜：卡片日期不再是今天，就抓今天的資料換上
   var rollBusy = false;
   async function rollover() {
     var b = document.querySelector('[data-punch]');
     if (!b || rollBusy || !punchAfter || b.dataset.date === BM.today()) return;
+    if (b.dataset.carry && tpeNow() < ATT.RULE.segEnd) return; // 二階段跨午夜，還在等下班卡
     rollBusy = true;
     try { punchAfter(await api('attToday', {})); } catch (e) { /* 下次再試 */ } finally { rollBusy = false; }
   }
@@ -76,20 +104,23 @@
     }, 10000);
   }
   // 防誤打：卡片還是昨天（背景還沒更新）就先不打，抓今天的資料更新畫面，請使用者再按一次
-  async function doPunch(kind, after, date) {
-    var stale = function (t) { BM.toast('畫面已更新，請再按一次'); if (after) after(t); };
-    if (date && date !== BM.today()) return stale(await api('attToday', {}));
-    var t = await api('attPunch', { kind: kind, date: date || '' });
+  async function doPunch(kind, after, date, root) {
+    var stale = function (t) { PICK = {}; BM.toast('畫面已更新，請再按一次'); if (after) after(t); };
+    var on = function (k) { var c = root && $('[data-pick="' + k + '"]', root); return !!(c && c.checked); };
+    var btn = root && $('[data-punch]', root);
+    var carry = !!(btn && btn.dataset.carry) && tpeNow() < ATT.RULE.segEnd;
+    if (date && date !== BM.today() && !carry) return stale(await api('attToday', {}));
+    var data = { kind: kind, date: date || '', seg: on('two') ? '2' : '', wifi: on('wifi') };
+    var t = await api('attPunch', data);
     if (t.stale) return stale(t);
     if (t.needConfirm) {
-      var ok = await BM.ask('要覆蓋今天的' + t.kindLabel + '卡嗎？\n今天已在 ' + t.prev + ' 打過' + t.kindLabel + '卡', { ok: '確定覆蓋' });
+      var ok = await BM.ask('要覆蓋今天的' + t.kindLabel + '卡嗎？\n今天已在 ' + t.prev + ' 打過' + t.kindLabel + '卡' + (t.dropSeg2 ? '\n二階段上班 ' + t.dropSeg2 + ' 會一起取消' : ''), { ok: '確定覆蓋' });
       if (!ok) return;
-      kind = t.kind;
-      t = await api('attPunch', { kind: kind, overwrite: true, date: date || '' });
+      t = await api('attPunch', Object.assign({}, data, { kind: t.kind, overwrite: true }));
       if (t.stale) return stale(t);
     }
-    kind = t.done.kind;
-    BM.toast((kind === 'in' ? '上班' : '下班') + '打卡成功 ' + t.done.time);
+    PICK = {};
+    BM.toast((t.done.label || (t.done.kind === 'in' ? '上班' : '下班')) + '打卡成功 ' + t.done.time);
     if (after) after(t);
   }
 
@@ -163,16 +194,28 @@
     });
     return p;
   }
+  function tw(t, w) { return tm(t) + (t && w ? WIFI : ''); }
+  // 二階段的狀態欄：審核中／異常（＋補登）／已補登
+  function st2Cell(d, mine) {
+    var x = d.seg2;
+    if (x.pendingFix) return '<span class="badge warn">審核中</span>';
+    if (x.status === 'abnormal') return (mine ? '<button class="btn small" data-fix="' + esc(JSON.stringify({ date: d.date, seg: '2', segIn: x.inTime, inTime: '', outTime: '', useIn: !x.inTime, useOut: !x.outTime })) + '">補登</button>' : '') + '<span class="badge bad">異常</span>';
+    return x.inFix || x.outFix ? '<span class="badge fix">已補登</span>' : '';
+  }
   function dayRow(d, detail, mine) {
-    return '<div class="att-day v2' + (!d.workday ? ' off' : '') + '">' +
+    var off = !d.workday ? ' off' : '', x = d.seg2;
+    return '<div class="att-day v2' + off + (x ? ' s1' : '') + '">' +
       '<div class="ad-date">' + md(d.date) + '（' + wd(d.date) + '）</div>' +
-      '<div class="ad-t">' + tm(d.inTime) + '</div><div class="ad-t">' + tm(d.outTime) + '</div>' +
-      '<div class="ad-st">' + stCell(d, mine) + '</div></div>';
+      '<div class="ad-t">' + tw(d.inTime, d.inWifi) + '</div><div class="ad-t">' + tw(d.outTime, d.outWifi) + '</div>' +
+      '<div class="ad-st">' + stCell(d, mine) + '</div></div>' +
+      (x ? '<div class="att-day v2 s2' + off + '"><div class="ad-date">二階段</div>' +
+        '<div class="ad-t">' + tw(x.inTime, x.inWifi) + '</div><div class="ad-t">' + tw(x.outTime, x.outWifi) + '</div>' +
+        '<div class="ad-st">' + st2Cell(d, mine) + '</div></div>' : '');
   }
   function allTable(m) {
     var rows = m.rows.slice();
     var sk = S.sort.key, dir = S.sort.dir;
-    var val = { date: function (r) { return r.date; }, name: function (r) { return r.staff; }, status: function (r) { return r.status === 'abnormal' ? 0 : r.status === 'ok' ? 2 : 1; } };
+    var val = { date: function (r) { return r.date; }, name: function (r) { return r.staff; }, status: function (r) { return r.status === 'abnormal' || (r.seg2 && r.seg2.status === 'abnormal') ? 0 : r.status === 'ok' ? 2 : 1; } };
     rows.sort(function (a, b) {
       var x = val[sk](a), y = val[sk](b);
       var c = x < y ? -1 : x > y ? 1 : 0;
@@ -184,8 +227,9 @@
     return '<div class="card" style="padding:0;overflow:auto"><table class="grid att-all"><thead><tr>' + th('date', '日期') + th('name', '姓名') +
       '<th>上班</th><th>下班</th>' + th('status', '狀態') + '</tr></thead><tbody>' +
       (rows.length ? rows.map(function (r) {
-        return '<tr><td>' + md(r.date) + '（' + wd(r.date) + '）</td><td>' + esc(r.staff) + '</td><td>' + tm(r.inTime) + '</td><td>' + tm(r.outTime) + '</td>' +
-          '<td class="ad-st">' + stCell(r, false) + '</td></tr>';
+        return '<tr><td>' + md(r.date) + '（' + wd(r.date) + '）</td><td>' + esc(r.staff) + '</td><td>' + tw(r.inTime, r.inWifi) + '</td><td>' + tw(r.outTime, r.outWifi) + '</td>' +
+          '<td class="ad-st">' + stCell(r, false) + '</td></tr>' +
+          (r.seg2 ? '<tr class="s2"><td>二階段</td><td>' + esc(r.staff) + '</td><td>' + tw(r.seg2.inTime, r.seg2.inWifi) + '</td><td>' + tw(r.seg2.outTime, r.seg2.outWifi) + '</td><td class="ad-st">' + st2Cell(r, false) + '</td></tr>' : '');
       }).join('') : '<tr><td colspan="5" class="muted">—</td></tr>') + '</tbody></table></div>';
   }
   // 匯出 Excel 的備註：只寫「審核中」和國定假日／停班的名稱（週末、正常、異常都不寫）
@@ -273,7 +317,7 @@
       var months = [];
       if (ym.slice(5) === 'all') { for (var i = 1; i <= 12; i++) { var k = y + '-' + ('0' + i).slice(-2); if (k <= now) months.push(k); } }
       else months.push(ym);
-      var head = ['姓名', '日期', '星期', '上班', '下班', '備註'], list = [], name = '';
+      var head = ['姓名', '日期', '星期', '上班', '下班', 'WiFi', '備註'], list = [], name = '';
       for (var j = 0; j < months.length; j++) {
         var r = await api('attMonth', { ym: months[j], staffId: staffId });
         if (staffId === 'all') list = list.concat(r.rows);
@@ -281,8 +325,11 @@
       }
       // 依姓名、日期排序
       list.sort(function (a, b) { return a.staff.localeCompare(b.staff) || a.date.localeCompare(b.date); });
-      var rows = list.map(function (x) {
-        return [x.staff, x.date, wd(x.date), x.inTime + (x.inFix ? '（補登）' : ''), x.outTime + (x.outFix ? '（補登）' : ''), noteText(x)];
+      var rows = [], wf = function (d) { return d.inWifi && d.outWifi ? '上、下班' : d.inWifi ? '上班' : d.outWifi ? '下班' : ''; }; // 哪一張卡是 WiFi 打的
+      list.forEach(function (x) {
+        rows.push([x.staff, x.date, wd(x.date), x.inTime + (x.inFix ? '（補登）' : ''), x.outTime + (x.outFix ? '（補登）' : ''), wf(x), noteText(x)]);
+        var y = x.seg2;
+        if (y) rows.push([x.staff, x.date, wd(x.date), y.inTime + (y.inFix ? '（補登）' : ''), (y.next ? '翌日 ' : '') + y.outTime + (y.outFix ? '（補登）' : ''), wf(y), '二階段' + (y.pendingFix ? '、審核中' : '')]);
       });
       var label = ym.slice(5) === 'all' ? y : ym;
       BM.xlsx('出勤明細_' + label + (staffId === 'all' ? '_全部' : '_' + String(name).split(' ').pop()) + '.xlsx', [{ name: label, rows: [head].concat(rows) }]);
@@ -292,12 +339,20 @@
 
   // ======================= 補登（從出勤明細的異常那一天） =======================
   function fixParts(x) {
-    var o = { date: x.date, inTime: x.inTime || (x.kind === 'in' ? x.time : ''), outTime: x.outTime || (x.kind === 'out' ? x.time : ''), reason: x.reason || '' };
+    var o = { date: x.date, inTime: x.inTime || (x.kind === 'in' ? x.time : ''), outTime: x.outTime || (x.kind === 'out' ? x.time : ''), reason: x.reason || '', seg: x.seg || '' };
     o.useIn = !!o.inTime; o.useOut = !!o.outTime; return o;
   }
   // 補登欄位（上班／下班勾選＋時間、原因）；withDate：休假申請頁的「補登打卡」要自己選日期
+  function segPick(two) {
+    return '<label class="f">時段</label><div class="att-seg"><button type="button" data-two="" class="' + (two ? '' : 'on') + '">一階段</button><button type="button" data-two="2" class="' + (two ? 'on' : '') + '">二階段</button></div>';
+  }
+  function bindSeg(el, cb) {
+    $$('[data-two]', el).forEach(function (b) {
+      b.onclick = function () { $$('[data-two]', el).forEach(function (x) { x.classList.toggle('on', x === b); }); cb(b.dataset.two); };
+    });
+  }
   function fixFields(d, withDate) {
-    return (withDate ? '<label class="f" for="fxDate">日期</label><input class="input" type="date" id="fxDate" max="' + BM.today() + '" value="' + esc(d.date || '') + '">' : '') +
+    return (withDate ? segPick(d.seg === '2') : '') + (withDate ? '<label class="f" for="fxDate">日期</label><input class="input" type="date" id="fxDate" max="' + BM.today() + '" value="' + esc(d.date || '') + '">' : '') +
       punchRow('In', '上班', d.useIn, d.inTime) + punchRow('Out', '下班', d.useOut, d.outTime) +
       reasonPick(d.reason) +
       '<div class="btn-row"><button class="btn block" id="fxOk">送出</button></div>';
@@ -311,10 +366,19 @@
       '<input class="input" id="fxReason" maxlength="200" placeholder="填寫原因" style="margin-top:8px" value="' + esc(other ? reason : '') + '"' + (other ? '' : ' hidden') + '>';
   }
   function bindFix(el, d, edit, done) {
+    var seg = d.seg === '2' ? '2' : '';
+    // 二階段的下班比上班早（或只補下班、填清晨）＝翌日
+    var next = function () {
+      var a = $('#fxUseIn', el).checked ? $('#fxTimeIn', el).value : d.segIn || '', b = $('#fxUseOut', el).checked ? $('#fxTimeOut', el).value : '';
+      $('#fxNext', el).hidden = !(seg && b && (a ? b < a : b <= ATT.RULE.segEnd));
+    };
+    bindSeg(el, function (v) { seg = v; next(); });
     ['In', 'Out'].forEach(function (k) {
       var c = $('#fxUse' + k, el), t = $('#fxTime' + k, el);
-      c.onchange = function () { c.parentElement.classList.toggle('on', c.checked); t.disabled = !c.checked; };
+      c.onchange = function () { c.parentElement.classList.toggle('on', c.checked); t.disabled = !c.checked; next(); };
+      t.addEventListener('change', next);
     });
+    next();
     var why = $$('[data-why]', el);
     why.forEach(function (c) {
       c.onchange = function () {
@@ -327,7 +391,7 @@
     $('#fxOk', el).onclick = async function () {
       var date = $('#fxDate', el) ? $('#fxDate', el).value : d.date;
       if (!date) return BM.toast('請選擇日期', true);
-      var data = { date: date, inTime: $('#fxUseIn', el).checked ? $('#fxTimeIn', el).value : '', outTime: $('#fxUseOut', el).checked ? $('#fxTimeOut', el).value : '', reason: $('[data-why="other"]', el).checked ? $('#fxReason', el).value.trim() : FORGOT };
+      var data = { date: date, inTime: $('#fxUseIn', el).checked ? $('#fxTimeIn', el).value : '', outTime: $('#fxUseOut', el).checked ? $('#fxTimeOut', el).value : '', reason: $('[data-why="other"]', el).checked ? $('#fxReason', el).value.trim() : FORGOT, seg: seg };
       if (!data.inTime && !data.outTime) return BM.toast('請勾選上班或下班並填寫時間', true);
       if (!data.reason) return BM.toast('請填寫原因', true);
       var res = await api('attSaveFix', { id: edit ? edit.id : '', data: data });
@@ -338,7 +402,7 @@
   }
   // 出勤明細異常那天的「申請補登」、或修改補登單：跳出視窗
   function openFix(d, edit, after) {
-    var m = BM.modal('<h2>申請補登・' + md(d.date) + '（' + wd(d.date) + '）</h2>' + fixFields(d, false));
+    var m = BM.modal('<h2>申請補登・' + md(d.date) + '（' + wd(d.date) + '）' + (d.seg === '2' ? ' 二階段' : '') + '</h2>' + fixFields(d, false));
     bindFix(m.el, d, edit, function (res) { m.close(); if (after) after(res); });
   }
   // 休假申請 → 補登打卡
@@ -385,7 +449,7 @@
 
   function punchRow(k, label, on, time) {
     return '<div class="att-prow"><label class="chk' + (on ? ' on' : '') + '"><input type="checkbox" id="fxUse' + k + '"' + (on ? ' checked' : '') + '>' + label + '</label>' +
-      BM.timeInput('id="fxTime' + k + '" aria-label="' + (k === 'In' ? '上班' : '下班') + '"' + (on ? '' : ' disabled'), time) + '</div>';
+      BM.timeInput('id="fxTime' + k + '" aria-label="' + (k === 'In' ? '上班' : '下班') + '"' + (on ? '' : ' disabled'), time) + (k === 'Out' ? '<span class="att-next" id="fxNext" hidden>翌日</span>' : '') + '</div>';
   }
 
   // 請假：時間用 30 分鐘一格的選單；選了假別就顯示剩餘
@@ -474,11 +538,12 @@
   // 加班：選日期後帶出當天打卡，預設從應下班時間到下班卡
   function otForm(el) {
     var d = S.edit ? (S.edit.pendingData || S.edit.data) : { date: BM.today(), comp: true };
-    el.innerHTML = editNote() +
+    var seg = d.seg === '2' ? '2' : '';
+    el.innerHTML = editNote() + segPick(seg) +
       '<div class="row2"><div><label class="f" for="otDate">日期</label><input class="input" id="otDate" type="date" max="' + BM.today() + '" value="' + esc(d.date) + '"></div>' +
       '<div><label class="f">當天打卡</label><div class="input att-ro" id="otPunch">—</div></div></div>' +
-      '<div class="row2"><div><label class="f" for="otFrom">開始</label>' + BM.timeInput('id="otFrom"', d.from) + '</div>' +
-      '<div><label class="f" for="otTo">結束</label>' + BM.timeInput('id="otTo"', d.to) + '</div></div>' +
+      '<div class="row2"><div><label class="f" for="otFrom">開始<span id="otFromN" hidden>（翌日）</span></label>' + BM.timeInput('id="otFrom"', d.from) + '</div>' +
+      '<div><label class="f" for="otTo">結束<span id="otToN" hidden>（翌日）</span></label>' + BM.timeInput('id="otTo"', d.to) + '</div></div>' +
       '<div class="row2"><div><label class="f">共</label><div class="att-total" id="otTotal">—</div></div>' +
       '<div><label class="f">換成</label><div class="att-seg"><button type="button" data-comp="1" class="' + (d.comp ? 'on' : '') + '">補休</button><button type="button" data-comp="0" class="' + (d.comp ? '' : 'on') + '">加班費</button></div></div></div>' +
       '<div class="btn-row sub-row"><button class="btn" id="otOk">送出</button></div>';
@@ -490,6 +555,12 @@
     var day = null;
     var calc = function () {
       var a = ATT.toMin($('#otFrom', el).value), b2 = ATT.toMin($('#otTo', el).value);
+      // 二階段：比上班卡早的時間＝翌日
+      var s2 = seg && day && day.seg2, base = s2 ? ATT.toMin(s2.inTime) : null;
+      var na = base !== null && a !== null && a < base, nb = base !== null && b2 !== null && b2 < base;
+      if (na) a += 1440;
+      if (nb) b2 += 1440;
+      $('#otFromN', el).hidden = !na; $('#otToN', el).hidden = !nb;
       var mins = a !== null && b2 !== null && b2 > a ? b2 - a : 0;
       if (day && !day.workday && mins) mins -= Math.max(0, Math.min(b2, 810) - Math.max(a, 750));
       $('#otTotal', el).textContent = mins ? ATT.fmtDur(mins) : '—';
@@ -501,18 +572,23 @@
       var m = BM.cached(k) || await api('attMonth', { ym: ym }, { silent: true });
       BM.cache(k, m);
       day = m.days.filter(function (x) { return x.date === date; })[0] || null;
-      $('#otPunch', el).textContent = day && (day.inTime || day.outTime) ? (day.inTime || '—') + ' → ' + (day.outTime || '—') : '—';
-      if (fill && day && day.outTime) {
-        $('#otFrom', el).value = day.workday ? day.expectedOut : day.inTime;
-        $('#otTo', el).value = day.outTime;
+      var p = seg ? (day && day.seg2) || {} : day || {};
+      $('#otPunch', el).textContent = p.inTime || p.outTime ? (p.inTime || '—') + ' → ' + (p.next ? '翌日 ' : '') + (p.outTime || '—') : '—';
+      if (fill) {
+        var has = !!p.outTime && (!seg || !!p.inTime);
+        if (has || seg || fill === 'seg') {
+          $('#otFrom', el).value = !has ? '' : seg || !day.workday ? p.inTime : day.expectedOut;
+          $('#otTo', el).value = has ? p.outTime : '';
+        }
       }
       calc();
     };
+    bindSeg(el, function (v) { seg = v; loadDay('seg'); });
     $('#otDate', el).onchange = function () { loadDay(true); };
     $('#otFrom', el).onchange = calc; $('#otTo', el).onchange = calc;
     loadDay(!S.edit);
     $('#otOk', el).onclick = async function () {
-      var data = { date: $('#otDate', el).value, from: $('#otFrom', el).value, to: $('#otTo', el).value, comp: comp };
+      var data = { date: $('#otDate', el).value, from: $('#otFrom', el).value, to: $('#otTo', el).value, comp: comp, seg: seg };
       afterSave(await api('attSaveOt', { id: S.edit ? S.edit.id : '', data: data }));
     };
   }

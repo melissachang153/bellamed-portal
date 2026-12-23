@@ -22,6 +22,9 @@
 
   function mount(root, me, sub) {
     A.me = me;
+    // 首頁分兩個子分頁：#/apply＝申請（在職證明）、#/apply/report＝通報（申訴、知悉通報、訪談等通知）
+    A.tab = sub === 'report' ? 'report' : 'request';
+    if (sub === 'report' || sub === 'request') sub = '';
     A.view = sub || 'home';
     root.innerHTML = '<div id="modApply">' + BM.skel() + '</div>';
     if (sub === 'cert') return renderCertForm();
@@ -31,9 +34,13 @@
     renderHome();
   }
 
-  // ======================= 首頁：兩張卡片＋我的案件 =======================
+  // ======================= 首頁：申請／通報兩個子分頁，各有入口＋待我處理＋我的案件 =======================
   // 清單先顯示上次的（存在這台裝置，登出時清除），背景更新
   function listKey(me) { return 'case_' + String((me || A.me).name).toLowerCase(); }
+  function tabOf(kind) { return kind === 'cert' ? 'request' : 'report'; }
+  function homeOf(t) { return t === 'report' ? 'apply/report' : 'apply'; }
+  // 頁首的返回連結：回到這張表單／案件所屬的子分頁
+  function crumb(kind) { return '<a class="crumb" href="#/' + homeOf(tabOf(kind)) + '">申請與通報 ›</a>'; }
   function renderHome() {
     title('申請與通報');
     return BM.swr(listKey(), function () { return BM.api('caseList', { token: token() }); }, drawHome);
@@ -49,17 +56,26 @@
     var card = function (t, href, ico) {
       return '<a class="card case-link" href="' + href + '"><span class="cl-ic">' + BM.icon(ico) + '</span><b>' + t + '</b><span class="go">›</span></a>';
     };
-    box.innerHTML = '<div class="section-title" style="margin-top:0">申請</div><div class="case-cards">' + card('在職證明', '#/apply/cert', 'apply') + '</div>' +
-      '<div class="section-title">通報</div><div class="case-cards">' + card('職場霸凌／性騷擾申訴', '#/apply/complaint', 'alert') +
-      (r.canNotice ? card('職場霸凌知悉通報單', '#/apply/notice', 'news') : '') + '</div>' +
-      (r.todo.length ? '<div class="section-title">待我處理</div><div class="card" style="max-width:760px">' + r.todo.map(row).join('') + '</div>' : '') +
-      '<div class="section-title">我的申請與通報</div>' +
-      (r.mine.length ? '<div class="card" style="max-width:760px">' + r.mine.map(row).join('') + '</div>' : '<div class="card empty" style="max-width:760px">—</div>');
+    var rep = A.tab === 'report';
+    var of = function (list, t) { return list.filter(function (c) { return tabOf(c.kind) === t; }); };
+    // 書籤上的數字：待我處理裡還沒處理完的件數（已開立、不受理、已結案不算）
+    var tab = function (t, name) {
+      var n = of(r.todo, t).filter(function (c) { return c.role === 'party' ? c.pending : c.status !== 'closed' && c.status !== 'rejected'; }).length;
+      return '<button type="button" data-aptab="' + t + '" class="' + (A.tab === t ? 'on' : '') + '">' + name + (n ? '<span class="hp-n">' + n + '</span>' : '') + '</button>';
+    };
+    var todo = of(r.todo, A.tab), mine = of(r.mine, A.tab);
+    box.innerHTML = '<div class="ap-tabs"><div class="bk-bar"><div class="bk-tabs">' + tab('request', '申請') + tab('report', '通報') + '</div></div></div>' +
+      '<div class="case-cards">' + (rep ? card('職場霸凌／性騷擾申訴', '#/apply/complaint', 'alert') + (r.canNotice ? card('職場霸凌知悉通報單', '#/apply/notice', 'news') : '') :
+        card('在職證明', '#/apply/cert', 'apply')) + '</div>' +
+      (todo.length ? '<div class="section-title">待我處理</div><div class="card" style="max-width:760px">' + todo.map(row).join('') + '</div>' : '') +
+      '<div class="section-title">' + (rep ? '我的通報' : '我的申請') + '</div>' +
+      (mine.length ? '<div class="card" style="max-width:760px">' + mine.map(row).join('') + '</div>' : '<div class="card empty" style="max-width:760px">—</div>');
+    $$('[data-aptab]', box).forEach(function (b) { b.onclick = function () { BM.go(homeOf(b.dataset.aptab)); }; });
   }
 
   // ======================= 在職證明申請 =======================
   function renderCertForm() {
-    title('<a class="crumb" href="#/apply">申請與通報 ›</a>在職證明');
+    title(crumb('cert') + '在職證明');
     var box = $('#modApply');
     var maxB = (Number(BM.today().slice(0, 4)) - 15) + BM.today().slice(4);
     box.innerHTML = '<div class="card" style="max-width:520px">' +
@@ -131,7 +147,7 @@
   // imp：HR 紙本匯入（選申訴人／通報人、紙本收件日、附掃描檔；簽名在紙本上）
   function renderForm(kind, imp) {
     var notice = kind === 'notice';
-    title('<a class="crumb" href="#/apply">申請與通報 ›</a>' + (imp ? '紙本匯入・' : '') + (notice ? '職場霸凌知悉通報單' : imp ? '申訴表' : '職場霸凌／性騷擾申訴'));
+    title(crumb(kind) + (imp ? '紙本匯入・' : '') + (notice ? '職場霸凌知悉通報單' : imp ? '申訴表' : '職場霸凌／性騷擾申訴'));
     if (!A.list || (imp && !A.list.staff)) return api('caseList').then(function (r) { A.list = r; if (alive()) renderForm(kind, imp); });
     var gm = (A.list && A.list.gm) || 'Andy';
     var files = [], paper = [], sig = '';
@@ -271,7 +287,7 @@
         if (!await BM.ask('確認匯入？', { ok: '匯入' })) return;
         var r = await api('caseImport', p);
         BM.toast('已匯入');
-        if (r.list) { A.list = r.list; BM.cache(listKey(), r.list); BM.toast('已匯入 ' + r.no + '（交給總經理）'); return BM.go('apply'); }
+        if (r.list) { A.list = r.list; BM.cache(listKey(), r.list); BM.toast('已匯入 ' + r.no + '（交給總經理）'); return BM.go('apply/report'); }
         return BM.go('apply/' + r.id);
       }
       if (!notice && !data.confirm) return BM.toast('請勾選「我已閱讀上述告知，以上內容屬實」', true);
@@ -280,7 +296,7 @@
       A.list = await api('caseSubmit', { kind: kind, to: rv('fTo'), data: data, sig: sig });
       BM.cache(listKey(), A.list);
       BM.toast('已送出');
-      BM.go('apply');
+      BM.go('apply/report');
     };
   }
   function upload(file) {
@@ -892,7 +908,7 @@
   }
   function drawCase(c) {
     if (c.kind === 'cert') return renderCert(c);
-    title('<a class="crumb" href="#/apply">申請與通報 ›</a>' + esc(c.no));
+    title(crumb(c.kind) + esc(c.no));
     if (c.role === 'party') return renderParty(c);
     if (c.role === 'receiver') return renderRecv(c);
     return renderMine(c);
@@ -1346,7 +1362,7 @@
 
   // 在職證明：HR 按「開立」選公司 → 後端當場套範本（舊案件或沒設範本：HR 電腦上的 Claude 製作＝製作中）→ 已備妥 → HR 按「上傳」申請人才看得到
   function renderCert(c) {
-    title('<a class="crumb" href="#/apply">申請與通報 ›</a>' + esc(c.no));
+    title(crumb(c.kind) + esc(c.no));
     var R = c.role === 'receiver', d = c.data, res = d.result && d.result.id ? d.result : null, arc = d.result && d.result.archived, dr = R && d.draft, mk = R && !dr && d.making;
     var box = $('#modApply');
     box.innerHTML = '<div class="card" style="max-width:640px"><div class="rh" style="display:flex;gap:10px;align-items:center"><b style="flex:1;font-size:16px">' +

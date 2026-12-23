@@ -749,6 +749,7 @@
       var r = remindOf(s);
       ['inOn', 'outOn'].forEach(function (k) { r[k] = !!d[k]; });
       ['inTime', 'outTime'].forEach(function (k) { if (!/^\d\d:\d\d$/.test(d[k] || '')) throw new Error('時間格式不正確'); r[k] = d[k]; });
+      if (d.wifiOn !== undefined) r.wifiOn = !!d.wifiOn;
       var all = BM.store('test.remind') || {}; all[s.en] = r; BM.store('test.remind', all);
       return r;
     },

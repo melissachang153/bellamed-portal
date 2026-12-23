@@ -70,10 +70,9 @@
   }
   function pastCard(e) {
     return '<div class="card ev-card ev-past" data-id="' + e.id + '" role="button" tabindex="0">' +
-      '<div class="ev-body"><p class="ev-name">' + esc(e.name) + '</p><div class="ev-meta">' +
-      '<div>' + esc(BM.fmtRange(e.dates)) + (e.location ? '・' + esc(e.location) : '') + '</div><div>我：' + esc(mineText(e)) + '</div></div>' +
-      '<div class="ev-foot" style="justify-content:flex-end">' + (e.locked ? '<span class="small muted">🔒 已鎖定</span>' :
-        '<button type="button" class="btn small ghost" data-edit="' + e.id + '">修改紀錄</button>') + '</div></div></div>';
+      '<div class="ev-body"><div class="ev-top"><p class="ev-name">' + esc(e.name) + '</p>' +
+      (e.locked ? '<span class="small muted">🔒 已鎖定</span>' : BM.ibtn('edit', 'data-edit="' + e.id + '"', 'small', '修改紀錄')) + '</div><div class="ev-meta">' +
+      '<div>' + esc(BM.fmtRange(e.dates)) + (e.location ? '・' + esc(e.location) : '') + '</div><div>我：' + esc(mineText(e)) + '</div></div></div></div>';
   }
   function openEditRecord(e) {
     var mine = {};
@@ -132,7 +131,7 @@
     var mine = e.mine.length;
     var badges = [];
     if (e.status === 'cancelled') badges.push('<span class="badge bad">已取消</span>');
-    if (mine) badges.push('<span class="badge">我已報名</span>');
+    if (mine) badges.push('<span class="badge">已報名</span>');
     var end = e.dates[e.dates.length - 1];
     if (e.status !== 'cancelled' && e.dates[0] <= today && end >= today) badges.push('<span class="badge warn">進行中</span>');
     var count = '已報名 ' + e.peopleCount + ' 人' + (e.suggested !== '' ? '／建議 ' + e.suggested + ' 人' : '');
@@ -254,6 +253,24 @@
     };
   }
 
+  // ---------------- 年份篩選（歷年活動、參加紀錄）：頁面標題右側的篩選圖示，點開選年份 ----------------
+  function yearFilter(years, cur, pick) {
+    var head = $('#content .page-head');
+    if (!head) return;
+    var old = head.querySelector('.ev-year');
+    if (old) old.remove();
+    head.insertAdjacentHTML('beforeend', '<span class="more-wrap ev-year"><button type="button" class="btn ghost ibtn" aria-haspopup="true" aria-label="年份：' + esc(cur) + '" title="年份：' + esc(cur) + '">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.4V19l-3.6-2v-4.6z"/></svg></button><span class="more-pop" hidden>' +
+      years.map(function (y) { return '<button type="button" data-y="' + esc(y) + '"' + (String(y) === String(cur) ? ' class="on" aria-current="true"' : '') + '>' + esc(y) + '</button>'; }).join('') + '</span></span>');
+    var wrap = head.querySelector('.ev-year'), pop = wrap.querySelector('.more-pop');
+    wrap.firstChild.onclick = function () { pop.hidden = !pop.hidden; };
+    wrap.querySelectorAll('[data-y]').forEach(function (b) { b.onclick = function () { pop.hidden = true; pick(b.dataset.y); }; });
+  }
+  document.addEventListener('click', function (e) { // 點外面：關掉年份選單
+    var p = document.querySelector('.ev-year .more-pop:not([hidden])');
+    if (p && !p.parentNode.contains(e.target)) p.hidden = true;
+  });
+
   // ---------------- 歷年活動 ----------------
   function renderHistory(year) {
     var box = $('#evtab-history');
@@ -261,13 +278,10 @@
     var key = 'evh_' + (year || 'last');
     var draw = function (r) {
       if (!$('#evtab-history') || S.tab !== 'history') return;
-      box.innerHTML = '<div class="bar-row"><select class="input" id="hisYear" aria-label="年度" style="max-width:160px">' +
-        (r.years.length ? r.years : [r.year]).map(function (y) { return '<option value="' + y + '"' + (y === r.year ? ' selected' : '') + '>' + y + ' 年</option>'; }).join('') +
-        '</select></div>' +
-        (r.list.length ? '<div class="card" style="padding:0;overflow:auto"><table class="grid his-t"><thead><tr><th>日期</th><th>活動名稱</th><th>主辦</th></tr></thead><tbody>' +
+      yearFilter(r.years.length ? r.years : [r.year], r.year, renderHistory);
+      box.innerHTML = (r.list.length ? '<div class="card" style="padding:0;overflow:auto"><table class="grid his-t"><thead><tr><th>日期</th><th>活動名稱</th><th>主辦</th></tr></thead><tbody>' +
           r.list.map(function (e) { return '<tr><td>' + esc(BM.fmtRange(e.dates)) + '</td><td>' + esc(e.name) + '</td><td>' + esc(e.host || '—') + '</td></tr>'; }).join('') +
           '</tbody></table></div>' : '<div class="card empty">—</div>');
-      $('#hisYear').onchange = function () { renderHistory(this.value); };
     };
     if (BM.cached(key) === null) box.innerHTML = BM.skel();
     BM.swr(key, function () { return BM.api('eventHistory', { token: token(), year: year || '' }); }, draw);
@@ -277,8 +291,10 @@
   async function loadRecords() {
     var box = $('#evtab-records');
     if (!box) return;
-    box.innerHTML = BM.yearSelect(S.year, 'yearSel') + '<div id="recList"></div>';
-    $('#yearSel').onchange = function () { S.year = this.value; loadRecords(); };
+    var ys = []; // 2023～明年（和原本的下拉選單相同）
+    for (var i = Number(BM.today().slice(0, 4)) + 1; i >= 2023; i--) ys.push(String(i));
+    yearFilter(ys, S.year, function (y) { S.year = y; loadRecords(); });
+    box.innerHTML = '<div id="recList"></div>';
     var year = S.year;
     await BM.swr('rec_' + myKey() + '_' + year, function () { return BM.api('records', { token: token(), year: year }); }, function (rec) {
       if (S.year !== year || !$('#recList')) return; // 已切換到別的年度或別的功能

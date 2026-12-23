@@ -462,11 +462,11 @@
     html += '</div>';
     if (h.events) {
       // 手機版不顯示（電腦版保留）
-      html += '<div class="home-evs"><div class="section-title">即將舉行的醫學會</div>' + (h.events.length ? h.events.map(function (e) {
-        return '<a class="card list-item home-ev" href="#/events" data-ev="' + e.id + '"><div class="grow"><b>' + esc(e.name) + '</b>' +
+      html += '<div class="card home-evs"><div class="he-title">即將舉行的醫學會</div>' + (h.events.length ? h.events.map(function (e) {
+        return '<a class="list-item home-ev" href="#/events" data-ev="' + e.id + '"><div class="grow"><b>' + esc(e.name) + '</b>' +
           '<div class="small muted">' + esc(BM.fmtRange(e.dates)) + '・已報名 ' + e.peopleCount + ' 人</div></div>' +
-          (e.mine ? '<span class="badge">我已報名</span>' : '') + '</a>';
-      }).join('') : '<div class="card empty">—</div>') + '</div>';
+          (e.mine ? '<span class="badge">已報名</span>' : '') + '</a>';
+      }).join('') : '<div class="hl-empty">—</div>') + '</div>';
     }
     box.innerHTML = html;
     if ($('.home-att [data-punch]', box)) {
@@ -624,7 +624,7 @@
       '<div class="me-sec">基本資訊</div><div class="card me-kv" id="meBasic">' + BM.skel(2) + '</div>' +
       '<div class="me-sec">健檢紀錄</div><div class="card me-kv" id="meHealth"></div>' +
       '<div class="me-sec">設定</div><div class="card me-rows">' +
-      (canRemind ? '<button type="button" class="menu-row" id="meRemind">打卡提醒<span class="r"><span id="meRemindSum">' + esc(BM.remind.summary(BM.store('remind'))) + '</span> ›</span></button>' : '') +
+      (canRemind ? '<button type="button" class="menu-row" id="meRemind">打卡設定<span class="r"><span id="meRemindSum">' + esc(BM.remind.summary(BM.store('remind'))) + '</span> ›</span></button>' : '') +
       '<button type="button" class="menu-row" id="meSig">數位簽章<span class="r"><span id="meSigSum"></span> ›</span></button>' +
       '<button type="button" class="menu-row" id="mePw">修改密碼<span class="r">›</span></button>' +
       (isAdmin() && !TEST ? '<a class="menu-row" href="test.html">測試模式<span class="r">›</span></a>' : '') + '</div>' +
@@ -848,7 +848,7 @@
   function renderSettings(box, tab) {
     if (!SET_TABS.some(function (t) { return t[0] === tab; })) tab = 'staff';
     var cur = SET_TABS.filter(function (t) { return t[0] === tab; })[0];
-    box.innerHTML = '<div class="page-head"><h2>' + cur[1] + '</h2></div><div class="mod-body" id="setRoot"></div>';
+    box.innerHTML = '<div class="page-head"><h2>' + cur[1] + '</h2><span id="setAct"></span></div><div class="mod-body" id="setRoot"></div>';
     var root = $('#setRoot');
     if (tab === 'perm') return renderPerm(root);
     if (tab === 'staff') return BM.admin.events.mount(root, ['staff'], 'staff');
@@ -924,7 +924,7 @@
       el.innerHTML = '<div class="card" style="padding:0;overflow:auto"><table class="grid perm2"><thead><tr><th>選單</th>' +
         A.groups.map(function (g) { return '<th>' + g[1] + ' <small>' + people(g[0]).length + '</small></th>'; }).join('') + '<th>可匯出</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
         (showMenu ? '<div class="card">' + menuEditor() + '</div>' : '') +
-        '<div class="btn-row"><button class="btn ghost" id="mToggle">' + (showMenu ? '收起分組設定' : '調整選單分組與順序') + '</button><span class="grow"></span><button class="btn" id="pSave">儲存</button></div>';
+        '<div class="btn-row st-send"><button class="btn ghost" id="mToggle">' + (showMenu ? '收起分組設定' : '調整選單分組與順序') + '</button><button class="btn" id="pSave">儲存</button></div>';
       $$('[data-shut]', el).forEach(function (b) { b.onclick = function () { shut[b.dataset.shut] = !shut[b.dataset.shut]; draw(); }; });
       $$('[data-gall]', el).forEach(function (b) {
         b.onclick = function () {

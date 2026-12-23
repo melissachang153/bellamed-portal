@@ -1,4 +1,4 @@
-/* 寶漾行政系統：打卡提醒（我的 → 打卡提醒）
+/* 寶漾行政系統：打卡設定（我的 → 打卡設定）：打卡提醒、WiFi 預設開啟
    每個人設定上班／下班提醒時間；手機要先按「開啟通知」。
    後端每 5 分鐘檢查一次：放假、整段請假、已經打過卡就不提醒。通知內容只有「8:50 請記得打卡」。 */
 (function () {
@@ -62,7 +62,9 @@
 
   function open(after) {
     var r = BM.store('remind') || { inOn: false, inTime: '08:50', outOn: false, outTime: '18:00' };
-    var m = BM.modal('<h2>打卡提醒</h2><div class="rm-dev" id="rmDev"></div>' +
+    var m = BM.modal('<h2>打卡設定</h2><div class="rm-row rm-wifi"><span class="lb">WiFi 預設開啟</span>' +
+      '<button type="button" class="sw' + (r.wifiOn ? ' on' : '') + '" id="rmWifi" role="switch" aria-checked="' + !!r.wifiOn + '" aria-label="WiFi 預設開啟"></button></div>' +
+      '<div class="rm-sec">打卡提醒</div><div class="rm-dev" id="rmDev"></div>' +
       row('in', '上班', r.inOn, r.inTime) + row('out', '下班', r.outOn, r.outTime) +
       '<div class="btn-row"><button class="btn block" id="rmSave">儲存</button></div>');
     var el = m.el;
@@ -89,21 +91,28 @@
       var b = $('#rmS_' + k, el);
       b.onclick = function () { var on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); };
     });
+    var wifi = $('#rmWifi', el), wifiTouched = false;
+    var setSw = function (b, on) { b.classList.toggle('on', on); b.setAttribute('aria-checked', on); };
+    wifi.onclick = function () { wifiTouched = true; setSw(wifi, !wifi.classList.contains('on')); };
     var touched = false;
     el.addEventListener('click', function () { touched = true; }, true);
     el.addEventListener('input', function () { touched = true; }, true);
     get().then(function (x) {
+      if (x && el.isConnected && !wifiTouched) setSw(wifi, !!x.wifiOn);
       if (!x || !el.isConnected || touched || JSON.stringify(x) === JSON.stringify(r)) return; // 使用者動過就不蓋掉
       ['in', 'out'].forEach(function (k) {
         $('#rmT_' + k, el).value = x[k + 'Time'];
-        $('#rmS_' + k, el).classList.toggle('on', !!x[k + 'On']);
+        setSw($('#rmS_' + k, el), !!x[k + 'On']);
       });
     }).catch(function () { });
     $('#rmSave', el).onclick = async function () {
       var d = { inOn: $('#rmS_in', el).classList.contains('on'), inTime: $('#rmT_in', el).value, outOn: $('#rmS_out', el).classList.contains('on'), outTime: $('#rmT_out', el).value };
+      var cur = BM.store('remind') || {};
+      var changed = ['inOn', 'inTime', 'outOn', 'outTime'].some(function (k) { return cur[k] !== d[k]; });
+      if (wifiTouched) d.wifiOn = wifi.classList.contains('on'); // 沒動過就不送，後端保留原值
       var send = function () { return BM.api('remindSave', Object.assign({ token: token() }, d)); };
-      if ((d.inOn || d.outOn) && devState() !== 'on') {
-        // 這支手機還沒開通知：視窗留著，請使用者按「開啟通知」
+      if (changed && (d.inOn || d.outOn) && devState() !== 'on') {
+        // 改了提醒，但這支手機還沒開通知：視窗留著，請使用者按「開啟通知」
         var x = await BM.run(send);
         BM.store('remind', x);
         BM.toast('已儲存，請按「開啟通知」');
@@ -112,7 +121,7 @@
       var old = BM.store('remind');
       m.close();
       BM.save({
-        what: '打卡提醒', key: 'remind',
+        what: '打卡設定', key: 'remind',
         apply: function () { BM.store('remind', Object.assign({}, old || {}, d)); if (after) after(BM.store('remind')); return function () { BM.store('remind', old); if (after) after(old); }; },
         send: send,
         done: function (x) { BM.store('remind', x); if (after) after(x); }
