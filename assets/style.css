@@ -1390,3 +1390,9 @@ td.ad-st .att-reason { display: block; }
 .nw-reg .nw-row { border-top: 0; padding: 6px 0; min-height: 44px; }
 .nw-row .grow { flex: 1; min-width: 0; }
 .nw-row small { display: block; color: var(--muted); font-size: 13px; }
+.nw-add .input { flex: 1 1 180px; }
+.nw-nm { display: flex; align-items: center; font-size: 15px; min-width: 0; }
+.nw-nm span { overflow-wrap: anywhere; }
+.nw-ic { border: 0; background: none; color: var(--muted); width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; padding: 0; flex: none; margin-right: -10px; cursor: pointer; }
+.nw-ic:hover { color: var(--brand); background: var(--brand-2); }
+.nw-nm .nw-ic { margin: -8px 0; }

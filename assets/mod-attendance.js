@@ -764,17 +764,19 @@
   function netApi(action, data, opts) {
     return BM.run(async function () { return BM.api(action, Object.assign({ token: token(), net: await netToken() }, data)); }, opts);
   }
+  var NW_PEN = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
+  var NW_BIN = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5"/></svg>';
   function drawNet(el, r) {
     var st = S.nwRegion || String(S.me.region || '').charAt(0);
     S.nwRegion = ATT.NET.regions.indexOf(st) >= 0 ? st : '北';
-    var chip = r.cur === 'in' ? '<span class="net y">' + WIFI + '已加入・' + NW_REGION[r.curRegion] + '</span>' : '<span class="net">' + (r.cur === 'out' ? '還沒加入' : '查不到') + '</span>';
-    el.innerHTML = '<div class="card"><div class="nw-now"><b>目前的網路</b>' + chip + '<button type="button" class="btn ghost small" id="nwRe">↻ 重查</button></div>' +
-      (r.cur === 'out' ? '<div class="nw-add">' + nwSeg(S.nwRegion) + '<button type="button" class="btn" id="nwAdd">加入目前的網路</button></div>' : '') + '</div>' +
+    var chip = r.cur === 'in' ? '<span class="net y">' + WIFI + (r.curName ? esc(r.curName) : '已加入・' + NW_REGION[r.curRegion]) + '</span>' : '<span class="net">' + (r.cur === 'out' ? '還沒加入' : '查不到') + '</span>';
+    el.innerHTML = '<div class="card"><div class="nw-now"><b>目前的網路</b>' + chip + '<button type="button" class="btn ghost small" id="nwRe">↻ 讀取</button></div>' +
+      (r.cur === 'out' ? '<div class="nw-add">' + nwSeg(S.nwRegion) + '<input class="input" id="nwName" maxlength="20" placeholder="名稱" aria-label="名稱" value="' + esc(S.nwName || '') + '"><button type="button" class="btn" id="nwAdd">加入目前的網路</button></div>' : '') + '</div>' +
       '<div class="card"><p class="nw-h">檢查公司網路</p>' + ATT.NET.regions.map(function (g) {
         var ns = r.nets.filter(function (n) { return n.region === g; }), on = !!r.on[g];
         return '<div class="nw-reg"><div class="nw-sw"><b>' + NW_REGION[g] + '</b><button type="button" class="sw' + (on ? ' on' : '') + '" data-no="' + g + '" role="switch" aria-checked="' + on + '" aria-label="' + NW_REGION[g] + '檢查公司網路"' + (ns.length ? '' : ' disabled') + '></button></div>' +
           (ns.map(function (n) {
-            return '<div class="nw-row"><div class="grow"><small>' + md(n.at) + ' 加入，最近打卡 ' + (n.last ? md(n.last) : '—') + '</small></div><button type="button" class="btn ghost small" data-nx="' + esc(n.id) + '">移除</button></div>';
+            return '<div class="nw-row"><div class="grow"><div class="nw-nm"><span>' + esc(n.name || NW_REGION[g]) + '</span><button type="button" class="nw-ic" data-nn="' + esc(n.id) + '" aria-label="改名稱">' + NW_PEN + '</button></div><small>' + md(n.at) + ' 加入，最近打卡 ' + (n.last ? md(n.last) : '—') + '</small></div><button type="button" class="nw-ic" data-nx="' + esc(n.id) + '" aria-label="移除">' + NW_BIN + '</button></div>';
           }).join('') || '<div class="nw-row"><small>還沒加入</small></div>') + '</div>';
       }).join('') + '</div>' +
       (r.seen.length ? '<div class="card"><p class="nw-h">沒認出的網路</p>' + r.seen.map(function (x) {
@@ -793,24 +795,39 @@
       b.onclick = function () { var g = b.dataset.no; return act('attNetOn', { region: g, on: !r.on[g] }, NW_REGION[g] + (r.on[g] ? '已關閉' : '已開啟')); };
     });
     $('#nwRe', el).onclick = function () { return act('attNetGet', {}); };
-    if ($('#nwAdd', el)) $('#nwAdd', el).onclick = function () { return act('attNetAdd', { region: S.nwRegion }, '已加入'); };
+    if ($('#nwAdd', el)) {
+      $('#nwName', el).oninput = function () { S.nwName = this.value; }; // 讀取後重畫，打到一半的名字要留著
+      $('#nwAdd', el).onclick = async function () {
+        var n = await netApi('attNetAdd', { region: S.nwRegion, name: $('#nwName', el).value });
+        S.nwName = '';
+        BM.toast('已加入');
+        if (el.isConnected) drawNet(el, n);
+      };
+    }
+    $$('[data-nn]', el).forEach(function (b) {
+      b.onclick = function () {
+        var x = r.nets.filter(function (n) { return n.id === b.dataset.nn; })[0];
+        var m = BM.modal('<h2>網路名稱</h2><input class="input" id="nnName" maxlength="20" aria-label="網路名稱" value="' + esc(x.name || '') + '"><div class="btn-row sub-row"><button type="button" class="btn" id="nnOk">儲存</button></div>');
+        $('#nnOk', m.el).onclick = async function () { await act('attNetName', { id: x.id, name: $('#nnName', m.el).value }, '已儲存'); m.close(); };
+      };
+    });
     $$('[data-nx]', el).forEach(function (b) {
       b.onclick = async function () {
         var x = r.nets.filter(function (n) { return n.id === b.dataset.nx; })[0], g = x.region;
         var last = r.nets.filter(function (n) { return n.region === g; }).length === 1;
         var any = ATT.NET.regions.some(function (k) { return r.on[k] && !(last && k === g); });
-        if (await BM.ask('移除這個公司網路嗎？' + (last && r.on[g] ? '\n' + NW_REGION[g] + '會關閉檢查' : '') + (any ? '\n連這個網路的人勾 WiFi 會不能打卡' : ''), { ok: '移除' })) await act('attNetRemove', { id: x.id }, '已移除');
+        if (await BM.ask('移除「' + (x.name || NW_REGION[g]) + '」嗎？' + (last && r.on[g] ? '\n' + NW_REGION[g] + '會關閉檢查' : '') + (any ? '\n連這個網路的人勾 WiFi 會不能打卡' : ''), { ok: '移除' })) await act('attNetRemove', { id: x.id }, '已移除');
       };
     });
     $$('[data-ns]', el).forEach(function (b) {
       b.onclick = function () {
-        var m = BM.modal('<h2>加入公司網路</h2><label class="f">地點</label>' + nwSeg(S.nwRegion) + '<div class="btn-row sub-row"><button type="button" class="btn" id="nsOk">加入</button></div>');
+        var m = BM.modal('<h2>加入公司網路</h2><label class="f">地點</label>' + nwSeg(S.nwRegion) + '<label class="f" for="nsName">名稱</label><input class="input" id="nsName" maxlength="20"><div class="btn-row sub-row"><button type="button" class="btn" id="nsOk">加入</button></div>');
         regionBind(m.el);
-        $('#nsOk', m.el).onclick = async function () { await act('attNetAdd', { seen: b.dataset.ns, region: S.nwRegion }, '已加入'); m.close(); };
+        $('#nsOk', m.el).onclick = async function () { await act('attNetAdd', { seen: b.dataset.ns, region: S.nwRegion, name: $('#nsName', m.el).value }, '已加入'); m.close(); };
       };
     });
   }
-  // 換了 WiFi 再回到這一頁：自動重查
+  // 換了 WiFi 再回到這一頁：自動讀取
   document.addEventListener('visibilitychange', function () {
     var el = document.getElementById('setBody');
     if (!document.hidden && el && S.tab === 'settings' && S.setSeg === 'net' && !document.querySelector('.modal-wrap')) renderNet(el).catch(function () { });

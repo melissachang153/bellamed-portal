@@ -923,7 +923,7 @@ var ATT = (function () {
 
   // ======================= 公司網路 =======================
   // on＝{ 北: true, … }：那一區的人勾 WiFi 要不要檢查；檢查時，任何一區加入的網路都算公司網路
-  // st＝{ on, nets: [{ id, code, region, at, last }], seen: [{ id, code, at, who: [員編] }] }；code 是中繼服務給的亂碼，不是 IP
+  // st＝{ on, nets: [{ id, code, region, name, at, last }], seen: [{ id, code, at, who: [員編] }] }；code 是中繼服務給的亂碼，不是 IP
   var NET = {
     regions: ['北', '中', '南'], keep: 7, max: 20, maxSeen: 15,
     // 一區的網路都移除了，那一區就自動關掉
@@ -951,23 +951,25 @@ var ATT = (function () {
       st.seen.sort(function (a, b) { return a.at < b.at ? 1 : -1; });
       st.seen = st.seen.slice(0, NET.maxSeen);
     },
+    // 名字：HR 自己取，可以不填
+    nameOf: function (v) { return String(v || '').replace(/\s+/g, ' ').trim().slice(0, 20); },
     // 加入：已經有的不會多一筆
-    add: function (st, code, region, stamp, uid) {
+    add: function (st, code, region, stamp, uid, name) {
       if (NET.regions.indexOf(region) < 0) throw new Error('請選擇地點');
       if (!code) throw new Error('查不到網路，請再試一次');
       var had = NET.find(st, code);
       if (!had) {
         if (st.nets.length >= NET.max) throw new Error('公司網路最多 ' + NET.max + ' 個，請先移除不用的');
-        st.nets.push({ id: uid(), code: code, region: region, at: stamp.slice(0, 10), last: '' });
-      }
+        st.nets.push({ id: uid(), code: code, region: region, name: NET.nameOf(name), at: stamp.slice(0, 10), last: '' });
+      } else if (NET.nameOf(name)) had.name = NET.nameOf(name);
       st.seen = st.seen.filter(function (x) { return x.code !== code; });
       return !had;
     },
     // 給設定頁看的：不含亂碼；cur＝HR 現在的網路（'' 查不到）
     view: function (st, cur, nameOf) {
       var n = NET.find(st, cur);
-      return { on: st.on, cur: !cur ? 'unknown' : n ? 'in' : 'out', curRegion: n ? n.region : '',
-        nets: st.nets.map(function (x) { return { id: x.id, region: x.region, at: x.at, last: x.last }; }),
+      return { on: st.on, cur: !cur ? 'unknown' : n ? 'in' : 'out', curRegion: n ? n.region : '', curName: n && n.name || '',
+        nets: st.nets.map(function (x) { return { id: x.id, region: x.region, name: x.name || '', at: x.at, last: x.last }; }),
         seen: st.seen.map(function (x) { return { id: x.id, at: x.at.slice(0, 16), who: x.who.map(nameOf).filter(Boolean) }; }) };
     }
   };

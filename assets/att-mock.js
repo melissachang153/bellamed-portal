@@ -119,9 +119,10 @@ var ATT_MOCK = function (opts) {
       attNetAdd: function (d) {
         var st = netAdmin(d), x = d.seen ? st.seen.filter(function (y) { return y.id === d.seen; })[0] : null;
         if (d.seen && !x) throw new Error('這個網路已經處理過了');
-        ATT.NET.add(st, x ? x.code : netCode(d.net), String(d.region || ''), now().stamp, uid);
+        ATT.NET.add(st, x ? x.code : netCode(d.net), String(d.region || ''), now().stamp, uid, d.name);
         return netView(d, st);
       },
+      attNetName: function (d) { var st = netAdmin(d); st.nets.forEach(function (n) { if (n.id === d.id) n.name = ATT.NET.nameOf(d.name); }); return netView(d, st); },
       attNetRemove: function (d) { var st = netAdmin(d); st.nets = st.nets.filter(function (n) { return n.id !== d.id; }); return netView(d, ATT.NET.fix(st)); },
       attNetOn: function (d) { var st = netAdmin(d); ATT.NET.turn(st, String(d.region || ''), d.on === true); return netView(d, ATT.NET.fix(st)); },
       attReview: function (d) { return svc.review(me(d)); },
