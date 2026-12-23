@@ -47,7 +47,7 @@ var ATT_MOCK = function (opts) {
     audit: function () { },
     canExport: function (m) { return m.role === 'manager' || m.dept === '行政'; },
     adjust: function (id, y, k) { return ((DB.Adj || {})[id] || {})[y] && DB.Adj[id][y][k] || 0; },
-    notify: function (toId, text) { if (opts.notify) opts.notify(toId, text); },
+    notify: function (toId, text, res) { if (opts.notify) opts.notify(toId, text, res); },
     net: { on: function (m) { return netSt().on[m.region] === true; }, check: function (m, net) {
       var code = netCode(net), st = netSt(), n = ATT.NET.find(st, code);
       if (!code) return 'unknown';

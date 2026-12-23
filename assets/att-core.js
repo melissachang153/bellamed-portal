@@ -429,7 +429,7 @@ var ATT = (function () {
         save(r, false);
         env.audit('系統', '假單 HR 自動通過', p.en + ' ' + title(r) + ' ' + summary(r));
         if (r.status === 'pending') notifyNext(r);
-        else env.notify(p.id, '✅ 你的' + title(r) + '已核准：' + summary(r));
+        else env.notify(p.id, '✅ 你的' + title(r) + '已核准：' + summary(r), result(r, '已核准'));
       });
       return list.length;
     }
@@ -688,6 +688,11 @@ var ATT = (function () {
             source: 'fix', reqId: r.id, voided: '', createdAt: now.stamp, seg: isSeg2(eff.data) ? '2' : '', wifi: '' });
         });
       }
+    }
+    // 給申請人的一行結果（通知圖示、手機通知）：不寫假別和原因，點開才看得到
+    function result(r, text) {
+      var d = r.data || {}, a = md(d.fromDate || d.date), b = d.toDate ? md(d.toDate) : a;
+      return { id: r.id, text: a + (b === a ? '' : '–' + b) + ' ' + (TYPE_LABEL[r.type] || '申請') + text };
     }
     function notifyNext(r) {
       var p = person(r.staffId); if (!p) return;
@@ -972,7 +977,7 @@ var ATT = (function () {
         if (currentApprover(r, p, env.people()) !== me.id) throw new Error('這張申請單目前不是由你審核');
         note = String(note || '').trim().slice(0, 200);
         var stageName = r.stages[r.stage];
-        var eff = null;
+        var eff = null, mode = r.mode;
         if (approve) {
           r.history.push({ t: now.stamp, by: me.en, act: 'approve', note: STAGE_LABEL[stageName] + '核准' + (note ? '：' + note : '') });
           if (stageName === 'hr') r.hrOk = true;
@@ -991,8 +996,11 @@ var ATT = (function () {
         save(r, false);
         effect(r, eff, now);
         env.audit(me.en, approve ? '核准申請' : '退件', p.en + ' ' + title(r) + ' ' + summary(r));
-        if (r.status === 'pending') notifyNext(r);
-        else env.notify(p.id, (r.status === 'rejected' ? '❌ 你的' + title(r) + '被退件：' : r.status === 'cancelled' ? '✅ 已取消' + title(r) + '：' : '✅ 你的' + title(r) + '已核准：') + summary(r) + (approve ? '' : '\n原因：' + note));
+        var res = p.id === me.id ? null : result(r, (mode === 'edit' ? '的修改' : mode === 'cancel' ? '的取消申請' : '') + (approve ? '已核准' : '已退件'));
+        if (r.status === 'pending') {
+          notifyNext(r);
+          if (!approve && res) env.notify(p.id, '❌ 你的' + title(r) + '取消申請被退件：' + summary(r) + '\n原因：' + note, res);
+        } else env.notify(p.id, (r.status === 'rejected' ? '❌ 你的' + title(r) + '被退件：' : r.status === 'cancelled' ? '✅ 已取消' + title(r) + '：' : '✅ 你的' + title(r) + '已核准：') + summary(r) + (approve ? '' : '\n原因：' + note), res);
         return reqView(r, me);
       },
       myRequests: function (me) {

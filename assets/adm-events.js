@@ -623,16 +623,16 @@
     // 數位簽章：清空密碼和簽章，本人重新建立（管理員看不到密碼和簽章）
     if (!isNew) $('#sSigRe', r).onclick = async function () {
       if (!await BM.ask('重置 ' + (s.enName || s.name) + ' 的數位簽章？\n密碼和簽章會清空，本人要重新建立。已經簽好的文件不變。', { ok: '重置' })) return;
-      await call('resetSigPin', { id: s.id });
+      var rs = await call('resetSigPin', { id: s.id });
       s.hasSig = false;
       $('#sSigSt', r).textContent = '未建立'; $('#sSigRe', r).disabled = true;
-      BM.toast('已重置');
+      BM.toast(rs && rs.told ? '已重置，已用手機通知本人' : '已重置，請通知本人');
     };
     if (!isNew && !s.admin) {
       $('#sReset', r).onclick = async function () {
         if (!await BM.ask('把 ' + (s.enName || s.name) + ' 的密碼恢復為預設密碼 ' + s.birthday + '？\n對方下次登入需重新設定新密碼。')) return;
-        await call('setStaffPassword', { id: s.id, reset: true });
-        BM.toast('已恢復並解鎖，對方需重新登入');
+        var rp = await call('setStaffPassword', { id: s.id, reset: true });
+        BM.toast(rp && rp.told ? '已恢復並解鎖，已用手機通知本人' : '已恢復並解鎖，請通知本人');
         reload();
       };
       $('#sSetPw', r).onclick = async function () {

@@ -36,6 +36,7 @@
     BM.store('staff', null);
     BM.clearCache(); // 共用裝置也不會留下別人的資料（也清掉記憶體裡的檔案和預先載入）
     P = null;
+    closeNotices();
     warmed = false;
     showLogin();
   };
@@ -260,6 +261,7 @@
   function drawFrame() {
     var me = P.me;
     $('#who').textContent = me.name;
+    drawBell();
     drawBottom();
     var av = $('#userBtn .avatar');
     if (!av.dataset.def) av.dataset.def = av.innerHTML;
@@ -374,6 +376,8 @@
     var r = currentRoute();
     var parts = r.split('/');
     var box = $('#content');
+    closeNotices();
+    if (parts[0] === 'n') return goNotice(parts[1], parts.slice(2).join('/')); // 點手機通知進來
     // 換頁時關掉上一頁開著的視窗（不然會蓋在新頁面上）
     Array.prototype.forEach.call(document.querySelectorAll('.modal-wrap'), function (w) { w.remove(); });
     document.body.classList.remove('noscroll');
@@ -390,10 +394,104 @@
       var subs = subsOf(mod.key), alias = mod.key === 'attendance' ? { punch: 'detail', records: 'detail', team: 'detail', fix: 'apply', leave: 'apply', ot: 'apply', calendar: 'settings' } : {};
       var sub = subs.filter(function (s) { return s[0] === (alias[parts[1]] || parts[1]); })[0] || subs[0];
       box.innerHTML = '<div class="page-head"><h2>' + esc(sub ? sub[1] : modName(mod)) + '</h2></div><div id="modRoot"></div>';
-      return BM.modules[mod.key].mount($('#modRoot'), P.me, sub && !alias[parts[1]] ? sub[0] : parts[1]);
+      var done = BM.modules[mod.key].mount($('#modRoot'), P.me, sub && !alias[parts[1]] ? sub[0] : parts[1]);
+      if (wantReq) openWant();
+      return done;
     }
     renderSoon(box, mod);
   }
+
+  // ---------------- 通知（頁首鈴鐺；和手機通知同一份內容，看過一邊兩邊都算已讀） ----------------
+  var ntSeen = {}, wantReq = ''; // ntSeen：這次剛看過的（後端還沒回來前先算已讀）
+  function notices() {
+    var l = (P && P.notices) || [];
+    l.forEach(function (n) { if (ntSeen[n.id]) n.read = true; });
+    return l;
+  }
+  function drawBell() {
+    var n = notices().filter(function (x) { return !x.read; }).length, b = $('#ntBtn');
+    $('i', b).hidden = !n;
+    $('i', b).textContent = n > 9 ? '9+' : n;
+    b.setAttribute('aria-label', n ? '通知，' + n + ' 則未讀' : '通知');
+    if ($('#ntBox')) drawNotices();
+  }
+  function setNotices(l) { if (!P || !Array.isArray(l)) return; P.notices = l; drawBell(); BM.cache('portal', P); }
+  function pullNotices() {
+    if (!P || !token()) return;
+    var t = token();
+    BM.run(function () { return BM.api('noticeList', { token: t }); }, { silent: true }).then(function (l) { if (t === token()) setNotices(l); }, function () { });
+  }
+  // id 空白＝全部已讀
+  function readNotice(id) {
+    var ids = id ? [id] : notices().filter(function (n) { return !n.read; }).map(function (n) { return n.id; });
+    if (!ids.length || (id && notices().some(function (n) { return n.id === id && n.read; }))) return;
+    ids.forEach(function (x) { ntSeen[x] = 1; });
+    setNotices(notices());
+    var t = token();
+    BM.run(function () { return BM.api('noticeRead', id ? { token: t, id: id } : { token: t, all: true }); }, { silent: true }).then(function (l) { if (t === token()) setNotices(l); }, function () { });
+    // 這支手機通知列上的同一則一起收掉
+    if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(function (r) {
+      return r && r.getNotifications ? r.getNotifications().then(function (l) { l.forEach(function (x) { if (ids.indexOf(String(x.tag).slice(2)) >= 0) x.close(); }); }) : null;
+    }).catch(function () { });
+  }
+  function goNotice(id, link) {
+    readNotice(id);
+    var m = /^attendance\/apply\/([\w-]+)$/.exec(link);
+    if (m) { wantReq = m[1]; link = 'attendance/apply'; }
+    link = '#/' + (link || 'home');
+    if (location.hash === link) route(); else location.replace(link);
+  }
+  // 請假、補登、加班：到休假申請頁，直接打開那一張（抓最新的，不用暫存）
+  function openWant() {
+    var id = wantReq, h = location.hash;
+    wantReq = '';
+    BM.run(function () { return BM.api('attReq', { token: token(), id: id }); }).then(function (r) {
+      if (location.hash === h) BM.modules.attendance.openReq(r, refreshHome);
+    }, function () { });
+  }
+  function closeNotices() {
+    var b = $('#ntBox');
+    if (b) b.remove();
+    $('#ntBtn').setAttribute('aria-expanded', 'false');
+  }
+  function drawNotices() {
+    var box = $('#ntBox'), l = notices(), d = BM.today();
+    var top = $('.nt-list', box), y = top ? top.scrollTop : 0;
+    box.innerHTML = '<div class="nt-h"><b>通知</b>' + (l.some(function (n) { return !n.read; }) ? '<button type="button" class="link-btn">全部已讀</button>' : '') + '</div>' +
+      '<div class="nt-list">' + (l.map(function (n) {
+        return '<button type="button" class="nt-row' + (n.read ? '' : ' un') + '" data-nt="' + esc(n.id) + '"><u></u><span>' + esc(n.text) + '</span><em>' +
+          esc(n.at.slice(0, 10) === d ? n.at.slice(11, 16) : n.at.slice(5, 10).replace('-', '/')) + '</em></button>';
+      }).join('') || '<div class="nt-none">沒有通知</div>') + '</div>';
+    $('.nt-list', box).scrollTop = y;
+    if ($('.link-btn', box)) $('.link-btn', box).onclick = function () { readNotice(''); };
+    $$('[data-nt]', box).forEach(function (a) {
+      a.onclick = function () {
+        var n = l.filter(function (x) { return x.id === a.dataset.nt; })[0];
+        if (!n.link) return readNotice(n.id);
+        closeNotices();
+        readNotice(n.id);
+        // 用一般換頁，按上一頁回得來
+        var m = /^attendance\/apply\/([\w-]+)$/.exec(n.link);
+        if (m) wantReq = m[1];
+        BM.go(m ? 'attendance/apply' : n.link);
+      };
+    });
+  }
+  $('#ntBtn').onclick = function () {
+    if (!P) return;
+    if ($('#ntBox')) return closeNotices();
+    if (mobile.matches) setSide(false); // 手機「更多」選單開著就先收起來
+    var b = document.createElement('div');
+    b.id = 'ntBox'; b.className = 'nt-box'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', '通知');
+    $('#appView').appendChild(b);
+    this.setAttribute('aria-expanded', 'true');
+    drawNotices();
+    pullNotices();
+  };
+  document.addEventListener('click', function (e) { if ($('#ntBox') && e.target.isConnected && !e.target.closest('#ntBox, #ntBtn')) closeNotices(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('#ntBox')) { closeNotices(); $('#ntBtn').focus(); } });
+  // 網站開著時收到手機通知：鈴鐺馬上更新
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.bmNotice) pullNotices(); });
 
   function renderSoon(box, mod) {
     box.innerHTML = '<div class="page-head"><h2>' + esc(modName(mod)) + '</h2></div><div class="card empty"><b>即將推出</b></div>';
@@ -431,6 +529,7 @@
   function todoAction(t) {
     if (t.kind === 'rejected') return BM.modules.attendance.openReqById(t.id, refreshHome);
     if (t.kind === 'case') return BM.go('apply/' + t.id);
+    if (t.kind === 'repair') return BM.go('repair/status/' + t.id);
     if (t.kind === 'event') { BM.go('events'); setTimeout(function () { BM.modules.events.openEvent(t.id); }, 500); return; }
     BM.go('attendance/detail');
   }
@@ -1094,6 +1193,9 @@
     try { P = await BM.api('portal', { token: token() }); BM.cache('portal', P); drawFrame(); } catch (e) { }
   }
 
+  // 簽收、回報完：背景更新首頁的待辦，回首頁時那一筆已經不見
+  BM.onDone = function (a) { if (P && ['repairReply', 'repairInvoice', 'repairUpdate', 'caseSign', 'caseAct'].indexOf(a) >= 0) refreshPortal(); };
+
   // ---------------- 自動更新 ----------------
   // 網站有新版：回到畫面時、開著時每 5 分鐘檢查，有新版就跳出「已有新版本」，按「更新」原地重新載入
   // （有開著的視窗或正在輸入時先不跳，等換頁或回到畫面；還有修改在背景送出時，按鈕等送完才能按）
@@ -1142,7 +1244,7 @@
   setInterval(function () {
     if (document.visibilityState !== 'visible') return;
     checkVersion();
-    if (P && currentRoute() === 'home' && !uiBusy()) refreshHome();
+    if (P && currentRoute() === 'home' && !uiBusy()) refreshHome(); else pullNotices();
   }, 5 * 60000);
   // 有新版但當時在填表：換頁時再載入
   window.addEventListener('hashchange', function () { if (newVer) setTimeout(reloadIfNew, 300); });

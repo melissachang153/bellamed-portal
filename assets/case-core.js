@@ -298,7 +298,7 @@ var CaseCore = (function () {
       c.status = ok ? 'accepted' : 'rejected';
       if (!ok) c.decision = reasons.map(function (k) { return L.reject[k]; }).join('；') + (f.accept.note ? '\n' + f.accept.note : '');
       note = ok ? '' : c.decision;
-      out.notify.push({ to: c.staffId, text: '📄 ' + c.no + ' 有一份' + (ok ? '受理' : '不受理') + '通知，請到「申請與通報」查看並簽收。' });
+      out.notify.push({ to: c.staffId, text: '📄 ' + c.no + ' 有一份' + (ok ? '受理' : '不受理') + '通知' });
     } else if (a === 'reg1' || a === 'reg2') {
       need(R && cpl, '目前不能登錄');
       need(a === 'reg1' ? !!f.accept && f.accept.ok : !!f.decide, a === 'reg1' ? '受理後才能登錄' : '作成決定後才能登錄');
@@ -325,7 +325,7 @@ var CaseCore = (function () {
       var id = 'v' + (f.ivSeq = (f.ivSeq || 0) + 1);
       f.ivs.push({ id: id, staffId: sid, name: nm, role: role, when: p.when, place: txt(p.place, 60), by: txt(p.by, 40) || ctx.me.en, t: now, dl: dl });
       note = L.ivRole[role] + ' ' + nm + ' ' + p.when.replace('T', ' ');
-      if (sid) out.notify.push({ to: sid, text: '📅 您有一份訪談通知（' + c.no + '），請到「申請與通報」查看並簽收。' });
+      if (sid) out.notify.push({ to: sid, text: '📅 您有一份訪談通知（' + c.no + '）' });
     } else if (a === 'ivScan') {
       // 紙本簽收：匯入收受人簽好的訪談通知書掃描檔，取代系統上的通知書，算已簽收（可重新匯入）
       var sv = ivAt(p.ivId), shd = dlOf(sv).hand; need(R, '只有受理人可以匯入');
@@ -353,7 +353,7 @@ var CaseCore = (function () {
       var sv = ivAt(p.ivId); need(ctx.me && sv.staffId === ctx.me.id, '找不到這筆訪談');
       need(txt(p.note, 200), '請填寫方便的時間');
       sv.resched = { t: now, note: txt(p.note, 200) }; note = sv.name + ' 希望改約：' + sv.resched.note;
-      out.notify.push({ to: 'admin', text: '📅 ' + c.no + ' 有受訪者希望改約訪談時間，請到系統查看。' });
+      out.notify.push({ to: 'admin', text: '📅 ' + c.no + ' 有受訪者希望改約訪談時間' });
     } else if (a === 'report') {
       need(R && cpl && c.status === 'accepted', '目前不能撰寫調查報告');
       need(!(f.report && f.report.sent), '已送出核定，不能再修改');
@@ -373,7 +373,7 @@ var CaseCore = (function () {
       need(ap === 'self' || ctx.gmId, '找不到總經理');
       f.report.approver = ap; f.report.sent = now;
       note = ap === 'gm' ? '送總經理核定' : '由受理人自行核定（總經理迴避）';
-      if (ap === 'gm') out.notify.push({ to: ctx.gmId, text: '📝 有一份調查報告待核定（' + c.no + '），請到「申請與通報」查看。' });
+      if (ap === 'gm') out.notify.push({ to: ctx.gmId, text: '📝 有一份調查報告待核定（' + c.no + '）' });
     } else if (a === 'approve') {
       need(f.report && f.report.sent && !f.report.appr, '目前沒有待核定的報告');
       var gmOk = f.report.approver === 'gm' ? (ctx.me && ctx.me.id === ctx.gmId) : R;
@@ -383,12 +383,12 @@ var CaseCore = (function () {
       need(op === 'agree' || txt(p.note, 1000), '請填寫意見');
       f.report.appr = { opinion: op, note: txt(p.note, 1000), t: now, by: ctx.me.en };
       note = op === 'agree' ? '同意調查結論' : '其他意見：' + f.report.appr.note;
-      if (f.report.approver === 'gm') out.notify.push({ to: 'admin', text: '📝 ' + c.no + ' 的調查報告已核定，請到系統作成決定通知。' });
+      if (f.report.approver === 'gm') out.notify.push({ to: 'admin', text: '📝 ' + c.no + ' 的調查報告已核定' });
     } else if (a === 'extend') {
       need(R && cpl && c.status === 'accepted' && !f.extend, '目前不能延長');
       need(txt(p.note, 500), '請填寫延長原因');
       f.extend = { t: now, note: txt(p.note, 500) }; note = f.extend.note;
-      out.notify.push({ to: c.staffId, text: '📄 ' + c.no + ' 決定期限延長 1 個月，請到「申請與通報」查看。' });
+      out.notify.push({ to: c.staffId, text: '📄 ' + c.no + ' 決定期限延長 1 個月' });
     } else if (a === 'decide') {
       need(R && cpl && c.status === 'accepted', '目前不能作成決定');
       need(f.report && f.report.appr, '調查報告核定後才能作成決定');
@@ -398,8 +398,8 @@ var CaseCore = (function () {
       c.status = 'decided';
       c.decision = (p.ok ? '申訴成立' : '申訴不成立') + '\n事實：' + f.decide.fact + '\n理由：' + f.decide.reason + (f.decide.measures ? '\n處理措施：' + f.decide.measures : '');
       note = p.ok ? '申訴成立' : '申訴不成立';
-      out.notify.push({ to: c.staffId, text: '📄 ' + c.no + ' 已作成決定，請到「申請與通報」查看並簽收。' });
-      if (f.decide.accusedId) out.notify.push({ to: f.decide.accusedId, text: '📄 您有一份申訴決定通知（' + c.no + '），請到「申請與通報」查看並簽收。' });
+      out.notify.push({ to: c.staffId, text: '📄 ' + c.no + ' 已作成決定' });
+      if (f.decide.accusedId) out.notify.push({ to: f.decide.accusedId, text: '📄 您有一份申訴決定通知（' + c.no + '）' });
     } else if (a === 'disc') {
       need(R && cpl && (c.status === 'decided' || c.status === 'closed' || c.status === 'appealed'), '作成決定後才能紀錄');
       need(txt(p.note, 500), '請填寫處理內容'); f.disc.push({ t: now, note: txt(p.note, 500) }); note = txt(p.note, 500);
@@ -425,7 +425,7 @@ var CaseCore = (function () {
     } else if (a === 'withdraw') {
       need(ctx.role === 'applicant' && cpl && (c.status === 'submitted' || c.status === 'accepted') && !f.withdrawn, '目前不能撤回');
       f.withdrawn = now; note = txt(p.note, 500);
-      out.notify.push({ to: 'admin', text: '📮 ' + c.no + ' 申訴人撤回申訴，請到系統處理（仍須視情況採取保護措施）。' });
+      out.notify.push({ to: 'admin', text: '📮 ' + c.no + ' 申訴人撤回申訴（仍須視情況採取保護措施）' });
     } else throw new Error('不支援的動作');
     c.history = c.history || [];
     c.history.push({ t: now, who: ctx.me.en, act: a, note: note });

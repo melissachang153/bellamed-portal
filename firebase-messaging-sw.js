@@ -9,6 +9,8 @@ self.addEventListener('push', function (e) {
   var n = j.notification || {};
   var data = j.data || {};
   var link = data.link || (j.fcmOptions && j.fcmOptions.link) || (n.click_action) || self.registration.scope;
+  // 網站開著的話，請頁首的通知圖示更新
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (l) { l.forEach(function (c) { c.postMessage({ bmNotice: 1 }); }); }).catch(function () { }));
   e.waitUntil(self.registration.showNotification(n.title || '寶漾行政系統', {
     body: n.body || '', badge: 'assets/icon-any-192.png',
     tag: n.tag || undefined, renotify: !!n.tag, silent: false, vibrate: [200, 100, 200], data: { link: link }

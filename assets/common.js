@@ -12,8 +12,9 @@ var BM = (function () {
 
   async function api(action, data) {
     if (runBtn && READS.indexOf(action) >= 0) btnText(runBtn, '讀取中…'); // 只是讀資料，不是送出
-    if (BM.mock) return BM.mock(action, data || {}); // 測試頁：所有動作都在瀏覽器裡模擬
-    return realApi(action, data);
+    var r = await (BM.mock ? BM.mock(action, data || {}) : realApi(action, data)); // 測試頁：所有動作都在瀏覽器裡模擬
+    if (BM.onDone) BM.onDone(action);
+    return r;
   }
   async function realApi(action, data) {
     var url = window.BELLAMED_CONFIG && window.BELLAMED_CONFIG.apiUrl;
@@ -95,7 +96,7 @@ var BM = (function () {
   }
   // ---- 按鈕轉圈：只有按下的那顆按鈕顯示「送出中…」（讀資料、開附件是「讀取中…」），不蓋住整個畫面 ----
   // 只讀取的動作（和後端 Code.gs 的 READ_ONLY 對應；新增讀取動作時兩邊都要加）
-  var READS = ['events', 'records', 'adminData', 'portalAdmin', 'eventRegs', 'adminRecords', 'previewPush', 'previewYearEnd', 'portal', 'attToday', 'attMonth', 'attMyReqs', 'attReview', 'attCalendar', 'attBalances', 'attBalancesAll', 'attReq', 'attTodos', 'attFile', 'eventHistory', 'eventFile', 'newsList', 'newsFile', 'newsPopups', 'rulesList', 'ruleDoc', 'ruleFile', 'rulePeople', 'readers', 'feedbackFile', 'meInfo', 'mySignature', 'caseList', 'caseGet', 'caseFile', 'caseSig', 'caseOcr', 'remindGet', 'repairForm', 'repairList', 'repairGet', 'repairFile', 'repairRolesGet', 'repairMdtList', 'repairQuoteGet', 'contactsList'];
+  var READS = ['events', 'records', 'adminData', 'portalAdmin', 'eventRegs', 'adminRecords', 'previewPush', 'previewYearEnd', 'portal', 'attToday', 'attMonth', 'attMyReqs', 'attReview', 'attCalendar', 'attBalances', 'attBalancesAll', 'attReq', 'attTodos', 'attFile', 'eventHistory', 'eventFile', 'newsList', 'newsFile', 'newsPopups', 'rulesList', 'ruleDoc', 'ruleFile', 'rulePeople', 'readers', 'feedbackFile', 'meInfo', 'mySignature', 'caseList', 'caseGet', 'caseFile', 'caseSig', 'caseOcr', 'remindGet', 'repairForm', 'repairList', 'repairGet', 'repairFile', 'repairRolesGet', 'repairMdtList', 'repairQuoteGet', 'contactsList', 'noticeList'];
   var runBtn = null; // 正在執行 run(fn) 的那顆按鈕（只在 fn 開始的那一刻有值，api() 才知道要改哪顆的字）
   var lastBtn = null, lastAt = 0, askAt = 0;
   document.addEventListener('click', function (e) {
@@ -455,7 +456,7 @@ var BM = (function () {
   }
 
   // ---- 版本與問題回報 ----
-  var VERSION = '2.29.1'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
+  var VERSION = '2.30.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
   var UPDATED = '2026/12/23';
 
   function footer(pageName, whoFn) {
@@ -491,7 +492,7 @@ var BM = (function () {
         var msg = m.el.querySelector('#rpMsg').value.trim();
         if (!msg) return toast('請填寫內容', true);
         await run(function () {
-          return api('reportIssue', { who: m.el.querySelector('#rpWho').value.trim(), page: pageName, message: msg, type: m.el.querySelector('#rpType').value,
+          return api('reportIssue', { token: store('staffToken') || '', who: m.el.querySelector('#rpWho').value.trim(), page: pageName, message: msg, type: m.el.querySelector('#rpType').value,
             fileName: shot ? shot.name : '', mimeType: shot ? shot.mime : '', base64: shot ? shot.base64 : '',
             version: VERSION, userAgent: navigator.userAgent });
         });

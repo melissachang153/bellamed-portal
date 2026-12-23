@@ -126,6 +126,12 @@
       .catch(function (e) { BM.toast('（測試）LINE 通知沒送出：' + e.message, true); });
   }
 
+  // 通知圖示（測試：只存在這台電腦，不會送到手機）
+  var NT_KEY = 'bellamed.test.notices', NTS = (function () { try { return JSON.parse(localStorage.getItem(NT_KEY)) || []; } catch (e) { return []; } })();
+  function noticeSave() { try { localStorage.setItem(NT_KEY, JSON.stringify(NTS.slice(0, 200))); } catch (e) { } }
+  function noticeAdd(en, text, link) { NTS.unshift({ id: 'nt' + Date.now() + Math.random().toString(36).slice(2, 6), en: en, text: text, link: link || '', at: stamp(), read: false }); noticeSave(); }
+  function noticeOf(s) { return NTS.filter(function (n) { return n.en === s.en; }).slice(0, 50).map(function (n) { return { id: n.id, text: n.text, link: n.link, at: n.at, read: n.read }; }); }
+
   function eventsFor(s) {
     return DATA.events.map(function (e) {
       var v = JSON.parse(JSON.stringify(e));
@@ -302,6 +308,7 @@
         else if (d.act === 'reject') { c.status = 'rejected'; c.decision = d.note; delete c.data.idNo; delete c.data.birth; }
         c.history.push({ t: stamp(), who: s.en, act: d.act, note: d.act === 'make' ? (d.company || '寶漾') : (d.note || '') });
         saveCases();
+        if (d.act !== 'make' && c.en !== s.en) noticeAdd(c.en, d.act === 'issue' ? '在職證明已開立' : '在職證明未開立', 'apply/' + c.id);
         return CASE_H.caseGet(d);
       }
       var f = CaseCore.flow(c);
@@ -456,6 +463,17 @@
     });
   }
   function rpMine(r, s) { var e = s.en.toLowerCase(); return String(r['業務'] || '').toLowerCase() === e || String(r['填寫人'] || '').toLowerCase().indexOf(e) >= 0; }
+  // 通知、待辦：型號/序號；對象＝業務，沒有就填寫人
+  function rpItem(r) { return [r['型號'], r['序號/批號']].filter(Boolean).join('/'); }
+  function rpTo(r) { return staffByEn(r['業務']) || DATA.staff.filter(function (p) { return rpMine(r, p); })[0]; }
+  function rpTell(r, before, by) {
+    var k = rpStatus(r).key, to = rpTo(r), t = { reply: '已有建議報價', invoice: '已寄回', closed: '已結案' }[k];
+    if (t && k !== before && to && to !== by) noticeAdd(to.en, rpItem(r) + ' ' + t, 'repair/status/' + r.id);
+  }
+  function rpTodo(s) {
+    var T = { reply: '回報議價結果', invoice: '回報醫院發票' };
+    return REPAIRS.filter(function (r) { return T[rpStatus(r).key] && rpTo(r) === s && rpCanAct(r, s); }).map(function (r) { return { kind: 'repair', id: r.id, title: T[rpStatus(r).key] + '：' + rpItem(r) }; });
+  }
   function rpView(r, full) {
     var st = rpStatus(r);
     var v = { id: r.id, status: st.key, statusLabel: st.label, model: r['型號'], serial: r['序號/批號'], hospital: r['使用醫院'], reporter: String(r['填寫人'] || '').replace('（測試）', ''), mpxr: r['mPXR'], date: r['時間戳記'], kind: r['申報類別'], hurt: r['病患損傷或死亡'] };
@@ -559,13 +577,14 @@
       var s = userFrom(d.token); if (!s) return authFail();
       var r = rpFind(d.id); if (!r) return fail('找不到這筆報修');
       if (!rpCanEdit(r, s)) return fail(rpStatus(r).key === 'closed' ? '已結案的報修只有管理員可以修改' : '你不能更新這筆報修');
-      var ch = {};
+      var ch = {}, before = rpStatus(r).key;
       Object.keys(d.values || {}).forEach(function (k) { var v = String(d.values[k] || ''); if (k === 'MDT報價' && !v) return; v = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.replace(/-/g, '/') : v; if (v !== (r[k] || '')) ch[k] = 1; r[k] = v; });
       // 填了 MDT報價：照統一報價自動填建議報價、建議底價
       if (ch['MDT報價'] && !r['建議報價'] && !r['建議底價']) { var q = rpQuoteFind(r['型號'], r['MDT報價']); if (q) { r['建議報價'] = String(q.sug || ''); r['建議底價'] = String(q.low || ''); } }
       // 填了醫院發票號碼＋發票日期：自動 Done
       if ((ch['發票號碼'] || ch['發票日期']) && r['發票號碼'] && r['發票日期'] && !/^done$/i.test(r['完成'] || '')) r['完成'] = 'Done';
       saveRepairs();
+      rpTell(r, before, s);
       return REPAIR_H.repairGet(d);
     },
     repairReply: function (d) {
@@ -595,7 +614,8 @@
     },
     repairRolesSave: function (d) {
       var s = userFrom(d.token); if (!s || rpRole(s) !== 'admin') return fail('只有管理員可以設定');
-      var people = {};
+      var people = {}, had = RP_ROLES.people || {};
+      (d.people || []).forEach(function (x) { if (x.role === 'sales' && (x.hosp || []).length && !((had[x.id] || {}).hosp || []).length) noticeAdd(x.id, '負責院區已設定', 'repair/apply'); });
       (d.people || []).forEach(function (x) { if (RP_ROLE_NAMES[x.role]) people[x.id] = { role: x.role, hosp: x.role === 'sales' || x.role === 'engineer' ? x.hosp || [] : [] }; });
       var ren = RP_ROLES.ren || {};
       (d.renames || []).forEach(function (x) { delete ren[x[1]]; ren[x[0]] = x[1]; });
@@ -798,7 +818,7 @@
         return e.status !== 'cancelled' && e.dates.length && e.dates[e.dates.length - 1] >= t;
       }).slice(0, 4).map(function (e) { return { id: e.id, name: e.name, dates: e.dates, mine: e.mine.length > 0, peopleCount: e.peopleCount }; }) : null;
       var ah = attMock().home(d.token);
-      var todos = ah.todos.slice();
+      var todos = [];
       var news = NEWS.filter(function (n) { return n.status === 'published'; }).slice(0, 3).map(function (n) {
         return { kind: 'news', id: n.id, title: n.title, date: n.publishedAt.slice(0, 10), pinned: n.pinned, unread: !READS[s.en + ':news:' + n.id] };
       });
@@ -807,10 +827,18 @@
         var r = caseRole(c, s), pi = r === 'party' && CaseCore.partyInfo(c, { id: s.en }, CASE_GM);
         // 受理人的案件放「待我審核」；被通知的人（簽收、核定）放「待辦事項」
         if (r === 'receiver' && ['submitted', 'accepted', 'appealed', 'received'].indexOf(c.status) >= 0) review.push({ kind: 'case', id: c.id, title: caseTitle(c) });
-        else if (pi && pi.pending) todos.push({ kind: 'case', id: c.id, title: pi.title });
+        else if (pi && pi.pending) todos.push({ kind: 'case', id: c.id, title: pi.title + ' ' + pi.label });
         else if (r === 'applicant' && c.kind === 'complaint' && CaseCore.applicantPending(c)) todos.push({ kind: 'case', id: c.id, title: caseTitle(c) + ' 待簽收' });
       });
-      return { me: me, menu: menu, home: { events: evs, att: ah.att, pendingAtt: ah.pendingAtt, pending: ah.pendingAtt, todos: todos, review: review, mine: ah.mine, news: news } };
+      todos = todos.concat(rpTodo(s), ah.todos);
+      return { me: me, menu: menu, home: { events: evs, att: ah.att, pendingAtt: ah.pendingAtt, pending: ah.pendingAtt, todos: todos, review: review, mine: ah.mine, news: news }, notices: noticeOf(s) };
+    },
+    noticeList: function (d) { var s = userFrom(d.token); if (!s) return authFail(); return noticeOf(s); },
+    noticeRead: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      NTS.forEach(function (n) { if (n.en === s.en && (d.all || n.id === d.id)) n.read = true; });
+      noticeSave();
+      return noticeOf(s);
     },
     // 歷年活動：用正式活動資料
     eventHistory: function (d) {
@@ -924,8 +952,9 @@
         var s = userFrom(token);
         return s ? att.people.filter(function (p) { return p.en.toLowerCase() === s.en.toLowerCase(); })[0] : null;
       },
-      notify: function (toId, text) {
+      notify: function (toId, text, res) {
         var p = att.people.filter(function (x) { return x.id === toId; })[0];
+        if (p && res) noticeAdd(p.en, res.text, 'attendance/apply/' + res.id);
         BM.toast('（測試通知給 ' + (p ? p.en : '') + '）' + text.split('\n')[0]);
       }
     });
