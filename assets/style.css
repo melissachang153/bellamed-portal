@@ -643,17 +643,20 @@ button.nav-item { width: 100%; border: 0; background: none; font: inherit; color
 .home-att .hc-title { margin-bottom: 10px; }
 .pc-date { color: var(--muted); font-weight: 400; font-size: 14px; }
 .pc-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
-.pc-tiles > div { background: #f5f8f8; border-radius: 12px; padding: 8px 10px; display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
-.pc-tiles > div > span { flex: none; }
+.pc-tiles > * { background: #f5f8f8; border-radius: 12px; padding: 13px 12px; display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
+.pc-tiles > button { border: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pc-tiles > button:active { background: #e6eded; }
+.pc-tiles > button:disabled { cursor: default; }
+.pc-tiles > * > span { flex: none; position: relative; top: -.34em; } /* 文字、時間、WiFi 圖示的正中間在同一條線 */
 .pc-seg { font-size: 13px; color: var(--muted); font-weight: 600; margin: 0 0 4px 2px; }
-@media (max-width: 359px) { .pc-tiles > div { flex-direction: column; align-items: flex-start; gap: 0; } } /* 最窄的手機一列放不下，照舊上下排 */
+@media (max-width: 359px) { .pc-tiles > * { flex-direction: column; align-items: flex-start; gap: 0; padding: 8px 10px; } .pc-tiles > * > span { top: 0; } } /* 最窄的手機一列放不下，照舊上下排 */
+.pc-opts { display: flex; justify-content: flex-end; gap: 20px; margin: -2px 0 -8px; }
+.pc-opts label { display: flex; align-items: center; gap: 7px; min-height: 36px; font-size: 14px; cursor: pointer; }
+.pc-opts input { width: 18px; height: 18px; margin: 0; accent-color: var(--brand); }
+.pc-opts .dis { opacity: .4; cursor: default; }
 .pc-tiles span { font-size: 13px; color: var(--muted); }
 .pc-tiles b { font-size: 26px; font-variant-numeric: tabular-nums; color: #c2cccc; line-height: 1.3; }
 .pc-tiles .has b { color: var(--ink); }
-.pc-btn { width: 100%; height: 56px; border: 0; border-radius: 14px; background: var(--accent, #4b9a3c); color: #fff; display: flex; align-items: center; justify-content: center; gap: 14px; font: inherit; font-size: 20px; font-weight: 700; letter-spacing: 2px; cursor: pointer; box-shadow: 0 6px 16px rgba(75,154,60,.25); }
-.pc-btn small { font-size: 15px; font-weight: 500; letter-spacing: 0; opacity: .9; font-variant-numeric: tabular-nums; }
-.pc-btn:active { transform: translateY(1px); }
-.pc-btn:disabled { opacity: .6; }
 .adm-row .mine { font-size: 13px; color: #2f7d3a; }
 .btn.go { background: var(--accent); border-color: var(--accent); color: #fff; }
 .bar-row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
@@ -1232,14 +1235,8 @@ td.ad-st .att-reason { display: block; }
 .nav-item.nav-sub.on::before { content: ""; position: absolute; left: -8px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--brand); }
 /* 2.21：入口與按鈕 */
 .user-btn .caret { display: none; }
-.ph-m, .mob-sub { display: none; }
-.mob-sub .bk-bar { border-bottom: 1px solid var(--line); margin-bottom: 12px; }
-.mob-sub .bk-tabs button.on { background: var(--bg); }
 @media (max-width: 959px) {
   .side-btn { display: none; }
-  .ph-d { display: none; }
-  .ph-m { display: inline; }
-  .mob-sub { display: block; }
   .side {
     top: auto; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); width: auto; height: auto; max-height: 72vh;
     border-right: 0; border-radius: 16px 16px 0 0; padding: 18px 14px 14px; transform: translateY(calc(100% + 90px)); transition: transform .22s;
@@ -1329,13 +1326,8 @@ td.ad-st .att-reason { display: block; }
 
 /* 打卡：WiFi／二階段勾選、明細的 WiFi 圖示與二階段那一行 */
 /* 打卡：左邊 WiFi、二階段上下排，右邊打卡按鈕（約三分之二），一樣高 */
-.pc-go { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; }
-.pc-opts { display: flex; flex-direction: column; gap: 8px; }
-.pc-opts .chk { margin: 0; padding: 0 8px; font-size: 14px; gap: 6px; min-height: 40px; border-radius: 12px; white-space: nowrap; }
-.pc-opts .chk input { width: 17px; height: 17px; margin: 0; flex: none; }
-.pc-go .pc-btn { height: auto; min-height: 88px; }
-.wf { width: 12px; height: 12px; vertical-align: -1px; margin-left: 3px; color: var(--brand); }
-.pc-tiles b .wf { width: 17px; height: 17px; margin-left: 6px; }
+.wf { width: 12px; height: 12px; vertical-align: 0; margin-left: 3px; color: var(--brand); }
+.pc-tiles b .wf { width: 20px; height: 20px; margin-left: 6px; }
 .att-day.v2 .ad-t { white-space: nowrap; }
 .att-day.v2.s1 { border-bottom: 0; padding-bottom: 3px; }
 .att-day.v2.s2 { padding-top: 3px; }

@@ -389,11 +389,7 @@
     if (mod.ready && BM.modules[mod.key]) {
       var subs = subsOf(mod.key), alias = mod.key === 'attendance' ? { punch: 'detail', records: 'detail', team: 'detail', fix: 'apply', leave: 'apply', ot: 'apply', calendar: 'settings' } : {};
       var sub = subs.filter(function (s) { return s[0] === (alias[parts[1]] || parts[1]); })[0] || subs[0];
-      // 出勤：手機版頁首叫「出勤」，下面用書籤切換明細／申請（電腦版看左側選單）
-      var mobTabs = mod.key === 'attendance' && sub && subs.length > 1;
-      box.innerHTML = '<div class="page-head"><h2>' + (mobTabs ? '<span class="ph-d">' + esc(sub[1]) + '</span><span class="ph-m">' + esc(modName(mod)) + '</span>' : esc(sub ? sub[1] : modName(mod))) + '</h2></div>' +
-        (mobTabs ? '<div class="mob-sub">' + BM.tabs(subs, sub[0], 'msub') + '</div>' : '') + '<div id="modRoot"></div>';
-      $$('[data-msub]', box).forEach(function (b) { b.onclick = function () { BM.go(mod.key + '/' + b.dataset.msub); }; });
+      box.innerHTML = '<div class="page-head"><h2>' + esc(sub ? sub[1] : modName(mod)) + '</h2></div><div id="modRoot"></div>';
       return BM.modules[mod.key].mount($('#modRoot'), P.me, sub && !alias[parts[1]] ? sub[0] : parts[1]);
     }
     renderSoon(box, mod);

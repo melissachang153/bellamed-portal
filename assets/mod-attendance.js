@@ -70,16 +70,20 @@
     var two = can && (lock || (PICK.two === undefined ? !!s2 : PICK.two));
     var wifi = PICK.wifi === undefined ? !!(BM.store('remind') || {}).wifiOn : PICK.wifi;
     var next = two ? (s2 && s2.inTime ? 'out' : 'in') : !d.inTime ? 'in' : 'out';
-    var tile = function (label, v, w) { return '<div class="' + (v ? 'has' : '') + '"><span>' + label + '</span><b>' + (v || '--:--') + (v ? wfIcon(w) : '') + '</b></div>'; };
+    // 直接按「上班」「下班」區塊打卡：現在輪到的那一塊才能按（先有上班才有下班；下班可以再按一次更新）
+    var tile = function (kind, v, w, live) {
+      var label = kind === 'in' ? '上班' : '下班', inner = '<span>' + label + '</span><b>' + (v || '--:--') + (v ? wfIcon(w) : '') + '</b>', cls = v ? 'has' : '';
+      if (!live || kind !== next) return '<div class="' + cls + '">' + inner + '</div>';
+      return '<button type="button" class="' + cls + '" data-punch="' + kind + '" data-date="' + esc(d.date) + '"' + (carry ? ' data-carry="1"' : '') + (old ? ' disabled' : '') + ' title="' + label + '打卡">' + inner + '</button>';
+    };
     var pick = function (k, label, on, dis) {
-      return '<label class="chk' + (on ? ' on' : '') + (dis ? ' dis' : '') + '"><input type="checkbox" data-pick="' + k + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '>' + label + '</label>';
+      return '<label class="' + (dis ? 'dis' : '') + '"><input type="checkbox" data-pick="' + k + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '>' + label + '</label>';
     };
     return '<div class="hc-title">' + BM.icon('attendance') + '今日出勤<small class="pc-date">' + md(d.date) + '（' + wd(d.date) + '）</small>' +
       (opts && opts.link ? '<a class="small hc-all" href="#/attendance/detail">出勤明細 ›</a>' : '') + '</div>' +
-      '<div class="pc-tiles">' + tile('上班', d.inTime, d.inWifi) + tile('下班', d.outTime, d.outWifi) + '</div>' +
-      (two || s2 ? '<div class="pc-seg">二階段</div><div class="pc-tiles">' + tile('上班', s2 && s2.inTime, s2 && s2.inWifi) + tile('下班', s2 && s2.outTime, s2 && s2.outWifi) + '</div>' : '') +
-      '<div class="pc-go"><div class="pc-opts">' + pick('wifi', 'WiFi', wifi, old) + pick('two', '二階段', two, old || lock || !can) + '</div>' +
-      '<button type="button" class="pc-btn ' + next + '" data-punch="' + next + '" data-date="' + esc(d.date) + '"' + (carry ? ' data-carry="1"' : '') + (old ? ' disabled' : '') + '>打卡<small id="attClock">' + esc(old ? tpeNow() : t.now) + '</small></button></div>';
+      '<div class="pc-tiles">' + tile('in', d.inTime, d.inWifi, !two) + tile('out', d.outTime, d.outWifi, !two) + '</div>' +
+      (two || s2 ? '<div class="pc-seg">二階段</div><div class="pc-tiles">' + tile('in', s2 && s2.inTime, s2 && s2.inWifi, two) + tile('out', s2 && s2.outTime, s2 && s2.outWifi, two) + '</div>' : '') +
+      '<div class="pc-opts">' + pick('wifi', 'WiFi', wifi, old) + pick('two', '二階段', two, old || lock || !can) + '</div>';
   }
   function punchButton() { return ''; }
   var punchAfter = null;
@@ -112,9 +116,7 @@
   function tick() {
     clearInterval(tickTimer);
     tickTimer = setInterval(function () {
-      var c = document.getElementById('attClock');
-      if (!c) return clearInterval(tickTimer);
-      c.textContent = tpeNow();
+      if (!document.querySelector('[data-punch]')) return clearInterval(tickTimer);
       rollover();
     }, 10000);
   }
@@ -153,6 +155,17 @@
     PICK = {};
     BM.toast((t.done.label || (t.done.kind === 'in' ? '上班' : '下班')) + '打卡成功 ' + t.done.time);
     if (after) after(t);
+    if (t.done.kind === 'out' && !t.done.seg && t.settle) settle(after); // 打卡已經完成，假單在背景判定
+  }
+  // 背景判定當天審核中的假單（滿 9 小時就通過 HR 這關）；失敗就等下次打開出勤明細再判定
+  var settling = false;
+  async function settle(after) {
+    if (settling) return;
+    settling = true;
+    try {
+      var r = await BM.api('attSettle', { token: token() });
+      if (r.passed) { await refreshAfter(); if (after) after(r.today); }
+    } catch (e) { /* 下次再判定 */ } finally { settling = false; }
   }
 
   // ======================= 出勤明細 =======================
@@ -164,11 +177,12 @@
     return '<span class="badge ' + s[1] + '">' + esc(label) + '</span>' + (rs.length ? '<span class="att-reason">' + esc(rs.join('、')) + '</span>' : '');
   }
   function tm(t) { return t || '—'; }
-  // 狀態欄：審核中／異常（＋申請補登）／已補登；正常、上班中、休假日不標（其他補登到「休假申請 → 補登打卡」）
+  // 狀態欄：審核中／異常（＋申請補登）／已審核（有核准的假）／已補登；正常、上班中、休假日不標（其他補登到「休假申請 → 補登打卡」）
   function stCell(d, mine) {
     if (d.status === 'before') return '';
     if (d.pendingFix || d.pendingLeave) return '<span class="badge warn">審核中</span>';
     if (d.status === 'abnormal') return (mine ? '<button class="btn small" data-fix="' + esc(JSON.stringify(fixPrefill(d))) + '">補登</button>' : '') + '<span class="badge bad">異常</span>';
+    if (d.leaveDone) return '<span class="badge">已審核</span>';
     if (d.inFix || d.outFix) return '<span class="badge fix">已補登</span>';
     return '';
   }  function renderDetail(body) {
@@ -187,6 +201,7 @@
       if (S.who === 'all') body.innerHTML = bar + allTable(m);
       else {
         var mine = !S.who || S.who === myId(people);
+        if (mine && m.settle) settle(function () { if (alive() && S.tab === 'detail') renderDetail(body); });
         body.innerHTML = bar +
           (m.days.length ? '<div class="card att-days"><div class="att-day v2 att-hd"><div>日期</div><div>上班</div><div>下班</div><div class="ad-st">狀態</div></div>' + m.days.map(function (d) { return dayRow(d, m.detail, mine); }).join('') + '</div>' : '<div class="card empty">—</div>');
       }
@@ -216,6 +231,9 @@
     d.reasons.forEach(function (r) {
       if (r === '缺上班卡') p.useIn = true;
       else if (r === '缺下班卡') p.useOut = true;
+      else if (r === '未滿 9 小時') { // 9:30 後才上班＝補上班卡；不然補下班卡，帶入滿 9 小時的時間
+        if (d.inTime > '09:30') p.useIn = true; else { p.useOut = true; p.outTime = d.expectedOut; }
+      }
       else {
         var g = r.match(/(\d{2}:\d{2})–(\d{2}:\d{2})/);
         if (!g) return;
@@ -640,7 +658,7 @@
   }
   // 簽核／退件時寫的備註（流程圖下面）
   function notesHtml(r) {
-    var n = (r.history || []).filter(function (h) { return (h.act === 'approve' || h.act === 'reject') && /[：:]/.test(h.note || ''); });
+    var n = (r.history || []).filter(function (h) { return (h.act === 'approve' || h.act === 'reject' || (h.act === 'skip' && /自動通過：/.test(h.note || ''))) && /[：:]/.test(h.note || ''); });
     return n.length ? '<div class="att-hist">' + n.map(function (h) {
       return '<div><span class="muted">' + esc(String(h.t).slice(5, 10).replace('-', '/')) + '</span> ' + esc(h.by) + '：' + esc(String(h.note).replace(/^[^：:]*[：:]/, '')) + '</div>';
     }).join('') + '</div>' : '';
@@ -661,7 +679,7 @@
       ((r.pendingData || r.data || {}).reason ? '<div class="small muted">' + esc((r.pendingData || r.data).reason) + '</div>' : '') +
       (((r.pendingData || r.data || {}).files || []).length ? '<label class="f">附件</label><div class="att-thumbs" id="rqFiles">' + (r.pendingData || r.data).files.map(function (f) { return BM.fileThumb(f, 'data-fid="' + esc(f.id) + '"'); }).join('') + '</div>' : '') +
       (r.auto ? '' : BM.steps(r.steps)) + notesHtml(r) +
-      (r.canDecide ? '<label class="f" for="rqNote">備註</label><input class="input" id="rqNote" maxlength="200">' +
+      (r.canDecide ? '<label class="f" for="rqNote">備註</label><input class="input" id="rqNote" maxlength="200" value="' + esc(r.hint || '') + '">' +
         '<div class="btn-row"><button class="btn danger" id="rqNo">退件</button><button class="btn" id="rqOk">核准</button></div>' :
         (canEdit || canCancel ? '<div class="btn-row">' + (canCancel ? '<button class="btn ghost" id="rqCancel">' + (r.mode === 'edit' ? '撤回修改' : '取消申請') + '</button>' : '') +
           (canEdit ? '<button class="btn" id="rqEdit">修改</button>' : '') + '</div>' : '')));
