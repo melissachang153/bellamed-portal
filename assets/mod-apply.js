@@ -476,13 +476,13 @@
   }
 
   // ---------- 手簽板：全螢幕畫布（手機會試著轉橫向） ----------
-  // stamp：本人簽時傳入數位簽章圖（還沒建立＝'none'），手簽板下方多一個「數位簽章」按鈕；別人簽時不傳，沒有按鈕
+  // stamp：本人簽時傳入 BM.digitalStamp，手簽板下方多一個「數位簽章」按鈕（要輸入四位數密碼）；別人簽時不傳，沒有按鈕
   function sigPad(t, sub, stamp) {
     return new Promise(function (resolve) {
       var w = document.createElement('div');
       w.className = 'sig-wrap';
       w.innerHTML = '<div class="sig-top"><b>' + esc(t) + '</b><span>' + esc(sub || '') + '</span></div><div class="sig-area"><canvas></canvas></div>' +
-        '<div class="sig-btns">' + (stamp ? '<button class="btn ghost sig-dg" data-dg>數位簽章</button>' : '') + '<button class="btn ghost" data-c>清除</button><button class="btn ghost" data-x>取消</button><button class="btn" data-ok>完成</button></div>';
+        '<div class="sig-btns">' + (stamp ? BM.ibtn('stamp', 'data-dg') : '') + BM.ibtn('erase', 'data-c', 'sig-er') + BM.ibtn('close', 'data-x') + BM.ibtn('ok', 'data-ok') + '</div>';
       document.body.appendChild(w);
       document.body.classList.add('noscroll');
       try {
@@ -511,7 +511,9 @@
         w.remove(); if (!document.querySelector('.modal-wrap')) document.body.classList.remove('noscroll');
         resolve(v);
       };
-      var useStamp = false;
+      var useStamp = false, stampUrl = '', asking = false;
+      var pre = stamp ? stamp.state() : null; // 先問有沒有建立，按下時就不用等
+      if (pre) pre.catch(function () { });
       $('[data-c]', w).onclick = function () { g.clearRect(0, 0, cv.width, cv.height); drew = false; useStamp = false; };
       $('[data-x]', w).onclick = function () { done(null); };
       // 手簽板裡的提示（手機全螢幕時一般提示看不到）
@@ -523,8 +525,26 @@
       // 數位簽章：直接顯示在手簽板上，按「完成」就簽上；要改手寫得先按「清除」（避免誤觸把簽章蓋掉）
       var down = cv.onpointerdown;
       cv.onpointerdown = function (e) { if (useStamp) { e.preventDefault(); return; } down(e); };
-      if (stamp) $('[data-dg]', w).onclick = function () {
-        if (stamp === 'none') return say('請先建立數位簽章（我的 → 設定 → 數位簽章）');
+      if (stamp) $('[data-dg]', w).onclick = async function () {
+        if (useStamp || asking) return; // 已經蓋上了
+        asking = true;
+        var st;
+        try { st = await (pre || stamp.state()); } catch (e) { say(e.message); return; } finally { asking = false; pre = null; }
+        if (!w.isConnected) return;
+        if (!st.has) return say('請先建立數位簽章（我的 → 設定 → 數位簽章）');
+        if ($('.sgp-ov', w)) return;
+        var ov = document.createElement('div');
+        ov.className = 'sgp-ov';
+        ov.innerHTML = '<div class="sgp-box"><button type="button" class="sgp-x" aria-label="關閉">×</button><div></div></div>';
+        w.appendChild(ov);
+        $('.sgp-x', ov).onclick = function () { ov.remove(); };
+        stamp.open($('.sgp-box', ov).lastChild, st, function (url) {
+          if (!ov.isConnected) return; // 輸入後按了關閉
+          ov.remove(); put(url);
+        });
+      };
+      var put = function (url) {
+        stampUrl = url;
         var im = new Image();
         im.onload = function () {
           var r = cv.getBoundingClientRect(), k = Math.min(r.width * 0.7 / im.width, r.height * 0.6 / im.height, 2);
@@ -533,10 +553,10 @@
           g.drawImage(im, (r.width - iw) / 2, (r.height - ih) / 2, iw, ih);
           drew = true; useStamp = true;
         };
-        im.src = stamp;
+        im.src = url;
       };
       $('[data-ok]', w).onclick = function () {
-        if (useStamp) return done(stamp);
+        if (useStamp) return done(stampUrl);
         if (!drew) return say('請先簽名');
         // 只留有筆跡的範圍（放進表格才不會太小），再縮到最寬 900px，檔案小一點
         var W = cv.width, H = cv.height, px = cv.getContext('2d').getImageData(0, 0, W, H).data, x0 = W, y0 = H, x1 = -1, y1 = -1;
@@ -553,8 +573,7 @@
   }
   // 本人簽自己的欄位：手簽板下方多「數位簽章」按鈕（還沒建立的話按下會提示）；在 HR 手機上請別人簽：沒有按鈕，只能對方親手簽
   async function signImg(t, who, sub) {
-    var self = who && A.me && who === A.me.name && BM.digitalStamp;
-    return sigPad(t, sub, self ? (await BM.digitalStamp()) || 'none' : '');
+    return sigPad(t, sub, who && A.me && who === A.me.name && BM.digitalStamp || null);
   }
   BM.sigPad = sigPad;
   function slotName(slot, kind) {
@@ -588,7 +607,7 @@
       '.doc .sig{max-height:60px;max-width:100%;width:auto;height:auto;display:block}.doc .sig-inline .sig{display:inline-block;vertical-align:middle;max-height:44px}' +
       '.sig-wrap{position:fixed;inset:0;z-index:9999;background:#fff;display:flex;flex-direction:column;padding:10px 10px calc(10px + env(safe-area-inset-bottom))}' +
       '.sig-top{display:flex;justify-content:space-between;color:var(--brand);font-size:14px;padding:4px 2px}.sig-top span{color:var(--muted)}' +
-      '.sig-area{flex:1 1 0;min-height:0;position:relative}.sig-wrap canvas{position:absolute;inset:0;width:100%;height:100%;border:1px dashed var(--line);border-radius:10px;touch-action:none;background:#fff}.sig-btns{flex:none}.sig-btns{display:flex;gap:8px;justify-content:flex-end;padding-top:8px}.sig-btns .sig-dg{margin-right:auto}' +
+      '.sig-area{flex:1 1 0;min-height:0;position:relative}.sig-wrap canvas{position:absolute;inset:0;width:100%;height:100%;border:1px dashed var(--line);border-radius:10px;touch-action:none;background:#fff}.sig-btns{flex:none}.sig-btns{display:flex;gap:8px;justify-content:flex-end;padding-top:8px}.sig-btns .sig-er{margin-right:auto}.sig-btns .btn.ibtn{width:54px;min-height:44px}' +
       '.sig-msg{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);background:rgba(30,30,30,.88);color:#fff;border-radius:10px;padding:9px 14px;font-size:14px;max-width:90%;text-align:center;pointer-events:none}' +
       '.flow-t{width:100%;border-collapse:collapse;margin-top:8px}.flow-t td,.flow-t th{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;font-size:13px;vertical-align:middle}' +
       '.flow-t th{color:var(--muted);font-weight:400;font-size:12px}.flow-t .sub td{background:#fafcfb;font-size:12px}.flow-t tr.opt>td:nth-child(-n+3){color:#9aa4a0}.flow-t .btn{padding:4px 10px;font-size:12px;margin:1px;min-height:0}' +

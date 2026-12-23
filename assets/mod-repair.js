@@ -350,7 +350,7 @@
       if (bt.classList.contains('img')) BM.fileSrc(fk, load).then(function (u) { bt.style.backgroundImage = 'url("' + u + '")'; }).catch(function () { });
       bt.onclick = function () {
         if (!isVideo(f)) return BM.openFile(f, load, fk).catch(function (e) { BM.toast(e.message, true); });
-        BM.run(function () { return BM.fileGet(fk, load); }).then(function (x) { playVideo(BM.b64Blob({ base64: x.base64, mime: x.mime || 'video/mp4' }), x.name || f.name); }).catch(function (e) { BM.toast(e.message, true); });
+        BM.run(function () { return BM.fileGet(fk, load); }, { read: true }).then(function (x) { playVideo(BM.b64Blob({ base64: x.base64, mime: x.mime || 'video/mp4' }), x.name || f.name); }).catch(function (e) { BM.toast(e.message, true); });
       };
     });
     if (v.canReply) {

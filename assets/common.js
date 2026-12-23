@@ -11,6 +11,7 @@ var BM = (function () {
   }
 
   async function api(action, data) {
+    if (runBtn && READS.indexOf(action) >= 0) btnText(runBtn, '讀取中…'); // 只是讀資料，不是送出
     if (BM.mock) return BM.mock(action, data || {}); // 測試頁：所有動作都在瀏覽器裡模擬
     return realApi(action, data);
   }
@@ -92,7 +93,10 @@ var BM = (function () {
     if (!bar) { bar = document.createElement('div'); bar.id = 'quietBar'; document.body.appendChild(bar); }
     bar.classList.toggle('on', quietCount > 0);
   }
-  // ---- 按鈕轉圈：送出時只有按下的那顆按鈕顯示「送出中…」，不蓋住整個畫面 ----
+  // ---- 按鈕轉圈：只有按下的那顆按鈕顯示「送出中…」（讀資料、開附件是「讀取中…」），不蓋住整個畫面 ----
+  // 只讀取的動作（和後端 Code.gs 的 READ_ONLY 對應；新增讀取動作時兩邊都要加）
+  var READS = ['events', 'records', 'adminData', 'portalAdmin', 'eventRegs', 'adminRecords', 'previewPush', 'previewYearEnd', 'portal', 'attToday', 'attMonth', 'attMyReqs', 'attReview', 'attCalendar', 'attBalances', 'attBalancesAll', 'attReq', 'attTodos', 'attFile', 'eventHistory', 'eventFile', 'newsList', 'newsFile', 'newsPopups', 'rulesList', 'ruleDoc', 'ruleFile', 'rulePeople', 'readers', 'feedbackFile', 'meInfo', 'mySignature', 'caseList', 'caseGet', 'caseFile', 'caseSig', 'caseOcr', 'remindGet', 'repairForm', 'repairList', 'repairGet', 'repairFile', 'repairRolesGet', 'repairMdtList', 'repairQuoteGet', 'contactsList'];
+  var runBtn = null; // 正在執行 run(fn) 的那顆按鈕（只在 fn 開始的那一刻有值，api() 才知道要改哪顆的字）
   var lastBtn = null, lastAt = 0, askAt = 0;
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('button');
@@ -105,6 +109,11 @@ var BM = (function () {
     var now = Date.now();
     if (!lastBtn || !lastBtn.isConnected || lastBtn.classList.contains('is-busy')) return null;
     return now - lastAt < 1500 || now - askAt < 1500 ? lastBtn : null;
+  }
+  function btnText(b, text) {
+    if (b.classList.contains('link-btn') || b.innerHTML !== b._bmSet || b._bmSet === b._bmHtml) return;
+    b.innerHTML = '<span class="btn-spin"></span>' + text;
+    b._bmSet = b.innerHTML;
   }
   function btnBusy(b, on) {
     if (on) {
@@ -119,19 +128,20 @@ var BM = (function () {
       b.style.minWidth = b._bmMin || '';
     }
   }
-  // opts.silent：背景抓資料（完全不顯示、失敗也不跳錯誤，除非登入失效；opts.report 時失敗要講）
+  // opts.silent：背景抓資料（完全不顯示、失敗也不跳錯誤，除非登入失效；opts.report 時失敗要講）；opts.read：按鈕寫「讀取中…」
   async function run(fn, opts) {
     var silent = opts && opts.silent, btn = silent ? null : pickBtn();
-    var on = function (v) { if (silent) return; if (btn) btnBusy(btn, v); else quiet(v); };
+    var on = function (v) { if (silent) return; if (btn) { btnBusy(btn, v); if (v && opts && opts.read) btnText(btn, '讀取中…'); } else quiet(v); };
+    var go = function () { var old = runBtn; runBtn = btn; try { return fn(); } finally { runBtn = old; } };
     on(true);
-    try { return await fn(); }
+    try { return await go(); }
     catch (e) {
       // 管理功能超過 7 天沒輸入密碼：請使用者再輸入一次，成功後自動重試
       if (e.reauth && BM.onReauth) {
         on(false);
         var again = await BM.onReauth();
         on(true);
-        if (again) return await fn();
+        if (again) return await go();
       }
       if (e.pwchange && BM.onPwChange) BM.onPwChange();
       else if (!silent || e.auth || (opts && opts.report)) toast(e.message, true);
@@ -445,7 +455,7 @@ var BM = (function () {
   }
 
   // ---- 版本與問題回報 ----
-  var VERSION = '2.27.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
+  var VERSION = '2.28.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
   var UPDATED = '2026/12/23';
 
   function footer(pageName, whoFn) {
@@ -667,16 +677,20 @@ var BM = (function () {
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') splitClose(); });
   document.addEventListener('change', function (e) { if (e.target.closest && e.target.closest('.split-menu')) splitClose(); }, true);
   // ---- 圖示按鈕（下載、列印、編輯、刪除）：一般常見圖示，滑鼠停著會顯示文字 ----
-  // kind：'download' | 'print' | 'edit' | 'delete'；attr：其他屬性（id、data-…）；cls：額外 class（例如 'small'）
+  // kind：'download' | 'print' | 'edit' | 'delete' | 'stamp' | 'erase' | 'close' | 'ok'；attr：其他屬性（id、data-…）；cls：額外 class（例如 'small'）
   var IBTN = {
     download: ['下載', '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'],
     print: ['列印', '<path d="M7 9V4h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v6H7z"/>'],
     edit: ['編輯', '<path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/>'],
-    'delete': ['刪除', '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>']
+    'delete': ['刪除', '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>'],
+    stamp: ['數位簽章', '<path d="M10 14c0-2.2-2-3.4-2-6a4 4 0 0 1 8 0c0 2.6-2 3.8-2 6M5 14h14v3.5H5zM6 21h12"/>'],
+    erase: ['清除', '<path d="M8.5 19.5l-4.6-4.6a1.5 1.5 0 0 1 0-2.1l8.7-8.7a1.5 1.5 0 0 1 2.1 0l5.2 5.2a1.5 1.5 0 0 1 0 2.1l-8.1 8.100zM8.300 8.500l7.300 7.300M8.500 19.500H20"/>'],
+    close: ['取消', '<path d="M6 6l12 12M18 6L6 18"/>'],
+    ok: ['完成', '<path d="M5 12.500l4.500 4.500L19 7.500"/>'] // 主要按鈕：實心
   };
   function ibtn(kind, attr, cls, label) {
     var k = IBTN[kind], t = label || k[0];
-    return '<button type="button" class="btn ibtn' + (kind === 'delete' ? ' danger' : ' ghost') + (cls ? ' ' + cls : '') + '" aria-label="' + t + '" title="' + t + '" ' + (attr || '') + '>' +
+    return '<button type="button" class="btn ibtn' + (kind === 'delete' ? ' danger' : kind === 'ok' ? '' : ' ghost') + (cls ? ' ' + cls : '') + '" aria-label="' + t + '" title="' + t + '" ' + (attr || '') + '>' +
       '<svg viewBox="0 0 24 24" aria-hidden="true">' + k[1] + '</svg></button>';
   }
   // ---- 全畫面閱讀（附件、影片共用）：上方 ‹、檔名、下載；按 ‹、手機返回鍵、Esc、瀏覽器上一頁都會關，回到打開前的畫面 ----
@@ -742,7 +756,7 @@ var BM = (function () {
   // load()：回傳 Promise<{ name, mime, base64 }>（從後端讀，不公開）
   // key：檔案的代號（例如 'newsFile|檔案ID'），有給就用記憶體快取，第二次開不用再等
   async function openFile(f, load, key) {
-    var x = !key ? await run(load) : fileReady(key) ? await fileGet(key, load) : await run(function () { return fileGet(key, load); });
+    var x = !key ? await run(load, { read: true }) : fileReady(key) ? await fileGet(key, load) : await run(function () { return fileGet(key, load); }, { read: true });
     var name = x.name || f.name;
     return showFile(b64Blob({ base64: x.base64, mime: x.mime || f.mime || mimeOf({ name: name }) }), name);
   }

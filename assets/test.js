@@ -70,6 +70,14 @@
     throw err;
   });
 
+  function sigPinBad(s, pin) {
+    if (s.sigUntil > Date.now()) return '密碼錯誤太多次，請 ' + Math.ceil((s.sigUntil - Date.now()) / 60000) + ' 分鐘後再試';
+    if (String(pin) === s.sigPin) { s.sigN = 0; return ''; }
+    s.sigN = (s.sigN || 0) + 1;
+    if (s.sigN < 3) return '密碼錯誤，還可以試 ' + (3 - s.sigN) + ' 次';
+    s.sigN = 0; s.sigUntil = Date.now() + 900000;
+    return '密碼錯誤 3 次，請 15 分鐘後再試';
+  }
   function fail(msg) { return Promise.reject(new Error(msg)); }
   function authFail() { var e = new Error('登入已失效，請重新登入'); e.auth = true; return Promise.reject(e); }
   // 測試無痛切換：主控台設 TEST_SLOW = 2000 模擬後端慢；TEST_FAIL = { 動作: '錯誤訊息' } 讓下一次該動作失敗（'AUTH' 登入失效、'REAUTH' 要再輸入密碼）
@@ -675,15 +683,32 @@
       return meView(s);
     },
     meInfo: function (d) { var s = userFrom(d.token); if (!s) return authFail(); var v = JSON.parse(JSON.stringify(infoOf(s))); v.hasSig = !!s.signature; return v; },
-    // 數位簽章（測試：只存在這個分頁）
-    mySignature: function (d) { var s = userFrom(d.token); if (!s) return authFail(); return { png: s.signature || '' }; },
+    // 數位簽章（測試：只存在這個分頁；輸錯 3 次鎖 15 分鐘，重新整理就清掉）
+    mySignature: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      var r = { has: !!s.signature, pin: !!(s.signature && s.sigPin) };
+      if (d.pin === undefined || !r.has) return r;
+      var bad = sigPinBad(s, d.pin); if (bad) return fail(bad);
+      r.png = s.signature; return r;
+    },
+    setSigPin: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      if (!s.signature || s.sigPin) return fail('已經設定過密碼');
+      s.sigPin = String(d.pin); return { has: true, pin: true, png: s.signature };
+    },
+    forgotSigPin: function (d) {
+      var s = userFrom(d.token); if (!s) return authFail();
+      notify('forgot', '🔑 數位簽章忘記密碼\n' + s.en + ' 申請重置。\n請先確認是本人。'); return { ok: true };
+    },
     saveSignature: function (d) {
       var s = userFrom(d.token); if (!s) return authFail();
+      if (!/^\d{4}$/.test(String(d.pin || ''))) return fail('請設定 4 位數密碼');
+      var bad = s.signature ? sigPinBad(s, d.pin) : ''; if (bad) return fail(bad);
       var p = String(d.png || '');
       if (p && !/^iVBORw0KGgo/.test(p)) return fail('簽名格式不對');
       if (p.length > 40000) return fail('簽名檔太大，請重新簽一次');
-      s.signature = p;
-      return { png: p };
+      s.signature = p; s.sigPin = p ? String(d.pin) : '';
+      return { has: !!p, pin: !!p, png: p };
     },
     updateMyContact: function (d) {
       var s = userFrom(d.token); if (!s) return authFail();

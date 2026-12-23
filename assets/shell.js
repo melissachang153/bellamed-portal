@@ -293,8 +293,9 @@
         var now = !b.parentNode.querySelector('[data-subs="' + k + '"]').classList.contains('open');
         open[k] = now ? 1 : 0;
         BM.store("navOpen", open);
-        // 展開時直接打開第一個子選單（例：醫學會 → 活動報名）；已經在這個功能裡就只展開
-        var first = now && currentRoute().split('/')[0] !== k && b.parentNode.querySelector('[data-subs="' + k + '"] a');
+        // 電腦版：展開時直接打開第一個子選單（例：醫學會 → 活動報名）；已經在這個功能裡就只展開
+        // 手機版：只展開／收起，選到明確的分頁才換頁、關掉選單
+        var first = !mobile.matches && now && currentRoute().split('/')[0] !== k && b.parentNode.querySelector('[data-subs="' + k + '"] a');
         if (first) { location.hash = first.getAttribute('href'); return; }
         paintNav(); // 只展開／收起子選單，不關掉手機的選單抽屜
       };
@@ -641,11 +642,71 @@
     $('#mOut').onclick = async function () { if (await BM.ask('確定要登出？', { ok: '登出' })) BM.logout(); };
   }
   // ---------------- 數位簽章：本人的手寫簽名；簽在文件上時下方加灰字「日期數位簽章」 ----------------
-  // 只存在這次開網頁的記憶體（不存進手機）；後端只回傳本人自己的
-  function getMySig() {
-    var v = BM.memCached('mySig');
-    if (v !== null) return Promise.resolve(v);
-    return BM.api('mySignature', { token: token() }).then(function (r) { BM.memCache('mySig', r.png || ''); return r.png || ''; });
+  // 要輸入四位數密碼，後端才會回傳簽名圖；網頁不留簽名圖也不留密碼，每次使用都重新輸入
+  function sigApi(action, data) { return BM.run(function () { return BM.api(action, Object.assign({ token: token() }, data || {})); }, { silent: true }); }
+  // 密碼鍵盤：數字每次亂數排列；按完第 4 碼就送出，電腦也可以用鍵盤打
+  // o.title：標題；o.msg：一開始的提示；o.onPin(密碼)：回傳 Promise，失敗就顯示原因、清空重打；o.onForgot：有給才顯示「忘記密碼？」
+  function pinPad(el, o) {
+    var pin = '', busy = false;
+    el.innerHTML = '<div class="sgp"><div class="sgp-l"><p class="sgp-t">' + esc(o.title) + '</p><div class="sgp-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>' +
+      '<div class="sgp-msg" role="status"></div>' + (o.onForgot ? '<button type="button" class="link-btn sgp-fg">忘記密碼？</button>' : '') + '</div><div class="sgp-kp"></div></div>';
+    var root = el.firstChild, kp = $('.sgp-kp', root), msg = $('.sgp-msg', root);
+    var say = function (t, ok) { msg.textContent = t || ''; msg.classList.toggle('ok', !!ok); };
+    var dots = function () { $$('.sgp-dots i', root).forEach(function (d, i) { d.classList.toggle('f', i < pin.length); }); };
+    var shuffle = function () {
+      var a = '0123456789'.split('');
+      for (var i = 9; i > 0; i--) { var j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1), t = a[i]; a[i] = a[j]; a[j] = t; }
+      kp.innerHTML = a.map(function (n, i) { return (i === 9 ? '<span></span>' : '') + '<button type="button" data-n="' + n + '">' + n + '</button>'; }).join('') +
+        '<button type="button" class="bk" data-n="x" aria-label="刪除一碼">⌫</button>';
+    };
+    var fail = function (e) {
+      if (!root.isConnected) return;
+      busy = false; pin = ''; root.classList.remove('busy'); dots(); shuffle();
+      if (e && e.auth) return;
+      root.classList.add('bad'); say(e && e.message || '沒有成功，請再試一次');
+    };
+    var press = function (n) {
+      if (busy) return;
+      root.classList.remove('bad'); say('');
+      if (n === 'x') pin = pin.slice(0, -1); else if (pin.length < 4) pin += n;
+      dots();
+      if (pin.length < 4) return;
+      busy = true; root.classList.add('busy');
+      if (!o.local) say('確認中…', true);
+      Promise.resolve().then(function () { return o.onPin(pin); }).catch(fail);
+    };
+    kp.onclick = function (e) { var b = e.target.closest('[data-n]'); if (b) press(b.dataset.n); };
+    var key = function (e) {
+      if (!root.isConnected) return document.removeEventListener('keydown', key, true);
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('x'); else return;
+      e.preventDefault(); e.stopPropagation();
+    };
+    document.addEventListener('keydown', key, true);
+    if (o.onForgot) $('.sgp-fg', root).onclick = function () {
+      if (busy) return;
+      busy = true; root.classList.add('busy'); root.classList.remove('bad'); say('送出中…', true);
+      Promise.resolve().then(o.onForgot).catch(fail);
+    };
+    shuffle(); if (o.msg) { root.classList.add('bad'); say(o.msg); }
+  }
+  // 設定新密碼：輸入兩次，一樣才算
+  function pinSet(el, onPin, msg) {
+    pinPad(el, { title: '設定 4 位數密碼', msg: msg, local: true, onPin: function (a) {
+      pinPad(el, { title: '再輸入一次', onPin: function (b) {
+        if (a !== b) return pinSet(el, onPin, '兩次不一樣，請重新設定');
+        return onPin(a);
+      } });
+    } });
+  }
+  // 已經有簽章：輸入密碼（以前建立、還沒密碼的先補設）→ onOk(簽名圖, 密碼)
+  function pinOpen(el, st, onOk) {
+    if (!st.pin) return pinSet(el, function (p) { return sigApi('setSigPin', { pin: p }).then(function (r) { return onOk(r.png, p); }); });
+    pinPad(el, { title: '輸入密碼',
+      onPin: function (p) { return sigApi('mySignature', { pin: p }).then(function (r) { return onOk(r.png, p); }); },
+      onForgot: function () {
+        return sigApi('forgotSigPin').then(function () { el.innerHTML = '<div class="sgp-sent"><b>已通知管理員</b><p>重置後請重新建立數位簽章</p></div>'; });
+      } });
   }
   function loadImg(src) {
     return new Promise(function (ok, no) { var im = new Image(); im.onload = function () { ok(im); }; im.onerror = function () { no(new Error('簽名讀不出來')); }; im.src = src; });
@@ -681,13 +742,13 @@
   function openSignature(box) {
     var me = P.me;
     var m = BM.modal('<h2>數位簽章</h2><div id="sgBody">' + BM.skel(2) + '</div>');
-    var save = async function (b64) {
-      var r = await BM.run(function () { return BM.api('saveSignature', { token: token(), png: b64 }); });
-      BM.memCache('mySig', r.png || '');
+    var save = async function (b64, pin) {
+      var r = await BM.run(function () { return BM.api('saveSignature', { token: token(), png: b64, pin: pin }); });
       setHasSig(!!r.png);
       return r.png || '';
     };
-    var paint = async function (png) {
+    // pin 只留在這個視窗：打開時輸入一次，重新簽名、刪除不用再輸入
+    var paint = async function (png, pin) {
       var b = $('#sgBody', m.el);
       if (!b) return;
       b.innerHTML = png ? '<div class="sg-prev"><img src="' + await sigStamp(png, BM.today()) + '" alt="數位簽章"></div>' +
@@ -697,25 +758,31 @@
         if (!BM.sigPad) return BM.toast('簽名板讀取失敗，請重新整理', true);
         var url = await BM.sigPad('數位簽章', me.cname || me.name);
         if (!url) return;
-        paint(await save(await shrinkSig(url)));
+        paint(await save(await shrinkSig(url), pin), pin);
         BM.toast('數位簽章已儲存');
       };
       if ($('#sgDel', b)) $('#sgDel', b).onclick = async function () {
         if (!await BM.ask('刪除數位簽章？\n已經簽好的文件不受影響。', { ok: '刪除' })) return;
-        paint(await save(''));
+        await save('', pin);
         BM.toast('已刪除');
+        m.close();
       };
     };
-    getMySig().then(paint).catch(function (e) {
-      if (e.auth) return BM.onAuthFail();
+    sigApi('mySignature').then(function (st) {
+      var b = $('#sgBody', m.el); if (!b) return;
+      setHasSig(st.has);
+      if (st.has) return pinOpen(b, st, paint);
+      // 第一次：設好密碼接著手寫簽名
+      pinSet(b, async function (p) { await paint('', p); var n = $('#sgNew', b); if (n) n.click(); });
+    }).catch(function (e) {
+      if (e.auth) return;
       var b = $('#sgBody', m.el); if (b) b.innerHTML = '<div class="muted small">讀取失敗：' + esc(e.message) + '</div>';
     });
   }
-  // 要簽名時（只有本人簽自己的欄位才會呼叫）：回傳今天的數位簽章圖（簽名＋灰字），沒建立就回傳空字串
-  BM.digitalStamp = function () {
-    return getMySig().catch(function () { return ''; }).then(function (png) {
-      return png ? sigStamp(png, BM.today()).catch(function () { return ''; }) : '';
-    });
+  // 簽名板用（只有本人簽自己的欄位才會呼叫）：state() 有沒有建立；open(放鍵盤的元素, state, onOk)：密碼對了回傳今天的簽章圖（簽名＋灰字）
+  BM.digitalStamp = {
+    state: function () { return sigApi('mySignature'); },
+    open: function (el, st, onOk) { pinOpen(el, st, function (png) { return sigStamp(png, BM.today()).then(onOk); }); }
   };
   function showMe(me2, box) {
     P.me = me2; BM.store('staff', me2); BM.cache('portal', P);

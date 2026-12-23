@@ -127,7 +127,7 @@
       b.onclick = async function (ev) {
         var hide = function () { $$('.more-pop', box).forEach(function (p) { p.hidden = true; }); };
         if (b.dataset.act !== 'regs') { hide(); return eventAction(b.dataset.act, b.dataset.id); }
-        ev.stopPropagation(); // 報名名單要等資料：選單先開著顯示「送出中…」，名單出來再關
+        ev.stopPropagation(); // 報名名單要等資料：選單先開著顯示「讀取中…」，名單出來再關
         try { await eventAction('regs', b.dataset.id); } finally { hide(); }
       };
     });
@@ -569,7 +569,9 @@
       '<div class="rp-send"><button class="btn" id="sSave">儲存</button></div></div>' +
       (isNew || s.admin ? '' : '<h3 style="margin-top:24px">密碼</h3>' +
         '<div class="btn-row"><button class="btn ghost" id="sReset">還原並解鎖</button>' +
-        '<input class="input" id="sPw" placeholder="指定新密碼" style="flex:1;min-width:160px"><button class="btn ghost" id="sSetPw">設定</button></div>'));
+        '<input class="input" id="sPw" placeholder="指定新密碼" style="flex:1;min-width:160px"><button class="btn ghost" id="sSetPw">設定</button></div>') +
+      (isNew ? '' : '<h3 style="margin-top:24px">數位簽章</h3><div class="st-sig"><span id="sSigSt">' + (s.hasSig ? '已建立' : '未建立') + '</span>' +
+        '<button class="btn ghost" id="sSigRe"' + (s.hasSig ? '' : ' disabled') + '>重置</button></div>'));
     m.el.classList.add('st-staff');
     var r = m.el;
     // 按鈕式選項：點了就亮起來
@@ -617,6 +619,14 @@
       }
       m.close();
       saveD(st.name + ' 的人事卡', '已儲存', function (d) { d.staff.forEach(function (x) { if (x.id === s.id) Object.assign(x, st); }); }, 'saveStaff', { staff: st });
+    };
+    // 數位簽章：清空密碼和簽章，本人重新建立（管理員看不到密碼和簽章）
+    if (!isNew) $('#sSigRe', r).onclick = async function () {
+      if (!await BM.ask('重置 ' + (s.enName || s.name) + ' 的數位簽章？\n密碼和簽章會清空，本人要重新建立。已經簽好的文件不變。', { ok: '重置' })) return;
+      await call('resetSigPin', { id: s.id });
+      s.hasSig = false;
+      $('#sSigSt', r).textContent = '未建立'; $('#sSigRe', r).disabled = true;
+      BM.toast('已重置');
     };
     if (!isNew && !s.admin) {
       $('#sReset', r).onclick = async function () {
