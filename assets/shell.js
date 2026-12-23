@@ -697,12 +697,20 @@
   }
   // 已經有簽章：輸入密碼（以前建立、還沒密碼的先補設）→ onOk(簽名圖, 密碼)
   function pinOpen(el, st, onOk) {
-    if (!st.pin) return pinSet(el, function (p) { return sigApi('setSigPin', { pin: p }).then(function (r) { return onOk(r.png, p); }); });
+    if (!st.pin) return pinSet(el, function (p) { return sigWait(el.closest('.modal,.sgp-box'), function () { return sigApi('setSigPin', { pin: p }).then(function (r) { return onOk(r.png, p); }); }); });
     pinPad(el, { title: '輸入密碼',
       onPin: function (p) { return sigApi('mySignature', { pin: p }).then(function (r) { return onOk(r.png, p); }); },
       onForgot: function () {
         return sigApi('forgotSigPin').then(function () { el.innerHTML = '<div class="sgp-sent"><b>已通知管理員</b><p>重置後請重新建立數位簽章</p></div>'; });
       } });
+  }
+  // 存檔時在視窗上蓋轉圈圈，存好或失敗才收掉；這段時間整個視窗（含關閉鈕、外圍）都不能按
+  function sigWait(win, fn) {
+    var wrap = win.parentNode, w = document.createElement('div');
+    var stop = function (e) { e.preventDefault(); e.stopPropagation(); };
+    w.className = 'sg-wait'; w.setAttribute('role', 'status'); w.setAttribute('aria-label', '儲存中');
+    win.appendChild(w); wrap.addEventListener('click', stop, true);
+    return Promise.resolve().then(fn).finally(function () { w.remove(); wrap.removeEventListener('click', stop, true); });
   }
   function loadImg(src) {
     return new Promise(function (ok, no) { var im = new Image(); im.onload = function () { ok(im); }; im.onerror = function () { no(new Error('簽名讀不出來')); }; im.src = src; });
@@ -716,17 +724,20 @@
       return c.toDataURL('image/png').split(',')[1];
     });
   }
-  // 簽名＋下方灰字（例：2026-12-12數位簽章），回傳 PNG data URL
+  // 簽名＋下方灰字（例：2026-12-12數位簽章），回傳 PNG data URL；預覽和簽在文件上都用這一張
+  // 圖用 SIG_X 倍畫，小字才不會糊；外框仍照 15 的字留，灰字縮小時簽名的大小和位置不變
+  var SIG_X = 3;
   function sigStamp(b64, date) {
     return loadImg('data:image/png;base64,' + b64).then(function (im) {
       var k = Math.min(80 / im.height, 480 / im.width), w = Math.round(im.width * k), h = Math.round(im.height * k);
-      var txt = date + '數位簽章', fs = 15, c = document.createElement('canvas'), g = c.getContext('2d');
-      g.font = fs + 'px sans-serif';
-      c.width = Math.max(w, Math.ceil(g.measureText(txt).width)) + 8; c.height = h + 5 + fs + 4;
-      g = c.getContext('2d');
-      g.drawImage(im, Math.round((c.width - w) / 2), 0, w, h);
-      g.font = fs + 'px sans-serif'; g.fillStyle = '#8a918e'; g.textAlign = 'center'; g.textBaseline = 'top';
-      g.fillText(txt, c.width / 2, h + 5);
+      var txt = date + '數位簽章', fs = 12, c = document.createElement('canvas'), g = c.getContext('2d');
+      g.font = '15px sans-serif';
+      var W = Math.max(w, Math.ceil(g.measureText(txt).width)) + 8, H = h + 24;
+      c.width = W * SIG_X; c.height = H * SIG_X;
+      g = c.getContext('2d'); g.scale(SIG_X, SIG_X); g.imageSmoothingQuality = 'high';
+      g.drawImage(im, Math.round((W - w) / 2), 0, w, h);
+      g.font = fs + 'px sans-serif'; g.fillStyle = '#5f6663'; g.textAlign = 'center'; g.textBaseline = 'top';
+      g.fillText(txt, W / 2, h + 5);
       return c.toDataURL('image/png');
     });
   }
@@ -738,8 +749,11 @@
   function openSignature(box) {
     var me = P.me;
     var m = BM.modal('<h2>數位簽章</h2><div id="sgBody">' + BM.skel(2) + '</div>');
-    var save = async function (b64, pin) {
-      var r = await BM.run(function () { return BM.api('saveSignature', { token: token(), png: b64, pin: pin }); });
+    // url：簽名板的圖；空白＝刪除。失敗會跳出原因，視窗維持原樣
+    var save = async function (url, pin) {
+      var r = await BM.run(async function () {
+        return BM.api('saveSignature', { token: token(), png: url ? await shrinkSig(url) : '', pin: pin });
+      }, { silent: true, report: true });
       setHasSig(!!r.png);
       return r.png || '';
     };
@@ -747,19 +761,20 @@
     var paint = async function (png, pin) {
       var b = $('#sgBody', m.el);
       if (!b) return;
-      b.innerHTML = png ? '<div class="sg-prev"><img src="' + await sigStamp(png, BM.today()) + '" alt="數位簽章"></div>' +
+      var im = png ? await loadImg(await sigStamp(png, BM.today())) : null;
+      b.innerHTML = png ? '<div class="sg-prev"><img src="' + im.src + '" width="' + im.width / SIG_X + '" alt="數位簽章"></div>' +
         '<div class="btn-row">' + BM.split('<button type="button" class="btn ghost" id="sgNew">重新簽名</button>', ['<button type="button" class="d" id="sgDel">刪除</button>']) + '</div>' :
         '<div class="btn-row"><button type="button" class="btn block" id="sgNew">建立手寫簽名</button></div>';
       $('#sgNew', b).onclick = async function () {
         if (!BM.sigPad) return BM.toast('簽名板讀取失敗，請重新整理', true);
         var url = await BM.sigPad('數位簽章', me.cname || me.name);
         if (!url) return;
-        paint(await save(await shrinkSig(url), pin), pin);
+        try { await sigWait(m.el, async function () { await paint(await save(url, pin), pin); }); } catch (e) { return; }
         BM.toast('數位簽章已儲存');
       };
       if ($('#sgDel', b)) $('#sgDel', b).onclick = async function () {
         if (!await BM.ask('刪除數位簽章？\n已經簽好的文件不受影響。', { ok: '刪除' })) return;
-        await save('', pin);
+        try { await sigWait(m.el, function () { return save('', pin); }); } catch (e) { return; }
         BM.toast('已刪除');
         m.close();
       };
@@ -777,6 +792,7 @@
   }
   // 簽名板用（只有本人簽自己的欄位才會呼叫）：state() 有沒有建立；open(放鍵盤的元素, state, onOk)：密碼對了回傳今天的簽章圖（簽名＋灰字）
   BM.digitalStamp = {
+    scale: SIG_X, // 圖的像素是顯示大小的幾倍
     state: function () { return sigApi('mySignature'); },
     open: function (el, st, onOk) { pinOpen(el, st, function (png) { return sigStamp(png, BM.today()).then(onOk); }); }
   };

@@ -481,7 +481,7 @@
     return new Promise(function (resolve) {
       var w = document.createElement('div');
       w.className = 'sig-wrap';
-      w.innerHTML = '<div class="sig-top"><b>' + esc(t) + '</b><span>' + esc(sub || '') + '</span></div><div class="sig-area"><canvas></canvas></div>' +
+      w.innerHTML = '<div class="sig-top"><b>' + esc(t) + '</b><span>' + esc(sub || '') + '</span></div><div class="sig-area"><canvas></canvas><div class="sig-hint">請簽正楷繁體中文</div></div>' +
         '<div class="sig-btns">' + (stamp ? BM.ibtn('stamp', 'data-dg') : '') + BM.ibtn('erase', 'data-c', 'sig-er') + BM.ibtn('close', 'data-x') + BM.ibtn('ok', 'data-ok') + '</div>';
       document.body.appendChild(w);
       document.body.classList.add('noscroll');
@@ -514,7 +514,9 @@
       var useStamp = false, stampUrl = '', asking = false;
       var pre = stamp ? stamp.state() : null; // 先問有沒有建立，按下時就不用等
       if (pre) pre.catch(function () { });
-      $('[data-c]', w).onclick = function () { g.clearRect(0, 0, cv.width, cv.height); drew = false; useStamp = false; };
+      // 底字「請簽正楷繁體中文」：動筆或蓋上數位簽章就消失，清除後再出現；不會存進簽名圖
+      var hint = function (on) { $('.sig-hint', w).hidden = !on; };
+      $('[data-c]', w).onclick = function () { g.clearRect(0, 0, cv.width, cv.height); drew = false; useStamp = false; hint(true); };
       $('[data-x]', w).onclick = function () { done(null); };
       // 手簽板裡的提示（手機全螢幕時一般提示看不到）
       var say = function (msg) {
@@ -524,7 +526,7 @@
       };
       // 數位簽章：直接顯示在手簽板上，按「完成」就簽上；要改手寫得先按「清除」（避免誤觸把簽章蓋掉）
       var down = cv.onpointerdown;
-      cv.onpointerdown = function (e) { if (useStamp) { e.preventDefault(); return; } down(e); };
+      cv.onpointerdown = function (e) { if (useStamp) { e.preventDefault(); return; } hint(false); down(e); };
       if (stamp) $('[data-dg]', w).onclick = async function () {
         if (useStamp || asking) return; // 已經蓋上了
         asking = true;
@@ -547,11 +549,11 @@
         stampUrl = url;
         var im = new Image();
         im.onload = function () {
-          var r = cv.getBoundingClientRect(), k = Math.min(r.width * 0.7 / im.width, r.height * 0.6 / im.height, 2);
+          var r = cv.getBoundingClientRect(), k = Math.min(r.width * 0.7 / im.width, r.height * 0.6 / im.height, 2 / stamp.scale);
           var iw = im.width * k, ih = im.height * k;
           g.clearRect(0, 0, cv.width, cv.height);
           g.drawImage(im, (r.width - iw) / 2, (r.height - ih) / 2, iw, ih);
-          drew = true; useStamp = true;
+          drew = true; useStamp = true; hint(false);
         };
         im.src = url;
       };
@@ -608,6 +610,7 @@
       '.sig-wrap{position:fixed;inset:0;z-index:9999;background:#fff;display:flex;flex-direction:column;padding:10px 10px calc(10px + env(safe-area-inset-bottom))}' +
       '.sig-top{display:flex;justify-content:space-between;color:var(--brand);font-size:14px;padding:4px 2px}.sig-top span{color:var(--muted)}' +
       '.sig-area{flex:1 1 0;min-height:0;position:relative}.sig-wrap canvas{position:absolute;inset:0;width:100%;height:100%;border:1px dashed var(--line);border-radius:10px;touch-action:none;background:#fff}.sig-btns{flex:none}.sig-btns{display:flex;gap:8px;justify-content:flex-end;padding-top:8px}.sig-btns .sig-er{margin-right:auto}.sig-btns .btn.ibtn{width:54px;min-height:44px}' +
+      '.sig-hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#c3c9c7;font-size:22px;letter-spacing:4px;pointer-events:none;user-select:none}.sig-hint[hidden]{display:none}' +
       '.sig-msg{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);background:rgba(30,30,30,.88);color:#fff;border-radius:10px;padding:9px 14px;font-size:14px;max-width:90%;text-align:center;pointer-events:none}' +
       '.flow-t{width:100%;border-collapse:collapse;margin-top:8px}.flow-t td,.flow-t th{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;font-size:13px;vertical-align:middle}' +
       '.flow-t th{color:var(--muted);font-weight:400;font-size:12px}.flow-t .sub td{background:#fafcfb;font-size:12px}.flow-t tr.opt>td:nth-child(-n+3){color:#9aa4a0}.flow-t .btn{padding:4px 10px;font-size:12px;margin:1px;min-height:0}' +
