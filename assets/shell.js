@@ -1194,7 +1194,8 @@
   }
 
   // 簽收、回報完：背景更新首頁的待辦，回首頁時那一筆已經不見
-  BM.onDone = function (a) { if (P && ['repairReply', 'repairInvoice', 'repairUpdate', 'caseSign', 'caseAct'].indexOf(a) >= 0) refreshPortal(); };
+  BM.onDone = function (a) { if (P && ['repairReply', 'repairInvoice', 'repairUpdate', 'caseSign', 'caseAct'].indexOf(a) >= 0) refreshPortal();
+    if (P && (a === 'attNetOn' || a === 'attNetRemove')) refreshHome(); }; // 開關 WiFi 打卡：首頁的 WiFi 方塊跟著變
 
   // ---------------- 自動更新 ----------------
   // 網站有新版：回到畫面時、開著時每 5 分鐘檢查，有新版就跳出「已有新版本」，按「更新」原地重新載入

@@ -36,7 +36,7 @@
 
   // ======================= 首頁的打卡卡片 =======================
   // 卡片資料不是今天的（快取停在昨天）：先顯示今天的空卡片、按鈕暫停，等首頁抓到今天的資料再換上
-  // WiFi、二階段兩個勾選：手動勾的先記著（背景更新畫面不會跑掉），打完卡就回到預設
+  // WiFi、二階段兩個勾選（那一區沒開「使用 WiFi 打卡」就不顯示 WiFi）：手動勾的先記著（背景更新畫面不會跑掉），打完卡就回到預設
   var PICK = {}, CARD = null;
   var WIFI = '<svg class="wf" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" role="img" aria-label="WiFi"><path d="M2 9a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 16.8a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg>';
   var WIFI_OLD = WIFI.replace('class="wf"', 'class="wf old"').replace('aria-label="WiFi"', 'aria-label="自己勾的 WiFi"');
@@ -83,7 +83,7 @@
       (opts && opts.link ? '<a class="small hc-all" href="#/attendance/detail">出勤明細 ›</a>' : '') + '</div>' +
       '<div class="pc-tiles">' + tile('in', d.inTime, d.inWifi, !two) + tile('out', d.outTime, d.outWifi, !two) + '</div>' +
       (two || s2 ? '<div class="pc-seg">二階段</div><div class="pc-tiles">' + tile('in', s2 && s2.inTime, s2 && s2.inWifi, two) + tile('out', s2 && s2.outTime, s2 && s2.outWifi, two) + '</div>' : '') +
-      '<div class="pc-opts">' + pick('wifi', 'WiFi', wifi, old) + pick('two', '二階段', two, old || lock || !can) + '</div>';
+      '<div class="pc-opts">' + (t.netOn ? pick('wifi', 'WiFi', wifi, old) : '') + pick('two', '二階段', two, old || lock || !can) + '</div>';
   }
   function punchButton() { return ''; }
   var punchAfter = null;
@@ -790,9 +790,9 @@
     var chip = r.cur === 'in' ? '<span class="net y">' + WIFI + (r.curName ? esc(r.curName) : '已加入・' + NW_REGION[r.curRegion]) + '</span>' : '<span class="net">' + (r.cur === 'out' ? '還沒加入' : '查不到') + '</span>';
     el.innerHTML = '<div class="card"><div class="nw-now"><b>目前的網路</b>' + chip + '<button type="button" class="btn ghost small" id="nwRe">↻ 讀取</button></div>' +
       (r.cur === 'out' ? '<div class="nw-add">' + nwSeg(S.nwRegion) + '<input class="input" id="nwName" maxlength="20" placeholder="名稱" aria-label="名稱" value="' + esc(S.nwName || '') + '"><button type="button" class="btn" id="nwAdd">加入目前的網路</button></div>' : '') + '</div>' +
-      '<div class="card"><p class="nw-h">檢查公司網路</p>' + ATT.NET.regions.map(function (g) {
+      '<div class="card"><p class="nw-h">使用 WiFi 打卡</p>' + ATT.NET.regions.map(function (g) {
         var ns = r.nets.filter(function (n) { return n.region === g; }), on = !!r.on[g];
-        return '<div class="nw-reg"><div class="nw-sw"><b>' + NW_REGION[g] + '</b><button type="button" class="sw' + (on ? ' on' : '') + '" data-no="' + g + '" role="switch" aria-checked="' + on + '" aria-label="' + NW_REGION[g] + '檢查公司網路"' + (ns.length ? '' : ' disabled') + '></button></div>' +
+        return '<div class="nw-reg"><div class="nw-sw"><b>' + NW_REGION[g] + '</b><button type="button" class="sw' + (on ? ' on' : '') + '" data-no="' + g + '" role="switch" aria-checked="' + on + '" aria-label="' + NW_REGION[g] + '使用 WiFi 打卡"' + (ns.length ? '' : ' disabled') + '></button></div>' +
           (ns.map(function (n) {
             return '<div class="nw-row"><div class="grow"><div class="nw-nm"><span>' + esc(n.name || NW_REGION[g]) + '</span><button type="button" class="nw-ic" data-nn="' + esc(n.id) + '" aria-label="改名稱">' + NW_PEN + '</button></div><small>' + md(n.at) + ' 加入，最近打卡 ' + (n.last ? md(n.last) : '—') + '</small></div><button type="button" class="nw-ic" data-nx="' + esc(n.id) + '" aria-label="移除">' + NW_BIN + '</button></div>';
           }).join('') || '<div class="nw-row"><small>還沒加入</small></div>') + '</div>';
@@ -834,7 +834,7 @@
         var x = r.nets.filter(function (n) { return n.id === b.dataset.nx; })[0], g = x.region;
         var last = r.nets.filter(function (n) { return n.region === g; }).length === 1;
         var any = ATT.NET.regions.some(function (k) { return r.on[k] && !(last && k === g); });
-        if (await BM.ask('移除「' + (x.name || NW_REGION[g]) + '」嗎？' + (last && r.on[g] ? '\n' + NW_REGION[g] + '會關閉檢查' : '') + (any ? '\n連這個網路的人勾 WiFi 會不能打卡' : ''), { ok: '移除' })) await act('attNetRemove', { id: x.id }, '已移除');
+        if (await BM.ask('移除「' + (x.name || NW_REGION[g]) + '」嗎？' + (last && r.on[g] ? '\n' + NW_REGION[g] + '會關閉 WiFi 打卡' : '') + (any ? '\n連這個網路的人勾 WiFi 會不能打卡' : ''), { ok: '移除' })) await act('attNetRemove', { id: x.id }, '已移除');
       };
     });
     $$('[data-ns]', el).forEach(function (b) {
