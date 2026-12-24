@@ -452,11 +452,13 @@ var ATT = (function () {
       var d = dayOf(p, addDays(now.date, -1), now);
       return d.seg2 && d.seg2.inTime && !d.seg2.outTime ? d : null;
     }
-    // 第一段過了午夜（清晨 5:00 前）：還沒下班，或過了午夜才下班（5:00 前卡片留在那一天，不會誤打成新一天的上班）；今天已經有上班卡、那天有二階段就不算
+    // 過了午夜（清晨 5:00 前）：第一段還沒下班，或一、二階段過了午夜才下班（5:00 前卡片留在那一天，不會誤打成新一天的上班）；今天已經有上班卡就不算
+    // 二階段還沒下班的看 openSeg2；二階段在午夜前就下班的，零點就是新的一天
     function openFirst(p, now) {
       if (now.time >= RULE.segEnd) return null;
       var d = dayOf(p, addDays(now.date, -1), now);
-      if (!d.inTime || (d.outTime && !d.next) || (d.seg2 && (d.seg2.inTime || d.seg2.outTime))) return null;
+      var s2 = d.seg2 && (d.seg2.inTime || d.seg2.outTime) ? d.seg2 : null;
+      if (s2 ? !s2.next : !d.inTime || (d.outTime && !d.next)) return null;
       return dayOf(p, now.date, now).inTime ? null : d;
     }
     function canExport(me) { return me.role === 'admin' || !!(env.canExport && env.canExport(me)); }
@@ -825,7 +827,7 @@ var ATT = (function () {
       // 打卡提醒：今天要不要提醒（放假、到職前、已經打過這張卡、那段時間在請假 → 不提醒）
       shouldRemind: function (p, kind, now) {
         // 清晨 5:00 前的下班提醒是提醒昨天那一段：還沒下班才提醒
-        if (kind === 'out' && now.time < RULE.segEnd) { var y = openSeg2(p, now) || openFirst(p, now); return !!y && !(y.outTime && !y.seg2); }
+        if (kind === 'out' && now.time < RULE.segEnd) { var y = openFirst(p, now); return !!openSeg2(p, now) || (!!y && !y.outTime && !(y.seg2 && y.seg2.outTime)); }
         var d = dayOf(p, now.date, now);
         if (!d.workday || d.status === 'before') return false;
         if (kind === 'in' ? d.inTime : d.outTime) return false;
@@ -848,10 +850,12 @@ var ATT = (function () {
         kind = kind === 'out' ? 'out' : 'in';
         var hm = now.time.slice(0, 5);
         var two = openSeg2(me, now), carry = two || openFirst(me, now), day = carry ? carry.date : now.date;
+        // 過午夜才下班的（一、二階段都一樣），5:00 起才能打新一天的卡
+        var done2 = carry && !two && carry.seg2 && carry.seg2.outTime;
+        if (done2 || (carry && !two && carry.outTime)) return stale('已經打過' + (done2 ? '二階段' : '') + '下班卡，要修改請申請補登');
         if (date && date !== day) return stale();
         var d = carry || dayOf(me, day, now), s2 = d.seg2 && (d.seg2.inTime || d.seg2.outTime) ? d.seg2 : null;
         var seg2 = !!two || isSeg2(opts), drop = false;
-        if (carry && !two && carry.outTime) return stale('已經打過下班卡，要修改請申請補登'); // 過午夜才下班的，5:00 起才能打新一天的卡
         if (seg2) {
           if (!d.outTime && !s2) throw new Error('先打下班卡，才能打二階段');
           var want = s2 && s2.inTime ? 'out' : 'in';

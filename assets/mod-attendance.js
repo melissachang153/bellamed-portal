@@ -56,10 +56,10 @@
     } catch (e) { return ''; } finally { clearTimeout(timer); }
   }
   function hasSeg2(d) { return !!(d.seg2 && (d.seg2.inTime || d.seg2.outTime)); }
-  // 過了午夜還沒打下班（或過午夜才下班）：清晨 5:00 前卡片留在開始那一天
+  // 過了午夜還沒打下班（或過午夜才下班）：清晨 5:00 前卡片留著那一天的上下班時間，記錄也算那一天；畫面上的日期顯示今天
   function carryOver(d) {
     return d.date === ATT.addDays(BM.today(), -1) && tpeNow() < ATT.RULE.segEnd &&
-      (hasSeg2(d) ? !!d.seg2.inTime && !d.seg2.outTime : !!d.inTime && (!d.outTime || !!d.next));
+      (hasSeg2(d) ? !!d.seg2.inTime && (!d.seg2.outTime || !!d.seg2.next) : !!d.inTime && (!d.outTime || !!d.next));
   }
   function todayCard(t, opts) {
     CARD = { t: t, opts: opts };
@@ -81,11 +81,12 @@
     var pick = function (k, label, icon, on, dis) {
       return '<label class="' + (on ? 'on' : '') + (dis ? ' dis' : '') + '" title="' + label + '"><input type="checkbox" data-pick="' + k + '" aria-label="' + label + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '>' + icon + '</label>';
     };
-    return '<div class="hc-title">' + BM.icon('attendance') + '今日出勤<small class="pc-date">' + md(d.date) + '<i>（' + wd(d.date) + '）</i></small>' +
+    // 畫面上的日期一律是今天；data-date 是記錄算哪一天（送到後端、防誤打用），data-old＝資料是舊的，正在抓今天的
+    return '<div class="hc-title">' + BM.icon('attendance') + '今日出勤<small class="pc-date">' + md(today) + '<i>（' + wd(today) + '）</i></small>' +
       '<span class="pc-picks">' + (t.netOn ? pick('wifi', 'WiFi', WIFI, wifi, old || !!(s2 && s2.outTime)) : '') + pick('two', '二階段', TWO, two, old || lock || !can) + '</span>' +
       (opts && opts.link ? '<a class="small hc-all" href="#/attendance/detail">出勤明細 ›</a>' : '') + '</div>' +
       tiles(d) + (two ? '<div class="pc-seg">二階段</div>' + tiles(s2) : '') +
-      '<button type="button" class="pc-btn" data-punch="' + next + '" data-date="' + esc(d.date) + '"' + (carry ? ' data-carry="1"' : '') + (old || over ? ' disabled' : '') + '>打卡' + (over ? '' : '<small>' + tpeNow() + '</small>') + '</button>';
+      '<button type="button" class="pc-btn" data-punch="' + next + '" data-date="' + esc(d.date) + '"' + (carry ? ' data-carry="1"' : '') + (old ? ' data-old="1"' : '') + (old || over ? ' disabled' : '') + '>打卡' + (over ? '' : '<small>' + tpeNow() + '</small>') + '</button>';
   }
   function punchButton() { return ''; }
   var punchAfter = null;
@@ -99,15 +100,22 @@
         bindPunch(root, after);
       };
     });
+    if ($('[data-old]', root)) rollover(); // 暫存是舊的：馬上抓今天的，抓到就能打卡
   }
-  // 頁面一直開著過了午夜：卡片日期不再是今天，就抓今天的資料換上
-  var rollBusy = false;
+  // 卡片是舊的（暫存是昨天的，或頁面一直開著過了午夜）：在背景抓今天的資料換上；失敗就等下次計時（10 秒）再試
+  var rollBusy = false, rollWait = 0;
   async function rollover() {
     var b = document.querySelector('[data-punch]');
-    if (!b || rollBusy || !punchAfter || b.dataset.date === BM.today()) return;
+    if (!b || rollBusy || !punchAfter || Date.now() < rollWait) return;
+    if (!b.dataset.old && b.dataset.date === BM.today()) return;
     if (b.dataset.carry && tpeNow() < ATT.RULE.segEnd) return; // 跨午夜，5:00 後才換成今天
     rollBusy = true;
-    try { punchAfter(await api('attToday', {})); } catch (e) { /* 下次再試 */ } finally { rollBusy = false; }
+    try {
+      var who = token(), t = await api('attToday', {}, { silent: true });
+      if (who !== token() || !document.querySelector('[data-punch]')) return; // 等資料時換了頁面或登出：不要重畫首頁
+      if (t.day.date !== BM.today() && !carryOver(t.day)) rollWait = Date.now() + 60000; // 裝置時間不準：不要一直重抓
+      punchAfter(t);
+    } catch (e) { /* 下次再試 */ } finally { rollBusy = false; }
   }
   var tickTimer = null;
   function tpeNow() {
