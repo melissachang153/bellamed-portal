@@ -13,7 +13,7 @@ var ATT = (function () {
     spanFrom: '2026-12-23',  // 這天起用「滿 9 小時」判斷；以前的日子照舊規則（涵蓋 9:30–18:00），不會突然改變
     lunchFrom: 12 * 60 + 30,
     lunchTo: 13 * 60 + 30,
-    segEnd: '05:00',         // 二階段可以跨午夜，清晨 5:00 前打的下班算開始那一天
+    segEnd: '05:00',         // 下班可以跨午夜（一、二階段都一樣），清晨 5:00 前打的下班算開始那一天
     segMax: 12 * 60          // 二階段最長 12 小時（補登防打錯）
   };
   var KIND_LABEL = { 'in': '上班', out: '下班' };
@@ -39,10 +39,11 @@ var ATT = (function () {
   }
   // 最早可以下班的時間：9:30 前上班＝上班＋9 小時（最晚 18:00）；9:30 以後上班＝18:00
   // spanFrom 起＝上班＋9 小時（date；lv＝當天的假 [[開始分, 結束分]]，從請假開始起算，請到 18:00 就算到下班）
-  function expectedOut(inMin, date, lv) {
+  // far＝過午夜才下班：可以超過 24:00（加班從這裡起算）
+  function expectedOut(inMin, date, lv, far) {
     if (inMin === null || inMin === undefined) return null;
     if (date && date >= RULE.spanFrom) {
-      var from = inMin, last = 24 * 60 - 1;
+      var from = inMin, last = far ? 48 * 60 : 24 * 60 - 1;
       (lv || []).forEach(function (l) { from = Math.min(from, l[0]); if (l[1] >= RULE.coreTo) last = RULE.coreTo; });
       return Math.min(last, from + RULE.workSpan);
     }
@@ -110,19 +111,30 @@ var ATT = (function () {
       status: pin && pout ? 'ok' : open ? 'working' : 'abnormal'
     };
   }
+  // 第一段的下班在翌日清晨：打卡看打的那天，補登看時間（比上班早、清晨 5:00 前）
+  function isNext(date, pin, pout) {
+    if (!pin || !pout) return false;
+    if (pout.source !== 'fix') return String(pout.createdAt || '').slice(0, 10) > date;
+    return pout.time < pin.time && pout.time < RULE.segEnd;
+  }
+  // 下班換成分鐘（翌日加一天）、上下班相隔多久
+  function outMinOf(d) { return toMin(d.outTime) + (d.next ? 1440 : 0); }
+  function stayOf(d) { return outMinOf(d) - toMin(d.inTime); }
   function firstDay(date, punches, info, now, leaves) {
     var pin = effective(punches, 'in'), pout = effective(punches, 'out');
     var inT = pin ? pin.time : '', outT = pout ? pout.time : '';
-    var inMin = toMin(inT), outMin = toMin(outT);
+    var next = isNext(date, pin, pout);
+    var inMin = toMin(inT), outMin = toMin(outT) + (next ? 1440 : 0);
     var lv = (leaves || []).map(function (l) { return [toMin(l.from), toMin(l.to)]; });
-    var exp = info.workday && inT ? expectedOut(inMin, date, lv) : (info.workday ? RULE.coreTo : null);
-    var today = date === now.date;
+    var exp = info.workday && inT ? expectedOut(inMin, date, lv, next) : (info.workday ? RULE.coreTo : null);
+    var today = date === now.date || (inT && !outT && date === addDays(now.date, -1) && now.time < RULE.segEnd); // 過了午夜還沒下班：5:00 前還算上班中
     var d = {
-      date: date, workday: info.workday, holiday: info.name || '', inTime: inT.slice(0, 5), outTime: outT.slice(0, 5),
+      date: date, workday: info.workday, holiday: info.name || '', inTime: inT.slice(0, 5), outTime: outT.slice(0, 5), next: next,
       inFix: !!(pin && pin.source === 'fix'), outFix: !!(pout && pout.source === 'fix'),
       inWifi: wifiOf(pin), outWifi: wifiOf(pout),
-      expectedOut: fmtMin(exp), status: 'ok', reasons: [], missingIn: false, missingOut: false, leaveMin: 0
+      expectedOut: fmtMin(exp === null ? null : exp % 1440), status: 'ok', reasons: [], missingIn: false, missingOut: false, leaveMin: 0
     };
+    if (exp >= 1440) d.expNext = true; // 應下班時間在翌日
     if (!info.workday) { d.status = 'off'; return d; }
     if (date >= RULE.spanFrom) return spanDay(d, inMin, outMin, lv, today);
     // 這一天必須在班的時段：9:30 到 應下班（9:30 前上班的人，滿 9 小時就可以下班）
@@ -150,8 +162,9 @@ var ATT = (function () {
   }
 
   // 打卡加上當天的假一共多久（分鐘，含午休）：重疊的不重複算；上午和下午都有，中間的午休也算
-  function spanOf(inTime, outTime, lv) {
-    var l = (inTime && outTime ? [[toMin(inTime), toMin(outTime)]] : []).concat((lv || []).map(function (x) { return Array.isArray(x) ? x : [toMin(x.from), toMin(x.to)]; })), n = 0, end = -1;
+  // d：{ inTime, outTime, next }，沒有打卡就給 null
+  function spanOf(d, lv) {
+    var l = (d && d.inTime && d.outTime ? [[toMin(d.inTime), outMinOf(d)]] : []).concat((lv || []).map(function (x) { return Array.isArray(x) ? x : [toMin(x.from), toMin(x.to)]; })), n = 0, end = -1;
     if (Math.min.apply(null, l.map(function (x) { return x[0]; })) < RULE.lunchFrom && Math.max.apply(null, l.map(function (x) { return x[1]; })) > RULE.lunchTo) l.push([RULE.lunchFrom, RULE.lunchTo]);
     l.sort(function (a, b) { return a[0] - b[0]; }).forEach(function (x) { var s = Math.max(x[0], end); if (x[1] > s) { n += x[1] - s; end = x[1]; } });
     return n;
@@ -161,7 +174,7 @@ var ATT = (function () {
     var leave = function () { d.status = 'ok'; d.reasons = ['請假']; d.leaveDone = 1; return d; };
     if (d.inTime && d.outTime) {
       if (outMin - inMin >= RULE.workSpan) return d;
-      if (lv.length && spanOf(d.inTime, d.outTime, lv) >= RULE.workSpan) return leave();
+      if (lv.length && spanOf(d, lv) >= RULE.workSpan) return leave();
       d.status = 'abnormal'; d.reasons = ['未滿 9 小時'];
       return d;
     }
@@ -381,7 +394,7 @@ var ATT = (function () {
     function oneDay(r) { return r.type === 'leave' && !r.mode && r.data.fromDate === r.data.toDate && r.data.fromDate >= RULE.spanFrom && !(r.data.fromTime <= '09:00' && r.data.toTime >= '18:00'); }
     function atHr(r) { return r.status === 'pending' && oneDay(r) && r.stages[r.stage] === 'hr'; }
     // 打卡加上當天所有的假（核准的、審核中的）有沒有滿 9 小時
-    function totalOf(p, date, inTime, outTime) { return spanOf(inTime, outTime, leavesOn(p.id, date).concat(pendingLeavesOn(p.id, date))); }
+    function totalOf(p, date, d) { return spanOf(d, leavesOn(p.id, date).concat(pendingLeavesOn(p.id, date))); }
     function totalText(n) { return '打卡加請假共 ' + shortDur(n, true); }
     // 一天算好的結果：ok＝滿了沒（null＝還不知道）、text＝寫在備註的原因
     function dayNote(p, date, now) {
@@ -390,11 +403,11 @@ var ATT = (function () {
       var d = dayOf(p, date, now);
       if (d.pendingFix) return { ok: null, text: '補登審核中' };
       if (d.inTime && d.outTime) {
-        if (toMin(d.outTime) - toMin(d.inTime) >= RULE.workSpan) return { ok: true, text: '打卡已滿 9 小時' };
-        var n = totalOf(p, date, d.inTime, d.outTime);
+        if (stayOf(d) >= RULE.workSpan) return { ok: true, text: '打卡已滿 9 小時' };
+        var n = totalOf(p, date, d);
         return { ok: n >= RULE.workSpan, text: totalText(n) };
       }
-      if (date === now.date) return { ok: null, text: '還沒打完卡' };
+      if (date === now.date || d.status === 'working') return { ok: null, text: '還沒打完卡' };
       return { ok: false, text: !d.inTime && !d.outTime ? '沒有打卡' : d.inTime ? '缺下班卡' : '缺上班卡' };
     }
     // HR 審核時先帶入的備註。中間的日子都是整天假，只要看第一天和最後一天
@@ -412,8 +425,8 @@ var ATT = (function () {
     function judge(p, date, now) {
       if (date > now.date) return 0;
       var d = dayOf(p, date, now);
-      if (!d.workday || !d.inTime || !d.outTime || d.pendingFix || toMin(d.outTime) - toMin(d.inTime) >= RULE.workSpan) return 0;
-      return totalOf(p, date, d.inTime, d.outTime) >= RULE.workSpan ? 1 : -1;
+      if (!d.workday || !d.inTime || !d.outTime || d.pendingFix || stayOf(d) >= RULE.workSpan) return 0;
+      return totalOf(p, date, d) >= RULE.workSpan ? 1 : -1;
     }
     // 可以自動通過 HR 這關的假單
     function waiting(p, now) {
@@ -423,7 +436,7 @@ var ATT = (function () {
       var list = waiting(p, now).map(function (r) { return reqById(r.id); });
       list.forEach(function (r) {
         var d = dayOf(p, r.data.fromDate, now); // 備註寫通過的原因
-        r.history.push({ t: now.stamp, by: '系統', act: 'skip', note: HR_AUTO + '：' + totalText(totalOf(p, d.date, d.inTime, d.outTime)) });
+        r.history.push({ t: now.stamp, by: '系統', act: 'skip', note: HR_AUTO + '：' + totalText(totalOf(p, d.date, d)) });
         r.hrOk = true; r.stage++;
         if (advance(r, p, env.people(), '', now.stamp)) finish(r, now.stamp);
         save(r, false);
@@ -438,6 +451,13 @@ var ATT = (function () {
       if (now.time >= RULE.segEnd) return null;
       var d = dayOf(p, addDays(now.date, -1), now);
       return d.seg2 && d.seg2.inTime && !d.seg2.outTime ? d : null;
+    }
+    // 第一段過了午夜（清晨 5:00 前）：還沒下班，或過了午夜才下班（5:00 前卡片留在那一天，不會誤打成新一天的上班）；今天已經有上班卡、那天有二階段就不算
+    function openFirst(p, now) {
+      if (now.time >= RULE.segEnd) return null;
+      var d = dayOf(p, addDays(now.date, -1), now);
+      if (!d.inTime || (d.outTime && !d.next) || (d.seg2 && (d.seg2.inTime || d.seg2.outTime))) return null;
+      return dayOf(p, now.date, now).inTime ? null : d;
     }
     function canExport(me) { return me.role === 'admin' || !!(env.canExport && env.canExport(me)); }
     function activePeople() { return env.people().filter(function (p) { return p.active !== false; }); }
@@ -569,14 +589,17 @@ var ATT = (function () {
         if (!inT) throw new Error('二階段還沒有上班卡，請一起填上班時間');
         var next = !!outT && outT <= inT;
         if (outT && toMin(outT) + (next ? 1440 : 0) - toMin(inT) > RULE.segMax) throw new Error('二階段最長 12 小時，請確認時間');
-        if (x.inTime && day.outTime && x.inTime < day.outTime) throw new Error('二階段上班要在下班（' + day.outTime + '）之後');
+        if (x.inTime && day.outTime && (day.next || x.inTime < day.outTime)) throw new Error('二階段上班要在下班（' + day.outTime + '）之後');
         if (x.outTime && next) x.next = true;
         noFuture(x.date, x.inTime, now, '不能補登未來的時間');
         if (x.outTime) noFuture(next ? addDays(x.date, 1) : x.date, x.outTime, now, '不能補登未來的時間');
       } else {
-        if (x.inTime && x.outTime && x.outTime <= x.inTime) throw new Error('下班時間要晚於上班時間');
-        if (x.outTime && s2.inTime && x.outTime > s2.inTime) throw new Error('下班要在二階段上班（' + s2.inTime + '）之前');
-        noFuture(x.date, x.outTime || x.inTime, now, '不能補登未來的時間');
+        // 下班比上班早、清晨 5:00 前＝翌日（跟打卡一樣算前一天）
+        var in1 = x.inTime || day.inTime, late = !!(x.outTime && in1 && x.outTime < in1 && x.outTime < RULE.segEnd);
+        if (x.inTime && x.outTime && x.outTime <= x.inTime && !late) throw new Error('下班時間要晚於上班時間');
+        if (late) x.next = true;
+        if (x.outTime && s2.inTime && (late || x.outTime > s2.inTime)) throw new Error('下班要在二階段上班（' + s2.inTime + '）之前');
+        noFuture(late ? addDays(x.date, 1) : x.date, x.outTime || x.inTime, now, '不能補登未來的時間');
       }
       if (x.date < addDays(now.date, -400)) throw new Error('日期太久以前了');
       if (!x.reason) throw new Error('請填寫原因');
@@ -648,19 +671,23 @@ var ATT = (function () {
         if (b > toMin(s2.outTime) + (s2.next ? 1440 : 0)) throw new Error('加班時間要在 ' + s2.inTime + '–' + (s2.next ? '翌日 ' : '') + s2.outTime + ' 之間');
         noFuture(x.toNext ? addDays(x.date, 1) : x.date, x.to, now, '加班要在加班之後才申請');
       } else {
-        if (x.to <= x.from) throw new Error('結束要晚於開始');
-        noFuture(x.date, x.to, now, '加班要在加班之後才申請');
+        // 過午夜才下班：比上班卡早、清晨 5:00 以前的時間＝翌日；時數算在開始那一天
+        ['from', 'to'].forEach(function (k) { if (d.next && x[k] < d.inTime && x[k] <= RULE.segEnd) x[k + 'Next'] = true; });
+        a = otAt(x, 'from'); b = otAt(x, 'to');
+        if (b <= a) throw new Error('結束要晚於開始');
+        noFuture(x.toNext ? addDays(x.date, 1) : x.date, x.to, now, '加班要在加班之後才申請');
         if (!d.inTime || !d.outTime) throw new Error('這一天沒有完整的上下班打卡');
-        var ws = d.workday ? d.expectedOut : d.inTime, we = d.outTime;
-        if (x.from < ws || x.to > we) throw new Error('加班時間要在 ' + ws + '–' + we + ' 之間');
-        a = toMin(x.from); b = toMin(x.to);
+        var ws = d.workday ? d.expectedOut : d.inTime, wn = d.workday && d.expNext;
+        if (a < toMin(ws) + (wn ? 1440 : 0) || b > outMinOf(d)) throw new Error('加班時間要在 ' + (wn ? '翌日 ' : '') + ws + '–' + (d.next ? '翌日 ' : '') + d.outTime + ' 之間');
       }
       x.minutes = b - a - (d.workday ? 0 : overlap(a, b, RULE.lunchFrom, RULE.lunchTo));
       if (x.minutes <= 0) throw new Error('加班時數要大於 0');
       var dup = reqs().filter(function (r) {
         if (r.id === skipId || r.staffId !== me.id || r.type !== 'ot' || !live(r)) return false;
         var e = dataOf(r);
-        return e.date === x.date && otAt(e, 'from') < b && a < otAt(e, 'to');
+        // 前一天、隔天的單也要比（加班可能跨日）
+        var off = e.date === x.date ? 0 : e.date === addDays(x.date, 1) ? 1440 : e.date === addDays(x.date, -1) ? -1440 : null;
+        return off !== null && otAt(e, 'from') + off < b && a < otAt(e, 'to') + off;
       })[0];
       if (dup) throw new Error('這段時間已經申請過加班');
       return x;
@@ -787,7 +814,7 @@ var ATT = (function () {
       // 首頁：今天的狀態
       today: function (me) {
         var now = env.now();
-        var d = openSeg2(me, now) || dayOf(me, now.date, now); // 二階段過了午夜還沒下班：先留在開始那一天
+        var d = openSeg2(me, now) || openFirst(me, now) || dayOf(me, now.date, now); // 過了午夜還沒下班：先留在開始那一天
         return { now: now.time.slice(0, 5), day: d, next: d.inTime ? 'out' : 'in', netOn: netOn(me), settle: waiting(me, now).length };
       },
       // 打完下班卡後在背景判定（打卡本身不等這一步）：回傳幾張假單通過 HR 這關
@@ -797,6 +824,8 @@ var ATT = (function () {
       },
       // 打卡提醒：今天要不要提醒（放假、到職前、已經打過這張卡、那段時間在請假 → 不提醒）
       shouldRemind: function (p, kind, now) {
+        // 清晨 5:00 前的下班提醒是提醒昨天那一段：還沒下班才提醒
+        if (kind === 'out' && now.time < RULE.segEnd) { var y = openSeg2(p, now) || openFirst(p, now); return !!y && !(y.outTime && !y.seg2); }
         var d = dayOf(p, now.date, now);
         if (!d.workday || d.status === 'before') return false;
         if (kind === 'in' ? d.inTime : d.outTime) return false;
@@ -807,29 +836,30 @@ var ATT = (function () {
       },
       // 打卡：先上班再下班，打過的卡不能再打（回傳 stale＋dup 說明）；打錯用補登改，下班後還要上班就打二階段
       // 防誤打：date＝畫面上卡片的日期，不是今天（畫面還停在昨天）就不打卡，回傳 stale＋今天的資料讓畫面更新；
-      // 早上 5:00–12:00 今天還沒有上班卡卻送來下班卡，當成上班卡（凌晨 5 點前的下班卡照舊，跨夜加班不受影響）
+      // 一定要先有上班卡（打卡或補登核准的）才能打下班：沒有就不記錄，不分時間，也不改記成上班，回傳 stale＋dup 說明讓畫面更新
       // opts.seg＝'2' 打二階段（第一段下班後才能打）；opts.wifi 打卡時有勾 WiFi；opts.net＝中繼服務的簽章。
       // 有開「檢查公司網路」又勾 WiFi：不是公司網路（other）或查不到（unknown）就不打卡，回傳 blocked。
       // 舊網頁不會送 net：照以前的方式打卡，只記成「自己勾的」；net＝'skip'（網頁不知道已經開了）→ needNet，請網頁查了再送
-      // 二階段過了午夜、清晨 5:00 前打下班：記在開始那一天
+      // 過了午夜、清晨 5:00 前打下班（一、二階段都一樣）：記在開始那一天；5:00 起是新的一天
       punch: function (me, kind, overwrite, date, opts) {
         opts = opts || {};
         var now = env.now(), svc = this;
         var stale = function (dup) { var st = svc.today(me); st.stale = true; if (dup) st.dup = dup; return st; };
         kind = kind === 'out' ? 'out' : 'in';
         var hm = now.time.slice(0, 5);
-        var carry = openSeg2(me, now), day = carry ? carry.date : now.date;
+        var two = openSeg2(me, now), carry = two || openFirst(me, now), day = carry ? carry.date : now.date;
         if (date && date !== day) return stale();
         var d = carry || dayOf(me, day, now), s2 = d.seg2 && (d.seg2.inTime || d.seg2.outTime) ? d.seg2 : null;
-        var seg2 = !!carry || isSeg2(opts), drop = false;
+        var seg2 = !!two || isSeg2(opts), drop = false;
+        if (carry && !two && carry.outTime) return stale('已經打過下班卡，要修改請申請補登'); // 過午夜才下班的，5:00 起才能打新一天的卡
         if (seg2) {
           if (!d.outTime && !s2) throw new Error('先打下班卡，才能打二階段');
           var want = s2 && s2.inTime ? 'out' : 'in';
           if (kind === 'in' && want === 'out') return stale(); // 上班卡已經打過（連按兩次、或別的裝置打的）
           kind = want;
         } else {
-          if (kind === 'out' && hm >= '05:00' && hm < '12:00' && !d.inTime) kind = 'in';
           if (d.outTime) return stale('已經打過下班卡，要修改請申請補登');
+          if (kind === 'out' && !d.inTime) return stale('還沒打上班卡');
           // 沒有下班卡卻有二階段（下班補登被取消）：二階段打完了就不能再打第一段，只打了上班就一起取消
           if (s2 && (s2.outTime || s2.inFix)) return stale();
           drop = !!s2;
@@ -887,7 +917,7 @@ var ATT = (function () {
             var d = dayOf(p, dt, now, mine);
             if (!d.workday && !d.inTime && !d.outTime && !d.seg2) return;
             if (d.status === 'before' && !d.seg2) return;
-            rows.push({ date: dt, staff: fullName(p), staffId: p.id, region: p.region, inTime: d.inTime, outTime: d.outTime, inFix: d.inFix, outFix: d.outFix, inWifi: d.inWifi, outWifi: d.outWifi, seg2: d.seg2,
+            rows.push({ date: dt, staff: fullName(p), staffId: p.id, region: p.region, inTime: d.inTime, outTime: d.outTime, next: d.next, inFix: d.inFix, outFix: d.outFix, inWifi: d.inWifi, outWifi: d.outWifi, seg2: d.seg2,
               status: d.status, holiday: d.holiday, workday: d.workday, pendingFix: d.pendingFix, pendingLeave: d.pendingLeave || 0, leaveDone: d.leaveDone || 0, reasons: me.role === 'admin' ? d.reasons : [] });
           });
         });

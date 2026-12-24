@@ -56,9 +56,10 @@
     } catch (e) { return ''; } finally { clearTimeout(timer); }
   }
   function hasSeg2(d) { return !!(d.seg2 && (d.seg2.inTime || d.seg2.outTime)); }
-  // 二階段過了午夜還沒打下班：清晨 5:00 前卡片留在開始那一天
+  // 過了午夜還沒打下班（或過午夜才下班）：清晨 5:00 前卡片留在開始那一天
   function carryOver(d) {
-    return d.date === ATT.addDays(BM.today(), -1) && tpeNow() < ATT.RULE.segEnd && !!d.seg2 && !!d.seg2.inTime && !d.seg2.outTime;
+    return d.date === ATT.addDays(BM.today(), -1) && tpeNow() < ATT.RULE.segEnd &&
+      (hasSeg2(d) ? !!d.seg2.inTime && !d.seg2.outTime : !!d.inTime && (!d.outTime || !!d.next));
   }
   function todayCard(t, opts) {
     CARD = { t: t, opts: opts };
@@ -67,7 +68,7 @@
     if (PICK.date !== d.date) PICK = { date: d.date, wifi: PICK.wifi }; // WiFi 自己勾過或取消過的，留到打完卡
     var s2 = hasSeg2(d) ? d.seg2 : null;
     // 第一段還沒下班不能選二階段；打了二階段上班就固定選著
-    var lock = !!s2, can = !!s2 || !!d.outTime;
+    var lock = !!s2, can = !!s2 || (!!d.outTime && !d.next);
     var two = can && (lock || !!PICK.two);
     var wifi = PICK.wifi === undefined ? !!(BM.store('remind') || {}).wifiOn : PICK.wifi;
     var next = two ? (s2 && s2.inTime ? 'out' : 'in') : !d.inTime ? 'in' : 'out';
@@ -104,7 +105,7 @@
   async function rollover() {
     var b = document.querySelector('[data-punch]');
     if (!b || rollBusy || !punchAfter || b.dataset.date === BM.today()) return;
-    if (b.dataset.carry && tpeNow() < ATT.RULE.segEnd) return; // 二階段跨午夜，還在等下班卡
+    if (b.dataset.carry && tpeNow() < ATT.RULE.segEnd) return; // 跨午夜，5:00 後才換成今天
     rollBusy = true;
     try { punchAfter(await api('attToday', {})); } catch (e) { /* 下次再試 */ } finally { rollBusy = false; }
   }
@@ -380,7 +381,7 @@
         return a && b ? (a === b ? '上、下班' + tag(a) : '上班' + tag(a) + '、下班' + tag(b)) : a ? '上班' + tag(a) : b ? '下班' + tag(b) : '';
       };
       list.forEach(function (x) {
-        rows.push([x.staff, x.date, wd(x.date), x.inTime + (x.inFix ? '（補登）' : ''), x.outTime + (x.outFix ? '（補登）' : ''), wf(x), noteText(x)]);
+        rows.push([x.staff, x.date, wd(x.date), x.inTime + (x.inFix ? '（補登）' : ''), (x.next ? '翌日 ' : '') + x.outTime + (x.outFix ? '（補登）' : ''), wf(x), noteText(x)]);
         var y = x.seg2;
         if (y) rows.push([x.staff, x.date, wd(x.date), y.inTime + (y.inFix ? '（補登）' : ''), (y.next ? '翌日 ' : '') + y.outTime + (y.outFix ? '（補登）' : ''), wf(y), '二階段' + (y.pendingFix ? '、審核中' : '')]);
       });
@@ -420,10 +421,10 @@
   }
   function bindFix(el, d, edit, done) {
     var seg = d.seg === '2' ? '2' : '';
-    // 二階段的下班比上班早（或只補下班、填清晨）＝翌日
+    // 下班比上班早（或只補下班、填清晨）＝翌日；一階段只到清晨 5:00 前
     var next = function () {
       var a = $('#fxUseIn', el).checked ? $('#fxTimeIn', el).value : d.segIn || '', b = $('#fxUseOut', el).checked ? $('#fxTimeOut', el).value : '';
-      $('#fxNext', el).hidden = !(seg && b && (a ? b < a : b <= ATT.RULE.segEnd));
+      $('#fxNext', el).hidden = !(b && (seg ? (a ? b < a : b <= ATT.RULE.segEnd) : b < ATT.RULE.segEnd && (!a || b < a)));
     };
     bindSeg(el, function (v) { seg = v; next(); });
     ['In', 'Out'].forEach(function (k) {
@@ -600,10 +601,12 @@
     if (!seg && day.workday) {
       // 當天有請假：照系統算好的應下班時間
       var lv = of('leave').some(function (x) { return x.fromDate <= date && x.toDate >= date; });
-      from = Math.max(ATT.toMin(day.expectedOut), lv ? 0 : from + ATT.RULE.workSpan);
+      from = Math.max(ATT.toMin(day.expectedOut) + (day.expNext ? 1440 : 0), lv ? 0 : from + ATT.RULE.workSpan);
     }
-    of('ot').filter(function (x) { return x.date === date; }).map(function (x) {
-      return [ATT.toMin(x.from) + (x.fromNext ? 1440 : 0), ATT.toMin(x.to) + (x.toNext ? 1440 : 0)];
+    // 前一天、隔天的單也要扣（加班可能跨日）
+    var near = {}; near[date] = 0; near[ATT.addDays(date, 1)] = 1440; near[ATT.addDays(date, -1)] = -1440;
+    of('ot').filter(function (x) { return near[x.date] !== undefined; }).map(function (x) {
+      return [ATT.toMin(x.from) + (x.fromNext ? 1440 : 0) + near[x.date], ATT.toMin(x.to) + (x.toNext ? 1440 : 0) + near[x.date]];
     }).sort(function (a, b) { return a[0] - b[0]; }).forEach(function (x) {
       if (x[1] <= from || x[0] >= to) return;
       if (x[0] <= from) from = x[1]; else to = x[0];
@@ -635,9 +638,10 @@
     };
     var calc = function () {
       var a = ATT.toMin($('#otFrom', el).value), b2 = ATT.toMin($('#otTo', el).value);
-      // 二階段：比上班卡早的時間＝翌日
-      var s2 = seg && day && day.seg2, base = s2 ? ATT.toMin(s2.inTime) : null;
-      var na = base !== null && a !== null && a < base, nb = base !== null && b2 !== null && b2 < base;
+      // 比上班卡早的時間＝翌日；一階段要過午夜才下班、而且在清晨 5:00 以前
+      var s2 = seg ? day && day.seg2 : day && day.next ? day : null, base = s2 ? ATT.toMin(s2.inTime) : null;
+      var isN = function (v) { return base !== null && v !== null && v < base && (!!seg || v <= ATT.toMin(ATT.RULE.segEnd)); };
+      var na = isN(a), nb = isN(b2);
       if (na) a += 1440;
       if (nb) b2 += 1440;
       $('#otFromN', el).hidden = !na; $('#otToN', el).hidden = !nb;
