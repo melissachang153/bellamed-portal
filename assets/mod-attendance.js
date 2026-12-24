@@ -41,6 +41,7 @@
   var WIFI = '<svg class="wf" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" role="img" aria-label="WiFi"><path d="M2 9a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 16.8a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg>';
   var WIFI_OLD = WIFI.replace('class="wf"', 'class="wf old"').replace('aria-label="WiFi"', 'aria-label="自己勾的 WiFi"');
   // 'OK'＝確認過是公司網路；true＝以前自己勾的（灰色）
+  var TWO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.4 10.2A8.5 8.5 0 1 0 11 19.5"/><path d="M11 6.5V11l2.6 1.6"/><path d="M15.4 16.2a2.6 2.6 0 0 1 5.1.7c0 1.9-5.1 3-5.1 5.1h5.3"/></svg>';
   function wfIcon(w) { return w === 'OK' ? WIFI : w ? WIFI_OLD : ''; }
   // 問中繼服務現在連的是哪個網路，拿到簽章（內容是亂碼，由後端判斷）；2 秒沒回應或失敗＝查不到，回傳 ''
   async function netToken() {
@@ -65,25 +66,25 @@
     if (old) d = { date: today, inTime: '', outTime: '' };
     if (PICK.date !== d.date) PICK = { date: d.date, wifi: PICK.wifi }; // WiFi 自己勾過或取消過的，留到打完卡
     var s2 = hasSeg2(d) ? d.seg2 : null;
-    // 二階段打完（或過了午夜）就固定勾著；第一段還沒下班不能勾
-    var lock = !!s2 && (carry || !!s2.outTime || s2.inFix), can = !!s2 || !!d.outTime;
-    var two = can && (lock || (PICK.two === undefined ? !!s2 : PICK.two));
+    // 第一段還沒下班不能選二階段；打了二階段上班就固定選著
+    var lock = !!s2, can = !!s2 || !!d.outTime;
+    var two = can && (lock || !!PICK.two);
     var wifi = PICK.wifi === undefined ? !!(BM.store('remind') || {}).wifiOn : PICK.wifi;
     var next = two ? (s2 && s2.inTime ? 'out' : 'in') : !d.inTime ? 'in' : 'out';
-    // 直接按「上班」「下班」區塊打卡：現在輪到的那一塊才能按（先有上班才有下班；下班可以再按一次更新）
-    var tile = function (kind, v, w, live) {
-      var label = kind === 'in' ? '上班' : '下班', inner = '<span>' + label + '</span><b>' + (v || '--:--') + (v ? wfIcon(w) : '') + '</b>', cls = v ? 'has' : '';
-      if (!live || kind !== next) return '<div class="' + cls + '">' + inner + '</div>';
-      return '<button type="button" class="' + cls + '" data-punch="' + kind + '" data-date="' + esc(d.date) + '"' + (carry ? ' data-carry="1"' : '') + (old ? ' disabled' : '') + ' title="' + label + '打卡">' + inner + '</button>';
+    // 先上班再下班；下班打過就不能再打（打錯用補登改，還要上班就選二階段）
+    var over = two ? !!(s2 && s2.outTime) : !!d.outTime;
+    var tile = function (label, v, w) {
+      return '<div class="' + (v ? 'has' : '') + '"><span>' + label + '</span><b>' + (v || '--:--') + (v ? wfIcon(w) : '') + '</b></div>';
     };
-    var pick = function (k, label, on, dis) {
-      return '<label class="' + (dis ? 'dis' : '') + '"><input type="checkbox" data-pick="' + k + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '>' + label + '</label>';
+    var tiles = function (x) { return '<div class="pc-tiles">' + tile('上班', x && x.inTime, x && x.inWifi) + tile('下班', x && x.outTime, x && x.outWifi) + '</div>'; };
+    var pick = function (k, label, icon, on, dis) {
+      return '<label class="' + (on ? 'on' : '') + (dis ? ' dis' : '') + '" title="' + label + '"><input type="checkbox" data-pick="' + k + '" aria-label="' + label + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '>' + icon + '</label>';
     };
-    return '<div class="hc-title">' + BM.icon('attendance') + '今日出勤<small class="pc-date">' + md(d.date) + '（' + wd(d.date) + '）</small>' +
+    return '<div class="hc-title">' + BM.icon('attendance') + '今日出勤<small class="pc-date">' + md(d.date) + '<i>（' + wd(d.date) + '）</i></small>' +
+      '<span class="pc-picks">' + (t.netOn ? pick('wifi', 'WiFi', WIFI, wifi, old || !!(s2 && s2.outTime)) : '') + pick('two', '二階段', TWO, two, old || lock || !can) + '</span>' +
       (opts && opts.link ? '<a class="small hc-all" href="#/attendance/detail">出勤明細 ›</a>' : '') + '</div>' +
-      '<div class="pc-tiles">' + tile('in', d.inTime, d.inWifi, !two) + tile('out', d.outTime, d.outWifi, !two) + '</div>' +
-      (two || s2 ? '<div class="pc-seg">二階段</div><div class="pc-tiles">' + tile('in', s2 && s2.inTime, s2 && s2.inWifi, two) + tile('out', s2 && s2.outTime, s2 && s2.outWifi, two) + '</div>' : '') +
-      '<div class="pc-opts">' + (t.netOn ? pick('wifi', 'WiFi', wifi, old) : '') + pick('two', '二階段', two, old || lock || !can) + '</div>';
+      tiles(d) + (two ? '<div class="pc-seg">二階段</div>' + tiles(s2) : '') +
+      '<button type="button" class="pc-btn" data-punch="' + next + '" data-date="' + esc(d.date) + '"' + (carry ? ' data-carry="1"' : '') + (old || over ? ' disabled' : '') + '>打卡' + (over ? '' : '<small>' + tpeNow() + '</small>') + '</button>';
   }
   function punchButton() { return ''; }
   var punchAfter = null;
@@ -116,17 +117,23 @@
   function tick() {
     clearInterval(tickTimer);
     tickTimer = setInterval(function () {
-      if (!document.querySelector('[data-punch]')) return clearInterval(tickTimer);
+      var b = document.querySelector('[data-punch]'), c = b && $('small', b);
+      if (!b) return clearInterval(tickTimer);
+      if (c) c.textContent = tpeNow();
       rollover();
     }, 10000);
   }
   // 防誤打：卡片還是昨天（背景還沒更新）就先不打，抓今天的資料更新畫面，請使用者再按一次
   async function doPunch(kind, after, date, root) {
-    var stale = function (t) { PICK = { wifi: PICK.wifi }; BM.toast('畫面已更新，請再按一次'); if (after) after(t); };
+    var stale = function (t) { PICK = { wifi: PICK.wifi }; BM.toast(t.dup || '畫面已更新，請再按一次'); if (after) after(t); };
     var on = function (k) { var c = root && $('[data-pick="' + k + '"]', root); return !!(c && c.checked); };
     var btn = root && $('[data-punch]', root);
     var carry = !!(btn && btn.dataset.carry) && tpeNow() < ATT.RULE.segEnd;
     if (date && date !== BM.today() && !carry) return stale(await api('attToday', {}));
+    // 剛打完上班又按到：下班打了就不能重打，先問一次
+    var seg = CARD && (on('two') ? CARD.t.day.seg2 : CARD.t.day), last = kind === 'out' && seg && seg.inTime;
+    if (last && (ATT.toMin(tpeNow()) - ATT.toMin(last) + 1440) % 1440 < 5 &&
+      !await BM.ask('要打下班卡嗎？\n' + last + ' 剛打過上班卡', { ok: '打下班卡' })) return;
     var data = { kind: kind, date: date || '', seg: on('two') ? '2' : '', wifi: on('wifi') };
     // 有勾 WiFi 才查網路，而且是按下打卡才查；後端說不是公司網路或查不到，就沒有打卡
     var netOn = !!(CARD && CARD.t.netOn);
@@ -145,13 +152,6 @@
     var t = await send(data);
     if (t.blocked) return blocked(t);
     if (t.stale) return stale(t);
-    if (t.needConfirm) {
-      var ok = await BM.ask('要覆蓋今天的' + t.kindLabel + '卡嗎？\n今天已在 ' + t.prev + ' 打過' + t.kindLabel + '卡' + (t.dropSeg2 ? '\n二階段上班 ' + t.dropSeg2 + ' 會一起取消' : ''), { ok: '確定覆蓋' });
-      if (!ok) return;
-      t = await send(Object.assign({}, data, { kind: t.kind, overwrite: true }));
-      if (t.blocked) return blocked(t);
-      if (t.stale) return stale(t);
-    }
     PICK = {};
     BM.toast((t.done.label || (t.done.kind === 'in' ? '上班' : '下班')) + '打卡成功 ' + t.done.time);
     if (after) after(t);

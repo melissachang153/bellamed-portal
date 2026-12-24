@@ -10,19 +10,28 @@
   function isAdmin() { return !!(P && P.me && P.me.admin); }
   // 會收到審核單的人：管理員（HR）、主管、財務
   function isHR() { return isAdmin() || !!(P && P.me && P.me.role === 'admin'); }
-  // 各功能的子分頁（顯示在左側選單，點功能名稱展開）
+  // 各功能的子分頁（顯示在左側選單，點功能名稱展開）；第三格寫 'gear' 的不放選單，改成第一個子分頁標題旁的齒輪
   function subsOf(key) {
     var S = {
-      events: [['events', '活動報名'], ['records', '參加紀錄'], ['history', '歷年活動']].concat(isAdmin() ? [['settings', '設定']] : []),
-      attendance: [['detail', '出勤明細'], ['apply', '出勤申請']].concat(isHR() ? [['settings', '出勤設定']] : []),
+      events: [['events', '活動報名'], ['records', '參加紀錄'], ['history', '歷年活動']].concat(isAdmin() ? [['settings', '設定', 'gear']] : []),
+      attendance: [['detail', '出勤明細'], ['apply', '出勤申請']].concat(isHR() ? [['settings', '出勤設定', 'gear']] : []),
       // 設備維修：美敦力維修發票給主管和管理員，設定只給管理員（角色在設備維修的設定頁設定）
-      repair: [['apply', '申請報修'], ['status', '進度查詢']].concat(rpRole() === 'admin' || rpRole() === 'manager' ? [['mdt', '美敦力維修發票']] : []).concat(rpRole() === 'admin' ? [['settings', '設定']] : []),
+      repair: [['apply', '申請報修'], ['status', '進度查詢']].concat(rpRole() === 'admin' || rpRole() === 'manager' ? [['mdt', '美敦力維修發票']] : []).concat(rpRole() === 'admin' ? [['settings', '設定', 'gear']] : []),
       settings: [['staff', '人事卡'], ['perm', '選單與權限'], ['line', 'LINE 與推播'], ['fb', '問題回報']]
     };
     return S[key] || [];
   }
   function rpRole() { return (P && P.me && P.me.repairRole) || (isAdmin() ? 'admin' : ''); }
   BM.subsOf = subsOf;
+  function isGear(s) { return s[2] === 'gear'; }
+  var PH_GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.8l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.8v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var PH_BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+  function headIcon(key, s, label, svg, cls) { return '<a class="ph-ic' + (cls || '') + '" href="#/' + key + '/' + s[0] + '" title="' + label + '" aria-label="' + label + '">' + svg + '</a>'; }
+  // 子分頁的標題：第一個子分頁右邊放齒輪，設定頁左邊放「‹」回第一個子分頁
+  function subHead(key, subs, sub) {
+    var g = subs.filter(isGear)[0];
+    return (sub === g ? headIcon(key, subs[0], '返回', PH_BACK, ' back') : '') + esc(sub[1]) + (g && sub === subs[0] ? headIcon(key, g, '設定', PH_GEAR) : '');
+  }
   function isApprover() { return isAdmin() || !!(P && P.me && ['admin', 'manager', 'finance'].indexOf(P.me.role) >= 0); }
 
   // ---------------- 登入／登出 ----------------
@@ -276,7 +285,7 @@
         return '<div class="nav-sec' + (fold[g.name] ? ' folded' : '') + (g.admin ? ' nav-adm' : '') + '">' +
           '<button type="button" class="nav-group" aria-expanded="' + !fold[g.name] + '"><span>' + esc(g.name) + '</span><span class="chev" aria-hidden="true"></span></button>' +
           '<div class="nav-items">' + g.items.filter(shown).map(function (it) {
-            var subs = subsOf(it.key);
+            var subs = subsOf(it.key).filter(function (s) { return !isGear(s); });
             if (g.admin) return subs.map(function (s) { return '<a href="#/settings/' + s[0] + '" data-r="settings/' + s[0] + '" class="nav-item nav-sub0">' + esc(s[1]) + '</a>'; }).join('');
             if (subs.length && it.ready) {
               return '<button type="button" class="nav-item nav-mod" data-mod="' + it.key + '">' + icon(it.key) + '<span>' + esc(modName(it)) + '</span><span class="car" aria-hidden="true"></span></button>' +
@@ -341,7 +350,8 @@
   }
   function paintNav() {
     var parts = currentRoute().split('/'), r = parts[0];
-    var full = r + '/' + (parts[1] || (subsOf(r)[0] || [''])[0]);
+    var rs = subsOf(r), inGear = rs.some(function (s) { return isGear(s) && s[0] === parts[1]; }); // 設定頁：選單亮第一個子分頁
+    var full = r + '/' + ((!inGear && parts[1]) || (rs[0] || [''])[0]);
     var open = BM.store('navOpen') || {};
     $$('#sideNav a.nav-item').forEach(function (a) { a.classList.toggle('on', a.dataset.r === r || a.dataset.r === full); });
     $$('#sideNav .nav-mod').forEach(function (b) {
@@ -393,7 +403,7 @@
     if (mod.ready && BM.modules[mod.key]) {
       var subs = subsOf(mod.key), alias = mod.key === 'attendance' ? { punch: 'detail', records: 'detail', team: 'detail', fix: 'apply', leave: 'apply', ot: 'apply', calendar: 'settings' } : {};
       var sub = subs.filter(function (s) { return s[0] === (alias[parts[1]] || parts[1]); })[0] || subs[0];
-      box.innerHTML = '<div class="page-head"><h2>' + esc(sub ? sub[1] : modName(mod)) + '</h2></div><div id="modRoot"></div>';
+      box.innerHTML = '<div class="page-head"><h2>' + (sub ? subHead(mod.key, subs, sub) : esc(modName(mod))) + '</h2></div><div id="modRoot"></div>';
       var done = BM.modules[mod.key].mount($('#modRoot'), P.me, sub && !alias[parts[1]] ? sub[0] : parts[1]);
       if (wantReq) openWant();
       return done;

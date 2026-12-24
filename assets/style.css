@@ -288,6 +288,11 @@ details.set-sec[open] { padding-bottom: 14px; }
 .content .tabs { top: 56px; margin: 0 -16px 12px; }
 .page-head { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
 .page-head h2 { margin: 0; font-size: 21px; flex: 1; }
+/* 標題旁的圖示：齒輪（設定）、「‹」（返回） */
+.ph-ic { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin: -6px 0; vertical-align: middle; position: relative; top: -1px; color: var(--muted); }
+.ph-ic:hover { color: var(--brand); }
+.ph-ic.back { margin-left: -8px; }
+.ph-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .mod-body { padding-top: 4px; }
 #verWarn { margin: 0 0 12px; }
 
@@ -644,16 +649,27 @@ button.nav-item { width: 100%; border: 0; background: none; font: inherit; color
 .pc-date { color: var(--muted); font-weight: 400; font-size: 14px; }
 .pc-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
 .pc-tiles > * { background: #f5f8f8; border-radius: 12px; padding: 13px 12px; display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
-.pc-tiles > button { border: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.pc-tiles > button:active { background: #e6eded; }
-.pc-tiles > button:disabled { cursor: default; }
 .pc-tiles > * > span { flex: none; position: relative; top: -.34em; } /* 文字、時間、WiFi 圖示的正中間在同一條線 */
 .pc-seg { font-size: 13px; color: var(--muted); font-weight: 600; margin: 0 0 4px 2px; }
 @media (max-width: 359px) { .pc-tiles > * { flex-direction: column; align-items: flex-start; gap: 0; padding: 8px 10px; } .pc-tiles > * > span { top: 0; } } /* 最窄的手機一列放不下，照舊上下排 */
-.pc-opts { display: flex; justify-content: flex-end; gap: 20px; margin: -2px 0 -8px; }
-.pc-opts label { display: flex; align-items: center; gap: 7px; min-height: 36px; font-size: 14px; cursor: pointer; }
-.pc-opts input { width: 18px; height: 18px; margin: 0; accent-color: var(--brand); }
-.pc-opts .dis { opacity: .4; cursor: default; }
+.pc-picks { display: inline-flex; gap: 2px; margin-left: auto; }
+.pc-picks + .hc-all { margin-left: 0 !important; }
+.pc-picks label { position: relative; width: 26px; height: 26px; margin: -3px 0; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: var(--muted); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pc-picks label::after { content: ''; position: absolute; inset: -8px -1px; } /* 圖示小，可以按的範圍放大 */
+.pc-picks input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.pc-picks svg { width: 18px; height: 18px; margin: 0; color: inherit; }
+.pc-picks .on { background: var(--brand-2); color: var(--brand); }
+.pc-picks .dis:not(.on) { opacity: .35; }
+.pc-picks .dis { cursor: default; }
+.pc-picks label:focus-within { outline: 2px solid var(--brand); }
+.pc-date i { font-style: normal; }
+.home-att .hc-title { gap: 6px; white-space: nowrap; }
+@media (max-width: 374px) { .home-att .hc-title { gap: 4px; } .pc-picks { gap: 0; } .pc-picks label { width: 24px; } .home-att .pc-date { font-size: 13px; } }
+@media (max-width: 359px) { .pc-date i { display: none; } }
+.pc-btn { width: 100%; height: 56px; padding: 0; border: 0; border-radius: 14px; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; gap: 14px; font: inherit; font-size: 20px; font-weight: 700; letter-spacing: 2px; cursor: pointer; box-shadow: 0 6px 16px rgba(75, 154, 60, .25); -webkit-tap-highlight-color: transparent; }
+.pc-btn small { font-size: 15px; font-weight: 500; letter-spacing: 0; opacity: .9; font-variant-numeric: tabular-nums; }
+.pc-btn:active { transform: translateY(1px); }
+.pc-btn:disabled { background: #e3e9e8; color: #98a3a3; box-shadow: none; transform: none; cursor: default; }
 .pc-tiles span { font-size: 13px; color: var(--muted); }
 .pc-tiles b { font-size: 26px; font-variant-numeric: tabular-nums; color: #c2cccc; line-height: 1.3; }
 .pc-tiles .has b { color: var(--ink); }
@@ -1326,10 +1342,9 @@ td.ad-st .att-reason { display: block; }
 .fv-dl.ibtn { width: 40px; min-height: 40px; border-radius: 10px; padding: 0; }
 .fv.dark .fv-dl.ibtn { background: transparent; border-color: #555; color: #e6f3f3; }
 
-/* 打卡：WiFi／二階段勾選、明細的 WiFi 圖示與二階段那一行 */
-/* 打卡：左邊 WiFi、二階段上下排，右邊打卡按鈕（約三分之二），一樣高 */
+/* 打卡：時間右上角與明細的 WiFi 圖示、明細的二階段那一行 */
 .wf { width: 12px; height: 12px; vertical-align: 0; margin-left: 3px; color: var(--brand); }
-.pc-tiles b .wf { width: 20px; height: 20px; margin-left: 6px; }
+.pc-tiles b .wf { width: 16px; height: 16px; margin-left: 6px; vertical-align: 2px; } /* 高度跟「上班」的字切齊 */
 .att-day.v2 .ad-t { white-space: nowrap; }
 .att-day.v2.s1 { border-bottom: 0; padding-bottom: 3px; }
 .att-day.v2.s2 { padding-top: 3px; }

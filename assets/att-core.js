@@ -68,7 +68,7 @@ var ATT = (function () {
 
   // ---------------- 一天的出勤狀態 ----------------
   // 每天只有一個有效的上班卡和下班卡：同一種卡有好幾筆時，以最後建立的那筆為準
-  // （再按一次會把舊的作廢；補登核准後也會蓋過原本的卡，取消補登就回到原本的卡）
+  // （打過就不能再打；補登核准後會蓋過原本的卡，取消補登就回到原本的卡）
   function effective(punches, kind) {
     var list = punches.filter(function (p) { return p.kind === kind; })
       .sort(function (a, b) { return String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || a.time.localeCompare(b.time); });
@@ -805,7 +805,7 @@ var ATT = (function () {
         var at = kind === 'in' ? RULE.coreFrom : (toMin(d.expectedOut) || RULE.coreTo) - 1;
         return gapsOf(at, at + 1, lv).length > 0;
       },
-      // 打卡：今天已經有同一種卡時，先回傳 needConfirm，使用者確認後帶 overwrite 再送一次（舊的作廢）
+      // 打卡：先上班再下班，打過的卡不能再打（回傳 stale＋dup 說明）；打錯用補登改，下班後還要上班就打二階段
       // 防誤打：date＝畫面上卡片的日期，不是今天（畫面還停在昨天）就不打卡，回傳 stale＋今天的資料讓畫面更新；
       // 早上 5:00–12:00 今天還沒有上班卡卻送來下班卡，當成上班卡（凌晨 5 點前的下班卡照舊，跨夜加班不受影響）
       // opts.seg＝'2' 打二階段（第一段下班後才能打）；opts.wifi 打卡時有勾 WiFi；opts.net＝中繼服務的簽章。
@@ -815,7 +815,7 @@ var ATT = (function () {
       punch: function (me, kind, overwrite, date, opts) {
         opts = opts || {};
         var now = env.now(), svc = this;
-        var stale = function () { var st = svc.today(me); st.stale = true; return st; };
+        var stale = function (dup) { var st = svc.today(me); st.stale = true; if (dup) st.dup = dup; return st; };
         kind = kind === 'out' ? 'out' : 'in';
         var hm = now.time.slice(0, 5);
         var carry = openSeg2(me, now), day = carry ? carry.date : now.date;
@@ -829,7 +829,8 @@ var ATT = (function () {
           kind = want;
         } else {
           if (kind === 'out' && hm >= '05:00' && hm < '12:00' && !d.inTime) kind = 'in';
-          // 二階段打完了就不能再改第一段；只打了二階段上班（打錯）：重打下班卡時一起取消
+          if (d.outTime) return stale('已經打過下班卡，要修改請申請補登');
+          // 沒有下班卡卻有二階段（下班補登被取消）：二階段打完了就不能再打第一段，只打了上班就一起取消
           if (s2 && (s2.outTime || s2.inFix)) return stale();
           drop = !!s2;
         }
@@ -841,21 +842,16 @@ var ATT = (function () {
           wifi = 'OK';
         }
         var label = (seg2 ? '二階段' : '') + KIND_LABEL[kind];
-        var all = punchesOf(me.id, day, day);
-        var prev = all.filter(function (x) { return x.kind === kind && isSeg2(x) === seg2; });
-        var prevEff = effective(prev, kind);
-        if (prevEff && !overwrite) {
-          return { needConfirm: true, kind: kind, kindLabel: label, prev: prevEff.time.slice(0, 5), now: hm, prevFix: prevEff.source === 'fix', dropSeg2: drop ? s2.inTime : '' };
-        }
-        prev.concat(drop ? all.filter(isSeg2) : []).forEach(function (x) {
+        if (!seg2 ? kind === 'in' && d.inTime : s2 && s2[kind + 'Time']) return stale('已經打過' + label + '卡，要修改請申請補登');
+        if (drop) punchesOf(me.id, day, day).filter(isSeg2).forEach(function (x) {
           if (x.source === 'fix') return;
           x.voided = 'TRUE'; x.voidedAt = now.stamp; x.voidReason = '覆蓋'; store.update('Punches', x);
         });
         store.insert('Punches', { id: env.uid(), staffId: me.id, date: day, time: now.time, kind: kind, source: 'punch', reqId: '', voided: '', createdAt: now.stamp,
           seg: seg2 ? '2' : '', wifi: wifi });
-        env.audit(me.en, label + '打卡' + (prevEff ? '（覆蓋 ' + prevEff.time.slice(0, 5) + '）' : ''), day + ' ' + now.time);
+        env.audit(me.en, label + '打卡', day + ' ' + now.time);
         var t = this.today(me);
-        t.done = { kind: kind, seg: seg2 ? '2' : '', label: label, time: hm, replaced: prevEff ? prevEff.time.slice(0, 5) : '' };
+        t.done = { kind: kind, seg: seg2 ? '2' : '', label: label, time: hm };
         return t;
       },
       // 出勤明細：自己，或（有匯出權限）某一個人

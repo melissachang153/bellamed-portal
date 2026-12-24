@@ -121,7 +121,6 @@
     return '<button type="button" class="att-th k-file" ' + attr + '><i>▶</i><small>' + esc(f.name) + '</small></button>';
   }
   async function renderForm() {
-    title('申請報修');
     var F = await getForm();
     if (!alive()) return;
     F.fields.forEach(function (f, i) { REPAIR_IDX[f.k] = i; });
