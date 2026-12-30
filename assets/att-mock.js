@@ -48,23 +48,36 @@ var ATT_MOCK = function (opts) {
     canExport: function (m) { return m.role === 'manager' || m.dept === '行政'; },
     adjust: function (id, y, k) { return ((DB.Adj || {})[id] || {})[y] && DB.Adj[id][y][k] || 0; },
     notify: function (toId, text, res) { if (opts.notify) opts.notify(toId, text, res); },
-    net: { on: function (m) { return netSt().on[m.region] === true; }, check: function (m, net) {
-      var code = netCode(net), st = netSt(), n = ATT.NET.find(st, code);
-      if (!code) return 'unknown';
-      if (!n) { ATT.NET.see(st, code, m.id, now().stamp, uid); netSave(st); return 'other'; }
-      n.last = now().date; netSave(st);
-      return '';
+    loc: { on: function (m) { return ATT.LOC.shown(locSt(), m); }, check: function (m, p, net) {
+      var st = locSt(), nets = netSt(), r = ATT.LOC.check(st, nets, p, netCode(net)), t = now();
+      if (r.why === 'net') ATT.NET.see(nets, netCode(net), m.id, t.stamp, uid);
+      if (!r.why) { r.spot.last = t.date; r.net.last = t.date; }
+      offSave(st, nets);
+      return r.why;
     } },
     uid: uid
   });
   // 測試模式的公司網路：不連中繼服務，假裝連著「A」；要試別的，在主控台設 localStorage['bellamed.test.net']＝'B'（別的網路）或 'x'（查不到）
   function uid() { return 'm' + (++seq) + Date.now().toString(36); }
-  function netSt() { return ATT.NET.fix(DB.Net); }
-  function netSave(st) { DB.Net = copy(st); persist(); }
   function netCode(net) { return /^test:/.test(net || '') && net !== 'test:x' ? net : ''; }
   BM.netToken = async function () { var v = 'A'; try { v = localStorage.getItem('bellamed.test.net') || 'A'; } catch (e) { } return 'test:' + v; };
-  function netAdmin(d) { var m = me(d); if (m.role !== 'admin') throw new Error('沒有權限'); return netSt(); }
-  function netView(d, st) { netSave(st); return ATT.NET.view(st, netCode(d.net), function (id) { var p = opts.people().filter(function (x) { return x.id === id; })[0]; return p ? p.en : ''; }); }
+  // 測試模式的定位：不問瀏覽器，假裝在「A」；要試別的，設 localStorage['bellamed.test.loc']＝'B'（別的地方）、'v'（不夠準）、'x'（查不到）、'n'（沒允許）
+  BM.where = async function () {
+    var v = 'A'; try { v = localStorage.getItem('bellamed.test.loc') || 'A'; } catch (e) { }
+    return v === 'x' ? 'unknown' : v === 'n' ? 'denied' : { lat: v === 'B' ? 1.1 : 1, lng: 1, acc: v === 'v' ? 5000 : 20 };
+  };
+  function netSt() { return ATT.NET.fix(copy(DB.Net || null)); }
+  function locSt() { return ATT.LOC.fix(copy(DB.Loc || null), netSt()); }
+  function offSave(st, nets) { DB.Net = nets; DB.Loc = ATT.LOC.fix(st, nets); persist(); }
+  function office(d, fn) {
+    if (me(d).role !== 'admin') throw new Error('沒有權限');
+    var nets = netSt(), st = locSt();
+    ATT.NET.prune(nets, now().date);
+    if (fn) { fn(st, nets); offSave(st, nets); st = locSt(); }
+    return ATT.LOC.view(st, nets, d.loc, d.loc ? netCode(d.net) : '', opts.people());
+  }
+  function drop(id) { return function (x) { return x.id !== id; }; }
+  function rename(list, d) { list.forEach(function (x) { if (x.id === d.id) x.name = ATT.NET.nameOf(d.name); }); }
   function me(d) { var m = opts.me(d.token); if (!m) { var e = new Error('登入已失效，請重新登入'); e.auth = true; throw e; } return m; }
   function calView(y) {
     var c = svc && opts.cal(y) || { days: {}, overrides: [] };
@@ -74,7 +87,7 @@ var ATT_MOCK = function (opts) {
     service: svc,
     handlers: {
       attToday: function (d) { return svc.today(me(d)); },
-      attPunch: function (d) { return svc.punch(me(d), d.kind, !!d.overwrite, String(d.date || ''), { seg: String(d.seg || ''), wifi: d.wifi === true, net: d.net }); },
+      attPunch: function (d) { return svc.punch(me(d), d.kind, !!d.overwrite, String(d.date || ''), { seg: String(d.seg || ''), wifi: d.wifi === true, net: d.net, gps: d.gps === true, loc: d.loc }); },
       attSettle: function (d) { return svc.settle(me(d)); },
       attMonth: function (d) {
         var m = me(d);
@@ -116,16 +129,21 @@ var ATT_MOCK = function (opts) {
       },
       attCancel: function (d) { return svc.cancel(me(d), String(d.id || '')); },
       attMyReqs: function (d) { return svc.myRequests(me(d)); },
-      attNetGet: function (d) { var st = netAdmin(d); ATT.NET.prune(st, now().date); return netView(d, st); },
+      attLocGet: function (d) { return office(d); },
+      attLocAdd: function (d) { return office(d, function (st, nets) { ATT.LOC.add(st, nets, d.loc, netCode(d.net), String(d.region || ''), now().stamp, uid, d.name); }); },
       attNetAdd: function (d) {
-        var st = netAdmin(d), x = d.seen ? st.seen.filter(function (y) { return y.id === d.seen; })[0] : null;
-        if (d.seen && !x) throw new Error('這個網路已經處理過了');
-        ATT.NET.add(st, x ? x.code : netCode(d.net), String(d.region || ''), now().stamp, uid, d.name);
-        return netView(d, st);
+        return office(d, function (st, nets) {
+          var x = nets.seen.filter(function (y) { return y.id === d.seen; })[0];
+          if (!x) throw new Error('這個網路已經處理過了');
+          ATT.NET.add(nets, x.code, String(d.region || ''), now().stamp, uid, d.name);
+        });
       },
-      attNetName: function (d) { var st = netAdmin(d); st.nets.forEach(function (n) { if (n.id === d.id) n.name = ATT.NET.nameOf(d.name); }); return netView(d, st); },
-      attNetRemove: function (d) { var st = netAdmin(d); st.nets = st.nets.filter(function (n) { return n.id !== d.id; }); return netView(d, ATT.NET.fix(st)); },
-      attNetOn: function (d) { var st = netAdmin(d); ATT.NET.turn(st, String(d.region || ''), d.on === true); return netView(d, ATT.NET.fix(st)); },
+      attNetName: function (d) { return office(d, function (st, nets) { rename(nets.nets, d); }); },
+      attLocName: function (d) { return office(d, function (st) { rename(st.spots, d); }); },
+      attNetRemove: function (d) { return office(d, function (st, nets) { nets.nets = nets.nets.filter(drop(d.id)); }); },
+      attLocRemove: function (d) { return office(d, function (st) { st.spots = st.spots.filter(drop(d.id)); }); },
+      attLocOn: function (d) { return office(d, function (st, nets) { ATT.LOC.turn(st, nets, String(d.region || ''), d.on === true); }); },
+      attLocWho: function (d) { return office(d, function (st) { st.hide = (d.hide || []).map(String); }); },
       attReview: function (d) { return svc.review(me(d)); },
       attDecide: function (d) { return svc.decide(me(d), String(d.id || ''), !!d.approve, d.note); },
       attCalendar: function (d) { return calView(String(d.year || now().date.slice(0, 4))); },

@@ -14,7 +14,7 @@
   function subsOf(key) {
     var S = {
       events: [['events', '活動報名'], ['records', '參加紀錄'], ['history', '歷年活動']].concat(isAdmin() ? [['settings', '設定', 'gear']] : []),
-      attendance: [['detail', '出勤明細'], ['apply', '出勤申請']].concat(isHR() ? [['settings', '出勤設定', 'gear']] : []),
+      attendance: [['detail', '出勤明細'], ['apply', '出勤申請'], ['law', '現行法規']].concat(isHR() ? [['settings', '出勤設定', 'gear']] : []),
       // 設備維修：美敦力維修發票給主管和管理員，設定只給管理員（角色在設備維修的設定頁設定）
       repair: [['apply', '申請報修'], ['status', '進度查詢']].concat(rpRole() === 'admin' || rpRole() === 'manager' ? [['mdt', '美敦力維修發票']] : []).concat(rpRole() === 'admin' ? [['settings', '設定', 'gear']] : []),
       settings: [['staff', '人事卡'], ['perm', '選單與權限'], ['line', 'LINE 與推播'], ['fb', '問題回報']]
@@ -550,7 +550,7 @@
     var A = BM.modules.attendance;
     var todos = h.todos || [], review = h.review || [], mine = h.mine || [];
     var html = '<div class="hello"><h2>' + hi + '，' + esc(me.name) + '</h2></div><div class="home-grid">';
-    if (moduleOf('attendance') && h.att && A) html += '<div class="card home-card home-att">' + A.todayCard(h.att, { link: true }) + '</div>';
+    if (moduleOf('attendance') && h.att && A) html += '<div class="card home-card home-att">' + A.todayCard(h.att) + '</div>';
     html += pendCard(h);
     if (moduleOf('news') && h.news) {
       var N = BM.modules.news;
@@ -577,7 +577,7 @@
     box.innerHTML = html;
     if ($('.home-att [data-punch]', box)) {
       A.init(me); A.tick();
-      A.bindPunch($('.home-att', box), function (t) { P.home.att = t; BM.cache('portal', P); renderHome(box); refreshHome(); });
+      A.bindPunch($('.home-att', box), function (t) { P.home.att = t; BM.cache('portal', P); if (currentRoute() === 'home') renderHome(box); refreshHome(); });
     }
     if (A) A.init(me);
     var bindRows = function (el) {
@@ -1205,7 +1205,10 @@
 
   // 簽收、回報完：背景更新首頁的待辦，回首頁時那一筆已經不見
   BM.onDone = function (a) { if (P && ['repairReply', 'repairInvoice', 'repairUpdate', 'caseSign', 'caseAct'].indexOf(a) >= 0) refreshPortal();
-    if (P && (a === 'attNetOn' || a === 'attNetRemove')) refreshHome(); }; // 開關 WiFi 打卡：首頁的 WiFi 方塊跟著變
+    if (P && ['attNetRemove', 'attLocOn', 'attLocRemove', 'attLocWho'].indexOf(a) >= 0) refreshHome(); // 開關辦公室打卡：首頁的圖示跟著變
+    // 出勤的補登、請假、加班、取消、審核：首頁的待處理跟著變（連續核准好幾張只抓一次）
+    if (P && ['attSaveFix', 'attSaveLeave', 'attSaveOt', 'attCancel', 'attDecide', 'attSettle'].indexOf(a) >= 0) { clearTimeout(homeT); homeT = setTimeout(refreshHome, 300); } };
+  var homeT = 0;
 
   // ---------------- 自動更新 ----------------
   // 網站有新版：回到畫面時、開著時每 5 分鐘檢查，有新版就跳出「已有新版本」，按「更新」原地重新載入
