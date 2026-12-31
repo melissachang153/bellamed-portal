@@ -96,9 +96,9 @@
   // ---- 附件 ----
   var VIDEO = /\.(mp4|mov|m4v|webm|3gp|avi)$/i;
   function isVideo(f) { return /^video\//.test(f.mime || '') || VIDEO.test(f.name || ''); }
-  function uploadFile(file) {
+  async function uploadFile(file) {
+    await BM.checkFile(file, 'repair');
     return new Promise(function (resolve, reject) {
-      if (file.size > 20 * 1024 * 1024) { BM.toast('「' + file.name + '」太大（上限 20 MB）', true); return reject(new Error('too big')); }
       var r = new FileReader();
       r.onload = function () { api('repairUpload', { name: file.name, mimeType: BM.mimeOf(file), base64: String(r.result).split(',')[1] }).then(resolve, reject); };
       r.onerror = reject;
@@ -148,7 +148,7 @@
     var files = [];
     var drawFiles = function () {
       var fb = $('#rpFiles', box);
-      fb.innerHTML = files.map(BM.fileChip).join('') + (files.length < 20 ? '<label class="file-add">＋ 照片／影片<input type="file" id="rpPick" accept="image/*,video/*" multiple hidden></label>' : '');
+      fb.innerHTML = files.map(BM.fileChip).join('') + (files.length < 20 ? '<label class="file-add">＋ 照片／影片<input type="file" id="rpPick" accept="' + UploadCore.accept('repair') + '" multiple hidden></label>' : '');
       $$('[data-pv]', fb).forEach(function (b) { b.onclick = function () { var x = files[+b.dataset.pv]; if (x && x.local) showLocal(x.local); }; });
       $$('[data-rm]', fb).forEach(function (x) { x.onclick = function () { files.splice(+x.dataset.rm, 1); drawFiles(); }; });
       var pick = $('#rpPick', fb);

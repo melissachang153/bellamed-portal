@@ -1,4 +1,4 @@
-/* 寶漾行政系統：打卡設定（我的 → 打卡設定）：打卡提醒、WiFi 預設開啟
+/* 寶漾行政系統：打卡設定（我的 → 打卡設定）：辦公室打卡預設開啟（首頁的地標先勾好）、打卡提醒
    每個人設定上班／下班提醒時間；手機要先按「開啟通知」。
    後端每 5 分鐘檢查一次：放假、整段請假、已經打過卡就不提醒。通知內容只有「8:50 請記得打卡」。 */
 (function () {
@@ -54,16 +54,30 @@
     if (r.outOn) a.push('下班 ' + r.outTime);
     return a.length ? a.join('・') : '未開啟';
   }
-  async function get() {
-    var r = await BM.run(function () { return BM.api('remindGet', { token: token() }); }, { silent: true });
-    BM.store('remind', r);
-    return r;
+  // 首頁的地標跟著預設；reset＝本人剛改的
+  function office(reset) { var A = (BM.modules || {}).attendance; if (A && A.officeDef) A.officeDef(reset); }
+  var asking = null;
+  function get() {
+    if (asking) return asking;
+    var who = token();
+    asking = (async function () {
+      try {
+        var r = await BM.run(function () { return BM.api('remindGet', { token: who }); }, { silent: true });
+        if (token() !== who) return null; // 等的時候登出了：不要存到下一個人
+        var old = (BM.store('remind') || {}).wifiOn;
+        BM.store('remind', r);
+        if (!!old !== !!r.wifiOn) office();
+        return r;
+      } finally { asking = null; }
+    })();
+    return asking;
   }
 
-  function open(after) {
+  // showOffice：首頁有地標的人（那一區有開）才看得到「辦公室打卡預設開啟」
+  function open(after, showOffice) {
     var r = BM.store('remind') || { inOn: false, inTime: '08:50', outOn: false, outTime: '18:00' };
-    var m = BM.modal('<h2>打卡設定</h2><div class="rm-row rm-wifi"><span class="lb">WiFi 預設開啟</span>' +
-      '<button type="button" class="sw' + (r.wifiOn ? ' on' : '') + '" id="rmWifi" role="switch" aria-checked="' + !!r.wifiOn + '" aria-label="WiFi 預設開啟"></button></div>' +
+    var m = BM.modal('<h2>打卡設定</h2>' + (showOffice ? '<div class="rm-row rm-wifi"><span class="lb">辦公室打卡預設開啟</span>' +
+      '<button type="button" class="sw' + (r.wifiOn ? ' on' : '') + '" id="rmWifi" role="switch" aria-checked="' + !!r.wifiOn + '" aria-label="辦公室打卡預設開啟"></button></div>' : '') +
       '<div class="rm-sec">打卡提醒</div><div class="rm-dev" id="rmDev"></div>' +
       row('in', '上班', r.inOn, r.inTime) + row('out', '下班', r.outOn, r.outTime) +
       '<div class="btn-row"><button class="btn block" id="rmSave">儲存</button></div>');
@@ -93,12 +107,12 @@
     });
     var wifi = $('#rmWifi', el), wifiTouched = false;
     var setSw = function (b, on) { b.classList.toggle('on', on); b.setAttribute('aria-checked', on); };
-    wifi.onclick = function () { wifiTouched = true; setSw(wifi, !wifi.classList.contains('on')); };
+    if (wifi) wifi.onclick = function () { wifiTouched = true; setSw(wifi, !wifi.classList.contains('on')); };
     var touched = false;
     el.addEventListener('click', function () { touched = true; }, true);
     el.addEventListener('input', function () { touched = true; }, true);
     get().then(function (x) {
-      if (x && el.isConnected && !wifiTouched) setSw(wifi, !!x.wifiOn);
+      if (wifi && x && el.isConnected && !wifiTouched) setSw(wifi, !!x.wifiOn);
       if (!x || !el.isConnected || touched || JSON.stringify(x) === JSON.stringify(r)) return; // 使用者動過就不蓋掉
       ['in', 'out'].forEach(function (k) {
         $('#rmT_' + k, el).value = x[k + 'Time'];
@@ -115,6 +129,7 @@
         // 改了提醒，但這支手機還沒開通知：視窗留著，請使用者按「開啟通知」
         var x = await BM.run(send);
         BM.store('remind', x);
+        if (wifiTouched) office(true);
         BM.toast('已儲存，請按「開啟通知」');
         return;
       }
@@ -122,9 +137,9 @@
       m.close();
       BM.save({
         what: '打卡設定', key: 'remind',
-        apply: function () { BM.store('remind', Object.assign({}, old || {}, d)); if (after) after(BM.store('remind')); return function () { BM.store('remind', old); if (after) after(old); }; },
+        apply: function () { BM.store('remind', Object.assign({}, old || {}, d)); if (wifiTouched) office(true); if (after) after(BM.store('remind')); return function () { BM.store('remind', old); if (wifiTouched) office(true); if (after) after(old); }; },
         send: send,
-        done: function (x) { BM.store('remind', x); if (after) after(x); }
+        done: function (x) { BM.store('remind', x); if (wifiTouched) office(); if (after) after(x); }
       });
     };
   }

@@ -209,12 +209,12 @@
       var el = $(wrap, box);
       if (!el) return;
       el.innerHTML = arr.map(BM.fileChip).join('') +
-        (arr.length < 10 ? '<label class="file-add">＋ 上傳檔案<input type="file" data-pick multiple hidden></label>' : '');
+        (arr.length < 10 ? '<label class="file-add">＋ 上傳檔案<input type="file" data-pick multiple hidden accept="' + UploadCore.accept('case') + '"></label>' : '');
       BM.bindChips(el, arr);
       $$('[data-rm]', el).forEach(function (x) { x.onclick = function () { arr.splice(+x.dataset.rm, 1); drawFiles(wrap, arr); }; });
       if ($('[data-pick]', el)) $('[data-pick]', el).onchange = async function () {
         var list = Array.prototype.slice.call(this.files, 0, 10 - arr.length);
-        for (var i = 0; i < list.length; i++) arr.push(BM.keepLocal(await upload(list[i]), list[i]));
+        for (var i = 0; i < list.length; i++) { try { arr.push(BM.keepLocal(await upload(list[i]), list[i])); } catch (e) { } } // 原因已經跳出來；其他檔案照傳
         drawFiles(wrap, arr);
       };
       if (wrap === '#fPaper' && $('#fOcr', box)) $('#fOcr', box).hidden = !arr.length;
@@ -302,12 +302,12 @@
       BM.go('apply/report');
     };
   }
-  function upload(file) {
+  // use：rec＝訪談的錄音／逐字稿（id＝案件）、scan＝紙本簽收、cert＝在職證明 PDF；沒給＝一般附件
+  async function upload(file, use, id) {
+    await BM.checkFile(file, { rec: 'caseRec', scan: 'caseScan', cert: 'cert' }[use] || 'case');
     return new Promise(function (resolve, reject) {
-      var mime = file.type || BM.mimeOf(file), mb = /^audio\//.test(mime) ? 35 : 15;
-      if (file.size > mb * 1024 * 1024) { BM.toast('檔案太大（上限 ' + mb + ' MB）', true); return reject(new Error('too big')); }
       var r = new FileReader();
-      r.onload = function () { api('caseUpload', { name: file.name, mimeType: mime, base64: String(r.result).split(',')[1] }).then(resolve, reject); };
+      r.onload = function () { api('caseUpload', { use: use || '', id: id || '', name: file.name, mimeType: BM.mimeOf(file), base64: String(r.result).split(',')[1] }).then(resolve, reject); };
       r.onerror = reject;
       r.readAsDataURL(file);
     });
@@ -788,17 +788,17 @@
   // 紙本簽收：選 PDF／照片 → 上傳 → 記成已簽收，之後點「訪談通知書」看到的就是這份掃描檔
   function scanImport(c, ivId, m) {
     var inp = document.createElement('input');
-    inp.type = 'file'; inp.accept = 'application/pdf,image/*';
+    inp.type = 'file'; inp.accept = UploadCore.accept('caseScan');
     inp.onchange = async function () {
       var file = inp.files[0]; if (!file) return;
       try {
-        var up = await BM.run(function () { return upload(file); });
+        var up = await upload(file, 'scan');
         var r = await BM.run(function () { return api('caseAct', { id: c.id, act: 'ivScan', ivId: ivId, file: up }); });
         if (m) m.close();
         BM.toast('已匯入簽收'); renderCase(c.id);
         var d2 = (r.docs || []).filter(function (x) { return x.type === 't3' && x.iv.id === ivId; })[0];
         if (d2) showScan(r, d2);
-      } catch (e) { if (e && e.message !== 'too big') BM.toast(e.message, true); }
+      } catch (e) { if (e && !e.shown) BM.toast(e.message, true); }
     };
     inp.click();
   }
@@ -1263,21 +1263,21 @@
         if (local[x.id]) return BM.previewFile(local[x.id]);
         BM.openFile(x, function () { return BM.api('caseFile', { token: token(), id: c.id, fileId: x.id }); }, 'caseFile|' + c.id + '|' + x.id).catch(function (e) { BM.toast(e.message, true); });
       };
-      var drawF = function (sel, arr, accept) {
+      var drawF = function (sel, arr, accept, use) {
         var w = $(sel, el);
         w.innerHTML = arr.map(function (x, i) { return '<span class="file-chip"><button type="button" class="fc-name" data-op="' + i + '">' + esc(x.name) + '</button>' + (lock ? '' : '<button type="button" data-rm="' + i + '" aria-label="移除">×</button>') + '</span>'; }).join('') +
           (!lock && arr.length < 10 ? '<label class="file-add">＋ 上傳檔案<input type="file" data-pick multiple hidden' + (accept ? ' accept="' + accept + '"' : '') + '></label>' : '');
         $$('[data-op]', w).forEach(function (b) { b.onclick = function () { openF(arr[+b.dataset.op]); }; });
-        $$('[data-rm]', w).forEach(function (b) { b.onclick = function () { arr.splice(+b.dataset.rm, 1); drawF(sel, arr, accept); }; });
+        $$('[data-rm]', w).forEach(function (b) { b.onclick = function () { arr.splice(+b.dataset.rm, 1); drawF(sel, arr, accept, use); }; });
         var pk = $('[data-pick]', w);
         if (pk) pk.onchange = async function () {
           var list = Array.prototype.slice.call(this.files, 0, 10 - arr.length);
-          for (var i = 0; i < list.length; i++) { var u = await upload(list[i]); local[u.id] = list[i]; arr.push(u); }
-          drawF(sel, arr, accept);
+          for (var i = 0; i < list.length; i++) { try { var u = await upload(list[i], use, c.id); local[u.id] = list[i]; arr.push(u); } catch (e) { } }
+          drawF(sel, arr, accept, use);
         };
       };
-      drawF('#rMedia', media, 'audio/*,.m4a,.mp3,.txt,text/plain,.doc,.docx,.pdf,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-      drawF('#rPfiles', pfiles, BM.FILE_ACCEPT);
+      drawF('#rMedia', media, UploadCore.accept('caseRec'), 'rec');
+      drawF('#rPfiles', pfiles, UploadCore.accept('case'));
       // 自動整理：讀上傳的語音轉文字檔（.txt），整理後放進問答紀錄，可再修改
       if ($('#rAuto', el)) $('#rAuto', el).onclick = async function () {
         var t = media.filter(function (x) { return /\.txt$/i.test(x.name) || /^text\/plain/.test(x.mime); })[0];
@@ -1402,7 +1402,7 @@
       (R && c.status === 'submitted' ? '<div class="btn-row">' +
         (dr ? BM.split('<button class="btn" id="ceIssue">上傳</button>', ['<button type="button" id="ceMake">重做</button>', '<button type="button" id="ceNo">不開立</button>']) :
           mk ? '<button class="btn ghost" id="ceNo">不開</button>' :
-          BM.split('<button class="btn" id="ceMake">開立</button>', ['<label>上傳 PDF<input type="file" id="cePick" accept="application/pdf,.pdf" hidden></label>', '<button type="button" id="ceNo">不開立</button>'])) + '</div>' : '') + '</div>';    if (res || dr) $('[data-res]', box).onclick = function () {
+          BM.split('<button class="btn" id="ceMake">開立</button>', ['<label>上傳 PDF<input type="file" id="cePick" accept="' + UploadCore.accept('cert') + '" hidden></label>', '<button type="button" id="ceNo">不開立</button>'])) + '</div>' : '') + '</div>';    if (res || dr) $('[data-res]', box).onclick = function () {
       var f = res || dr;
       BM.openFile(f, function () { return BM.api('caseFile', { token: token(), id: c.id, fileId: f.id }); }, 'caseFile|' + c.id + '|' + f.id).catch(function (e) { BM.toast(e.message, true); });
     };
@@ -1427,7 +1427,8 @@
       var f = this.files[0];
       if (!f) return;
       if (!await BM.ask('上傳「' + f.name + '」？申請人就能下載。', { ok: '上傳' })) { this.value = ''; return; }
-      var meta = await upload(f);
+      var meta;
+      try { meta = await upload(f, 'cert'); } catch (e) { this.value = ''; return; }
       await api('caseAct', { id: c.id, act: 'issue', file: meta });
       BM.toast('已上傳');
       renderCase(c.id);

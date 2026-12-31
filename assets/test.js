@@ -401,8 +401,16 @@
     // 自動整理：測試模式不呼叫 Claude，只把逐字稿原文包成問答格式
     caseTidy: function (d) { return { text: '問：（測試模式：正式版由 Claude 整理第 ' + d.part + '/' + d.parts + ' 段）\n答：' + String(d.text || '').slice(0, d.limit || 6000) }; },
     caseOcr: function (d) { return { data: d.kind === 'notice' ? { knownDate: '2026-12-05', how: 'told', teller: '測試告知人', victim: '測試被害人', actor: '測試行為人', freq: 'frequent', evidence: ['chat', 'other'], story: '（測試模式：正式版由 Claude 讀掃描檔）', will: 'notasked', willOther: '', measures: ['seat'], measureOther: '', avoid: 'no', avoidNote: '', to: 'hr', staffId: 'Justine' } : { method: 'paper', type: 'bully', phone: '0912000000', accused: '測試被申訴人', accusedRole: 'company', period: '2026/11', place: '辦公室', freq: 'long', patterns: ['isolate'], patternOther: '', story: '（測試模式：正式版由 Claude 讀掃描檔）', evidence: ['email'], evidenceNote: '', witness: '', contacted: 'no', contactedNote: '', impact: '3', medical: '', workImpact: '', wants: ['adjust'], wantOther: '', other: '', medConsent: false, to: 'hr', staffId: 'Justine' } }; },
-    caseUpload: function (d) { var id = 'cf' + (++caseSeq); CASE_FILES[id] = { name: d.name, mime: d.mimeType, base64: d.base64 }; return { id: id, name: d.name, mime: d.mimeType }; },
+    caseUpload: function (d) { var u = BM.testUpload({ rec: 'caseRec', scan: 'caseScan', cert: 'cert' }[d.use] || 'case', d), id = 'cf' + (++caseSeq); CASE_FILES[id] = { name: u.name, mime: u.mime, base64: d.base64 }; return { id: id, name: u.name, mime: u.mime }; },
     caseFile: function (d) { return CASE_FILES[d.fileId] || fail('測試附件只在上傳的那個分頁看得到'); }
+  };
+  // 假後台收檔：和正式後端用同一份檢查規則（upload-core.js），檔案不會真的上傳
+  BM.testUpload = function (place, d) {
+    var bin = atob(d.base64 || ''), a = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+    var u = UploadCore.check(place, d.name, a.length, a);
+    if (!u.ok) throw new Error(u.msg);
+    return u;
   };
   function caseEmail(en) { var p = staffByEn(en); return p ? infoOf(p).email || '' : ''; }
   // 正式文件上的中文姓名（只給文件裡出現的人）
@@ -567,10 +575,9 @@
     },
     repairUpload: function (d) {
       var s = userFrom(d.token); if (!s) return authFail();
-      if (!/^(image|video)\//.test(d.mimeType || '')) return fail('只能上傳照片或影片');
-      var id = 'tf' + Date.now() + Math.random().toString(36).slice(2, 6);
-      RP_FILES[id] = { name: d.name, mime: d.mimeType, base64: d.base64 };
-      return { id: id, name: d.name, mime: d.mimeType };
+      var u = BM.testUpload('repair', d), id = 'tf' + Date.now() + Math.random().toString(36).slice(2, 6);
+      RP_FILES[id] = { name: u.name, mime: u.mime, base64: d.base64 };
+      return { id: id, name: u.name, mime: u.mime };
     },
     repairFile: function (d) {
       var f = RP_FILES[d.fileId];
@@ -692,6 +699,7 @@
     reportIssue: function (d) {
       var msg = String(d.message || '').trim();
       if (!msg) return fail('請描述遇到的問題');
+      if (d.base64) BM.testUpload('feedback', { name: d.fileName, base64: d.base64 });
       notify('report', '🐞 問題回報\n回報人：' + (d.who || '未登入') + '\n頁面：測試頁\n\n' + msg);
       return { ok: true };
     },
@@ -829,7 +837,7 @@
       CASES.forEach(function (c) {
         var r = caseRole(c, s), pi = r === 'party' && CaseCore.partyInfo(c, { id: s.en }, CASE_GM);
         // 受理人的案件放「待我審核」；被通知的人（簽收、核定）放「待辦事項」
-        if (r === 'receiver' && ['submitted', 'accepted', 'appealed', 'received'].indexOf(c.status) >= 0) review.push({ kind: 'case', id: c.id, title: caseTitle(c) });
+        if (r === 'receiver' && ['submitted', 'accepted', 'appealed', 'received'].indexOf(c.status) >= 0) review.push({ kind: 'case', id: c.id, title: caseTitle(c), due: c.kind !== 'complaint' ? '' : c.status === 'accepted' ? CaseCore.decideDue(c) : c.status === 'submitted' ? new Date(Date.parse(c.createdAt.slice(0, 10)) + 14 * 86400000).toISOString().slice(0, 10) : '' });
         else if (pi && pi.pending) todos.push({ kind: 'case', id: c.id, title: pi.title + ' ' + pi.label });
         else if (r === 'applicant' && c.kind === 'complaint' && CaseCore.applicantPending(c)) todos.push({ kind: 'case', id: c.id, title: caseTitle(c) + ' 待簽收' });
       });

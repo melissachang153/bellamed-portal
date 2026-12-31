@@ -10,11 +10,11 @@
   function isAdmin() { return !!(P && P.me && P.me.admin); }
   // 會收到審核單的人：管理員（HR）、主管、財務
   function isHR() { return isAdmin() || !!(P && P.me && P.me.role === 'admin'); }
-  // 各功能的子分頁（顯示在左側選單，點功能名稱展開）；第三格寫 'gear' 的不放選單，改成第一個子分頁標題旁的齒輪
+  // 各功能的子分頁（顯示在左側選單，點功能名稱展開）；第三格寫 'gear' 的不放選單，改成第一個子分頁標題旁的齒輪；寫 'in' 的也不放選單，從第四格那個子分頁裡面進去
   function subsOf(key) {
     var S = {
       events: [['events', '活動報名'], ['records', '參加紀錄'], ['history', '歷年活動']].concat(isAdmin() ? [['settings', '設定', 'gear']] : []),
-      attendance: [['detail', '出勤明細'], ['apply', '出勤申請'], ['law', '現行法規']].concat(isHR() ? [['settings', '出勤設定', 'gear']] : []),
+      attendance: [['detail', '出勤明細'], ['apply', '出勤申請'], ['tools', '查詢工具'], ['law', '現行法規', 'in', 'tools'], ['annual', '特休試算', 'in', 'tools']].concat(isHR() ? [['settings', '出勤設定', 'gear']] : []),
       // 設備維修：美敦力維修發票給主管和管理員，設定只給管理員（角色在設備維修的設定頁設定）
       repair: [['apply', '申請報修'], ['status', '進度查詢']].concat(rpRole() === 'admin' || rpRole() === 'manager' ? [['mdt', '美敦力維修發票']] : []).concat(rpRole() === 'admin' ? [['settings', '設定', 'gear']] : []),
       settings: [['staff', '人事卡'], ['perm', '選單與權限'], ['line', 'LINE 與推播'], ['fb', '問題回報']]
@@ -24,13 +24,16 @@
   function rpRole() { return (P && P.me && P.me.repairRole) || (isAdmin() ? 'admin' : ''); }
   BM.subsOf = subsOf;
   function isGear(s) { return s[2] === 'gear'; }
+  // 不放選單的頁，要回到（選單也亮）哪個子分頁
+  function upOf(subs, s) { return isGear(s) ? subs[0] : s[2] === 'in' ? subs.filter(function (x) { return x[0] === s[3]; })[0] : null; }
   var PH_GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.8l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.8v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>';
   var PH_BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
   function headIcon(key, s, label, svg, cls) { return '<a class="ph-ic' + (cls || '') + '" href="#/' + key + '/' + s[0] + '" title="' + label + '" aria-label="' + label + '">' + svg + '</a>'; }
-  // 子分頁的標題：第一個子分頁右邊放齒輪，設定頁左邊放「‹」回第一個子分頁
+  // 子分頁的標題：第一個子分頁右邊放齒輪，不放選單的頁左邊放「‹」回上一頁
   function subHead(key, subs, sub) {
     var g = subs.filter(isGear)[0];
-    return (sub === g ? headIcon(key, subs[0], '返回', PH_BACK, ' back') : '') + esc(sub[1]) + (g && sub === subs[0] ? headIcon(key, g, '設定', PH_GEAR) : '');
+    var up = upOf(subs, sub);
+    return (up ? headIcon(key, up, '返回', PH_BACK, ' back') : '') + esc(sub[1]) + (g && sub === subs[0] ? headIcon(key, g, '設定', PH_GEAR) : '');
   }
   function isApprover() { return isAdmin() || !!(P && P.me && ['admin', 'manager', 'finance'].indexOf(P.me.role) >= 0); }
 
@@ -43,6 +46,7 @@
     BM.store('adminToken', null);
     BM.store('staffToken', null);
     BM.store('staff', null);
+    BM.store('remind', null); // 打卡設定是個人的
     BM.clearCache(); // 共用裝置也不會留下別人的資料（也清掉記憶體裡的檔案和預先載入）
     P = null;
     closeNotices();
@@ -253,7 +257,7 @@
       (ICON_PATHS[key] || ICON_PATHS.other) + '</svg>';
   }
   BM.icon = icon;
-  // 手機底部列：首頁｜出勤｜申請｜公告｜更多（沒有權限的功能不放；更多＝從下面滑上來的完整選單）
+  // 手機底部列：更多｜首頁｜出勤｜申請｜公告（沒有權限的功能不放；更多＝從下面滑上來的完整選單）
   var MORE_ICON = '<svg class="nic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
   function drawBottom() {
     var tabs = [['home', 'home', '首頁']];
@@ -261,9 +265,9 @@
       var m = moduleOf(t[0]);
       if (m && m.ready) tabs.push(t);
     });
-    $('#bottomNav').innerHTML = tabs.map(function (t) {
+    $('#bottomNav').innerHTML = '<a href="#" data-more><span>' + MORE_ICON + '</span>更多</a>' + tabs.map(function (t) {
       return '<a href="#/' + t[1] + '" data-r="' + t[0] + '"><span>' + icon(t[0]) + '</span>' + t[2] + '</a>';
-    }).join('') + '<a href="#" data-more><span>' + MORE_ICON + '</span>更多</a>';
+    }).join('');
     $('#bottomNav [data-more]').onclick = function (e) { e.preventDefault(); setSide(!document.body.classList.contains('side-open')); };
   }
 
@@ -280,25 +284,27 @@
     var fold = BM.store('navFold') || {};
     var groups = P.menu.slice();
     if (isAdmin()) groups.push({ name: '後台設定', admin: true, items: [{ key: 'settings', name: '後台設定', ready: true }] });
-    $('#sideNav').innerHTML =
+    $('#sideNav').innerHTML = '<div class="nav-sec nav-home"><a href="#/home" data-r="home" class="nav-item">' + icon('home') + '<span>首頁</span></a></div>' +
       groups.filter(function (g) { return g.items.some(shown); }).map(function (g) {
         return '<div class="nav-sec' + (fold[g.name] ? ' folded' : '') + (g.admin ? ' nav-adm' : '') + '">' +
           '<button type="button" class="nav-group" aria-expanded="' + !fold[g.name] + '"><span>' + esc(g.name) + '</span><span class="chev" aria-hidden="true"></span></button>' +
           '<div class="nav-items">' + g.items.filter(shown).map(function (it) {
-            var subs = subsOf(it.key).filter(function (s) { return !isGear(s); });
-            if (g.admin) return subs.map(function (s) { return '<a href="#/settings/' + s[0] + '" data-r="settings/' + s[0] + '" class="nav-item nav-sub0">' + esc(s[1]) + '</a>'; }).join('');
+            var subs = subsOf(it.key).filter(function (s) { return !s[2]; });
+            if (g.admin) return '<button type="button" class="nav-item nav-mod nav-adm-btn" data-mod="settings">' + icon('admin') + '<span>' + esc(it.name) + '</span></button><div class="nav-subs nav-adm-subs" data-subs="settings">' +
+              '<div class="nav-fh">' + esc(it.name) + '</div>' + subs.map(function (s) { return '<a href="#/settings/' + s[0] + '" data-r="settings/' + s[0] + '" class="nav-item nav-sub0">' + esc(s[1]) + '</a>'; }).join('') + '</div>';
             if (subs.length && it.ready) {
               return '<button type="button" class="nav-item nav-mod" data-mod="' + it.key + '">' + icon(it.key) + '<span>' + esc(modName(it)) + '</span><span class="car" aria-hidden="true"></span></button>' +
-                '<div class="nav-subs" data-subs="' + it.key + '">' + subs.map(function (s) {
+                '<div class="nav-subs" data-subs="' + it.key + '"><div class="nav-fh">' + esc(modName(it)) + '</div>' + subs.map(function (s) {
                   return '<a href="#/' + it.key + '/' + s[0] + '" data-r="' + it.key + '/' + s[0] + '" class="nav-item nav-sub">' + esc(s[1]) + '</a>';
                 }).join('') + '</div>';
             }
-            return '<a href="#/' + it.key + '" data-r="' + it.key + '" class="nav-item">' + icon(it.key) + '<span>' + esc(modName(it)) + '</span>' +
+            return '<a href="#/' + it.key + '" data-r="' + it.key + '" class="nav-item' + (it.ready ? '' : ' nav-soon') + '">' + icon(it.key) + '<span>' + esc(modName(it)) + '</span>' +
               (it.ready ? '' : '<span class="soon">即將推出</span>') + '</a>';
           }).join('') + '</div></div>';
       }).join('');
     $$('#sideNav .nav-mod').forEach(function (b) {
       b.onclick = function () {
+        if (railOn()) return railClick(b.dataset.mod);
         // 每個功能各自展開／收起，不影響其他的
         var open = BM.store('navOpen') || {}, k = b.dataset.mod;
         var now = !b.parentNode.querySelector('[data-subs="' + k + '"]').classList.contains('open');
@@ -320,10 +326,34 @@
         BM.store('navFold', f);
       };
     });
+    // 選好子選單就收起來（點到目前這一頁不會換頁，所以在這裡收）
+    $$('#sideNav .nav-subs a').forEach(function (a) { a.addEventListener('click', function () { setFly(null); }); });
     markNav();
   }
   // 左側選單整個收起／展開（電腦記住設定；手機變成滑出的抽屜）
   var mobile = window.matchMedia('(max-width: 959px)');
+  // 電腦版選單樣式：true＝窄的固定選單，子選單浮出來；false＝原本的寬選單（在原地展開、可用 ☰ 收合）。要改回原本的，這裡改成 false 就好
+  var NAV_RAIL = true;
+  var fly = null, flyKeep = false; // 目前浮出來的是哪個功能；flyKeep：點圖示換頁時先不收
+  document.body.classList.toggle('nav-rail', NAV_RAIL);
+  function railOn() { return NAV_RAIL && !mobile.matches; }
+  function setFly(k) { if (fly === k) return; fly = k; paintNav(); }
+  function railClick(k) {
+    if (fly === k) return setFly(null);
+    setFly(k);
+    var a = currentRoute().split('/')[0] !== k && $('#sideNav [data-subs="' + k + '"] a');
+    if (a) { flyKeep = true; location.hash = a.getAttribute('href'); }
+  }
+  // 浮出的子選單對齊圖示，太靠下時往上移，不超出畫面
+  function placeFly(b, box) {
+    var r = b.getBoundingClientRect();
+    box.style.left = (r.right + 10) + 'px';
+    box.style.top = Math.max(8, Math.min(r.top, window.innerHeight - box.offsetHeight - 8)) + 'px';
+  }
+  document.addEventListener('click', function (e) { if (fly && !e.target.closest('#sideNav')) setFly(null); }, true);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setFly(null); });
+  $('#sideNav').addEventListener('scroll', function () { setFly(null); });
+  window.addEventListener('resize', function () { setFly(null); });
   function setSide(open) {
     if (mobile.matches) document.body.classList.toggle('side-open', open);
     else { document.body.classList.toggle('side-closed', !open); BM.store('sideClosed', open ? null : 1); }
@@ -350,16 +380,18 @@
   }
   function paintNav() {
     var parts = currentRoute().split('/'), r = parts[0];
-    var rs = subsOf(r), inGear = rs.some(function (s) { return isGear(s) && s[0] === parts[1]; }); // 設定頁：選單亮第一個子分頁
-    var full = r + '/' + ((!inGear && parts[1]) || (rs[0] || [''])[0]);
+    var rs = subsOf(r), cur = rs.filter(function (s) { return s[0] === parts[1]; })[0], up = cur && upOf(rs, cur); // 不放選單的頁：選單亮它的上一頁
+    var full = r + '/' + ((up ? up[0] : parts[1]) || (rs[0] || [''])[0]);
     var open = BM.store('navOpen') || {};
     $$('#sideNav a.nav-item').forEach(function (a) { a.classList.toggle('on', a.dataset.r === r || a.dataset.r === full); });
     $$('#sideNav .nav-mod').forEach(function (b) {
-      var k = b.dataset.mod, isOpen = open[k] !== undefined ? !!open[k] : k === r;
+      var k = b.dataset.mod, rail = railOn(), isOpen = rail ? fly === k : open[k] !== undefined ? !!open[k] : k === r;
       b.classList.toggle('open', isOpen);
       b.classList.toggle('cur', k === r);
       b.setAttribute('aria-expanded', String(isOpen));
-      b.parentNode.querySelector('[data-subs="' + k + '"]').classList.toggle('open', isOpen);
+      var box = b.parentNode.querySelector('[data-subs="' + k + '"]');
+      box.classList.toggle('open', isOpen);
+      if (rail && isOpen) placeFly(b, box);
     });
     $$('#sideNav .nav-sec').forEach(function (s) { s.classList.toggle('has-on', !!s.querySelector('.nav-item.on')); });
     paintBottom();
@@ -391,11 +423,13 @@
     // 換頁時關掉上一頁開著的視窗（不然會蓋在新頁面上）
     Array.prototype.forEach.call(document.querySelectorAll('.modal-wrap'), function (w) { w.remove(); });
     document.body.classList.remove('noscroll');
+    if (flyKeep) flyKeep = false; else fly = null; // 換頁就收起浮出的子選單
     markNav();
     window.scrollTo(0, 0);
     if (r === 'home') return renderHome(box);
     if (r === 'me') return renderMe(box);
     if (r === 'todo') return renderTodo(box);
+    if (r === 'pending') return renderPending(box);
     if (parts[0] === 'review' && isApprover()) return renderReview(box);
     if (parts[0] === 'settings' && isAdmin()) return renderSettings(box, parts[1]);
     var mod = moduleOf(parts[0]);
@@ -524,6 +558,36 @@
     }, false]);
     return t;
   }
+  // 手機首頁「待處理」：待辦、待我審核、我的申請合併成一張清單，前面用小標籤分；每種最多 3 筆，其他按「全部」（電腦版仍用上面的書籤）
+  var TODO_TAG = { abnormal: ['異常', 'bad'], rejected: ['退件', 'bad'], 'case': ['簽核', ''], repair: ['報修', ''], event: ['活動', ''] };
+  // 排序：類型（預設）／期限（日期早的在前，沒有期限的排後面；自己的申請一律最下面）。這台裝置記住上次選的
+  var SORT_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14M4.5 15.5 8 19l3.5-3.5M16 19V5M12.5 8.5 16 5l3.5 3.5"/></svg>';
+  function byDue() { return BM.store('pendSort') === 'due'; }
+  function sortBtn() { return '<button type="button" class="pend-sort" data-sort aria-label="排序方式：' + (byDue() ? '期限' : '類型') + '">' + SORT_ICON + (byDue() ? '期限' : '類型') + '</button>'; }
+  function dueOf(x) { return x.due || x.date || ''; }
+  function dueRows(t, max) {
+    var l = [];
+    t.forEach(function (x) { if (x[5]) x[2].forEach(function (y, i) { l.push([x[0], y, i, dueOf(y) || '9999', l.length]); }); });
+    l.sort(function (a, b) { return a[3] < b[3] ? -1 : a[3] > b[3] ? 1 : a[4] - b[4]; });
+    return l.slice(0, max || l.length).map(function (r) { return pendRow(r[0], r[1], r[2], true); }).join('');
+  }
+  function pendRow(k, x, i, due) {
+    var dt = due ? dueOf(x) : '';
+    var t = k === 'todo' ? TODO_TAG[x.kind] || ['待辦', ''] : k === 'rev' ? ['審核', ''] : ['申請', 'gray'];
+    return '<a href="#" class="hl-row" data-' + k + '="' + (k === 'mine' ? esc(x.id) : i) + '"><span class="tag ' + t[1] + '">' + t[0] + '</span><span class="grow">' + esc(x.title) + '</span>' +
+      (k === 'mine' ? chip(x) : '') + (dt ? '<span class="due">' + esc(+dt.slice(5, 7) + '/' + +dt.slice(8, 10)) + '</span>' : '') + '<span class="go">›</span></a>';
+  }
+  function pendList(h) {
+    var t = pendTabs(h), n = 0, rows = '';
+    t.forEach(function (x) {
+      if (x[5]) n += x[2].length;
+      if (x[5] && byDue()) return;
+      rows += x[2].slice(0, 3).map(function (y, i) { return pendRow(x[0], y, i); }).join('');
+    });
+    if (byDue()) rows = dueRows(t, 6) + rows;
+    return rows ? '<div class="card home-card home-list home-one"><div class="hc-title">' + icon('review') + '待處理' + (n ? '<span class="cnt">' + n + '</span>' : '') +
+      (n > 1 ? sortBtn() : '') + '<a class="small hc-all" href="#/pending">全部 ›</a></div>' + rows + '</div>' : '';
+  }
   function pendCard(h) {
     var t = pendTabs(h);
     if (!t.some(function (x) { return x[2].length; })) {
@@ -548,10 +612,9 @@
     var hr = new Date().getHours();
     var hi = hr < 11 ? '早安' : hr < 18 ? '午安' : '晚安';
     var A = BM.modules.attendance;
-    var todos = h.todos || [], review = h.review || [], mine = h.mine || [];
     var html = '<div class="hello"><h2>' + hi + '，' + esc(me.name) + '</h2></div><div class="home-grid">';
     if (moduleOf('attendance') && h.att && A) html += '<div class="card home-card home-att">' + A.todayCard(h.att) + '</div>';
-    html += pendCard(h);
+    html += pendCard(h) + pendList(h);
     if (moduleOf('news') && h.news) {
       var N = BM.modules.news;
       // 後端記的未讀，再扣掉這台裝置剛看過的（不用等重新整理）
@@ -561,7 +624,7 @@
         (h.news.length ? h.news.map(function (n) {
           var unread = isUnread(n);
           return '<a class="ann-row' + (unread ? ' unread' : '') + '" href="#/' + (n.kind === 'rule' ? 'rules/' : 'news/') + esc(n.id) + '">' +
-            (n.pinned ? '<span class="tag pin">置頂</span>' : '<span class="tag">' + (n.kind === 'rule' ? '規章' : n.eventId ? '活動' : '公告') + '</span>') +
+            (n.pinned ? '<span class="tag pin">置頂</span>' : '<span class="tag' + (n.kind === 'rule' ? ' rule' : '') + '">' + (n.kind === 'rule' ? '規章' : n.eventId ? '活動' : '公告') + '</span>') +
             '<span class="grow">' + esc(n.title) + '</span><span class="d">' + esc(n.date.slice(5).replace('-', '/')) + '</span><span class="new' + (unread ? '' : ' off') + '"></span></a>';
         }).join('') : '<div class="hl-empty">—</div>') + '</div>';
     }
@@ -580,18 +643,7 @@
       A.bindPunch($('.home-att', box), function (t) { P.home.att = t; BM.cache('portal', P); if (currentRoute() === 'home') renderHome(box); refreshHome(); });
     }
     if (A) A.init(me);
-    var bindRows = function (el) {
-      $$('[data-todo]', el).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); todoAction(todos[+a.dataset.todo]); }; });
-      $$('[data-rev]', el).forEach(function (a) {
-        a.onclick = function (e) {
-          e.preventDefault();
-          var r = review[+a.dataset.rev];
-          if (r.kind === 'att') A.openReqById(r.id, refreshHome);
-          else if (r.kind === 'case') BM.go('apply/' + r.id);
-        };
-      });
-      $$('[data-mine]', el).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); A.openReqById(a.dataset.mine, refreshHome); }; });
-    };
+    var bindRows = function (el) { bindPendRows(el, h); };
     var bindPend = function () {
       var p = $('.home-pend', box);
       if (!p) return;
@@ -601,21 +653,58 @@
       });
     };
     bindPend();
+    if ($('.home-one', box)) bindRows($('.home-one', box));
     $$('[data-ev]', box).forEach(function (a) {
       a.onclick = function () { setTimeout(function () { BM.modules.events.openEvent(a.dataset.ev); }, 400); };
     });
+  }
+  function bindPendRows(el, h) {
+    $$('[data-sort]', el).forEach(function (b) { b.onclick = function () { BM.store('pendSort', byDue() ? null : 'due'); repaintHome(); }; });
+    var A = BM.modules.attendance, todos = h.todos || [], review = h.review || [];
+    $$('[data-todo]', el).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); todoAction(todos[+a.dataset.todo]); }; });
+    $$('[data-rev]', el).forEach(function (a) {
+      a.onclick = function (e) {
+        e.preventDefault();
+        var r = review[+a.dataset.rev];
+        if (r.kind === 'att') A.openReqById(r.id, refreshHome);
+        else if (r.kind === 'case') BM.go('apply/' + r.id);
+      };
+    });
+    $$('[data-mine]', el).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); A.openReqById(a.dataset.mine, refreshHome); }; });
+  }
+  function repaintHome() {
+    var r = currentRoute();
+    if (r === 'home') renderHome($('#content'));
+    else if (r === 'pending') renderPending($('#content'));
   }
   // 首頁打開申請單後：核准／退件／取消先從待辦拿掉，送出完成再安靜更新
   async function refreshHome(id, phase) {
     if (phase === 'apply' && id && P && P.home) {
       refreshHome.undo = JSON.stringify(P.home);
       ['todos', 'review'].forEach(function (k) { if (Array.isArray(P.home[k])) P.home[k] = P.home[k].filter(function (t) { return t.id !== id; }); });
-      if (currentRoute() === 'home') renderHome($('#content'));
+      repaintHome();
       return;
     }
-    if (phase === 'undo' && refreshHome.undo && P) { P.home = JSON.parse(refreshHome.undo); if (currentRoute() === 'home') renderHome($('#content')); return; }
+    if (phase === 'undo' && refreshHome.undo && P) { P.home = JSON.parse(refreshHome.undo); repaintHome(); return; }
     await refreshPortal();
-    if (currentRoute() === 'home') BM.quietApply(function () { renderHome($('#content')); }, 'home');
+    if (currentRoute() === 'home' || currentRoute() === 'pending') BM.quietApply(repaintHome, 'home');
+  }
+
+  // ---------------- 待處理（全部，手機首頁按「全部」進來） ----------------
+  function renderPending(box) {
+    var h = P.home || {}, t = pendTabs(h), n = 0;
+    t.forEach(function (x) { if (x[5]) n += x[2].length; });
+    var one = n > 1 && byDue();
+    box.innerHTML = '<div class="page-head pend-head"><h2>待處理</h2>' + (n > 1 ? sortBtn() : '') + '</div>' +
+      (one ? '<div class="card home-list pend-all"><div class="hc-title">' + t.filter(function (x) { return x[5]; }).map(function (x) { return x[1]; }).join('、') + '<span class="cnt">' + n + '</span>' +
+        (isApprover() ? '<a class="small hc-all" href="#/review">審核紀錄 ›</a>' : '') + '</div>' + dueRows(t) + '</div>' : '') + t.map(function (x) {
+      if (one && x[5]) return '';
+      return '<div class="card home-list pend-all"><div class="hc-title">' + x[1] + (x[5] && x[2].length ? '<span class="cnt">' + x[2].length + '</span>' : '') +
+        (x[0] === 'todo' ? '' : '<a class="small hc-all" href="' + x[3] + '">' + (x[0] === 'rev' ? '審核紀錄' : '所有申請') + ' ›</a>') + '</div>' +
+        (x[2].length ? x[2].map(function (y, i) { return pendRow(x[0], y, i); }).join('') : '<div class="hl-empty">—</div>') + '</div>';
+    }).join('');
+    if (BM.modules.attendance) BM.modules.attendance.init(P.me);
+    bindPendRows(box, h);
   }
 
   // ---------------- 待辦事項（全部） ----------------
@@ -741,7 +830,7 @@
     $('#meSig').onclick = function () { openSignature(box); };
     if (canRemind) {
       var sum = function (r) { var e = $('#meRemindSum'); if (e) e.textContent = BM.remind.summary(r); };
-      $('#meRemind').onclick = function () { BM.remind.open(sum); };
+      $('#meRemind').onclick = function () { BM.remind.open(sum, !!((P.home || {}).att || {}).locOn); };
       BM.remind.get().then(sum).catch(function () { });
     }
     $('#mOut').onclick = async function () { if (await BM.ask('確定要登出？', { ok: '登出' })) BM.logout(); };
@@ -1205,7 +1294,7 @@
 
   // 簽收、回報完：背景更新首頁的待辦，回首頁時那一筆已經不見
   BM.onDone = function (a) { if (P && ['repairReply', 'repairInvoice', 'repairUpdate', 'caseSign', 'caseAct'].indexOf(a) >= 0) refreshPortal();
-    if (P && ['attNetRemove', 'attLocOn', 'attLocRemove', 'attLocWho'].indexOf(a) >= 0) refreshHome(); // 開關辦公室打卡：首頁的圖示跟著變
+    if (P && ['attNetRemove', 'attLocOn', 'attLocRemove'].indexOf(a) >= 0) refreshHome(); // 開關辦公室打卡：首頁的圖示跟著變
     // 出勤的補登、請假、加班、取消、審核：首頁的待處理跟著變（連續核准好幾張只抓一次）
     if (P && ['attSaveFix', 'attSaveLeave', 'attSaveOt', 'attCancel', 'attDecide', 'attSettle'].indexOf(a) >= 0) { clearTimeout(homeT); homeT = setTimeout(refreshHome, 300); } };
   var homeT = 0;

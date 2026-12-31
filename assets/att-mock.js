@@ -103,9 +103,9 @@ var ATT_MOCK = function (opts) {
       // 測試附件：只存在這個分頁的記憶體裡
       attUpload: function (d) {
         me(d);
-        var id = 'f' + (++seq) + Date.now().toString(36);
-        FILES[id] = { name: d.name, mime: d.mimeType, base64: d.base64 };
-        return { id: id, name: d.name, mime: d.mimeType };
+        var id = 'f' + (++seq) + Date.now().toString(36), u = BM.testUpload('att', d);
+        FILES[id] = { name: u.name, mime: u.mime, base64: d.base64 };
+        return { id: id, name: u.name, mime: u.mime };
       },
       attFile: function (d) {
         svc.reqById(me(d), String(d.id || ''));
@@ -143,7 +143,6 @@ var ATT_MOCK = function (opts) {
       attNetRemove: function (d) { return office(d, function (st, nets) { nets.nets = nets.nets.filter(drop(d.id)); }); },
       attLocRemove: function (d) { return office(d, function (st) { st.spots = st.spots.filter(drop(d.id)); }); },
       attLocOn: function (d) { return office(d, function (st, nets) { ATT.LOC.turn(st, nets, String(d.region || ''), d.on === true); }); },
-      attLocWho: function (d) { return office(d, function (st) { st.hide = (d.hide || []).map(String); }); },
       attReview: function (d) { return svc.review(me(d)); },
       attDecide: function (d) { return svc.decide(me(d), String(d.id || ''), !!d.approve, d.note); },
       attCalendar: function (d) { return calView(String(d.year || now().date.slice(0, 4))); },
@@ -163,7 +162,7 @@ var ATT_MOCK = function (opts) {
       var rv = svc.review(m).todo;
       return {
         att: svc.today(m), pendingAtt: rv.length,
-        review: rv.map(function (r) { return { kind: 'att', id: r.id, title: r.staff + '・' + (r.head || r.title) }; }),
+        review: rv.map(function (r) { var d = r.pendingData || r.data || {}; return { kind: 'att', id: r.id, title: r.staff + '・' + (r.head || r.title), due: String((r.type === 'leave' ? d.fromDate : d.date) || '').slice(0, 10) }; }),
         todos: svc.todos(m),
         mine: svc.myRequests(m).slice(0, 5).map(function (r) { return { id: r.id, title: r.label || r.title, status: r.status, mode: r.mode }; })
       };

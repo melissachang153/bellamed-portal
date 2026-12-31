@@ -263,7 +263,7 @@
             '<div class="grow">📎 <button type="button" class="link-btn ev-file" data-evf="' + esc(a.id) + '" data-nm="' + esc(a.name) + '" data-mt="' + esc(a.mime || '') + '">' + esc(a.name) + '</button></div>' +
             BM.ibtn('delete', 'data-rm="' + (a.poster ? 'poster' : a.id) + '"', 'small', '移除') + '</div>';
         }).join('') : '<div class="small muted">尚無附件</div>') +
-        '<label class="btn small ghost" style="margin-top:6px">上傳附件<input type="file" id="upAtt" hidden></label>';
+        '<label class="btn small ghost" style="margin-top:6px">上傳附件<input type="file" id="upAtt" accept="' + UploadCore.accept('event') + '" hidden></label>';
       $$('[data-evf]', box).forEach(function (b) {
         b.onclick = function () {
           var id = b.dataset.evf;
@@ -271,7 +271,7 @@
             .catch(function (err) { BM.toast(err.message, true); });
         };
       });
-      $('#upAtt', root).onchange = function () { upload(this.files[0], 'attachment'); };
+      $('#upAtt', root).onchange = function () { var f = this.files[0]; this.value = ''; upload(f, 'attachment'); };
       $$('[data-rm]', root).forEach(function (b) {
         b.onclick = async function () {
           if (!await BM.ask('確定移除？')) return;
@@ -289,14 +289,14 @@
     }
     async function upload(file, kind) {
       if (!file) return;
-      if (file.size > 15 * 1024 * 1024) return BM.toast('檔案太大（上限 15MB）', true);
+      try { await BM.checkFile(file, 'event'); } catch (err) { return; }
       var b64 = await new Promise(function (res, rej) {
         var r = new FileReader();
         r.onload = function () { res(String(r.result).split(',')[1]); };
         r.onerror = rej;
         r.readAsDataURL(file);
       });
-      D = await call('uploadFile', { eventId: e.id, kind: kind, name: file.name, mimeType: file.type, base64: b64 });
+      D = await call('uploadFile', { eventId: e.id, kind: kind, name: file.name, mimeType: BM.mimeOf(file), base64: b64 });
       BM.toast('已上傳');
       refreshFromD();
     }

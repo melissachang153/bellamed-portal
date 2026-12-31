@@ -4,7 +4,7 @@
   var $$ = function (s, root) { return Array.prototype.slice.call((root || document).querySelectorAll(s)); };
   var esc = BM.esc;
   var S = { me: null, tab: 'detail', ym: '', who: '', sort: { key: 'date', dir: -1 }, applyType: 'leave', prefill: null, edit: null, calYm: '' };
-  var TABS = [['detail', '出勤明細'], ['apply', '出勤申請'], ['law', '現行法規'], ['settings', '出勤設定']];
+  var TABS = [['detail', '出勤明細'], ['apply', '出勤申請'], ['tools', '查詢工具'], ['law', '現行法規'], ['annual', '特休試算'], ['settings', '出勤設定']];
   var STATUS = { pending: ['審核中', 'warn'], approved: ['已核准', ''], rejected: ['已退件', 'bad'], cancelled: ['已取消', 'gray'] };
   var ACT = { submit: '送出', resubmit: '修改後重新送出', edit: '修改', cancel: '取消', cancelReq: '申請取消', withdraw: '撤回修改',
     approve: '核准', reject: '退件', skip: '跳過' };
@@ -31,14 +31,23 @@
     var body = $('#attBody');
     if (t === 'detail') return renderDetail(body);
     if (t === 'apply') return renderApply(body);
+    if (t === 'tools') return renderTools(body);
     if (t === 'law') return renderLaw(body);
+    if (t === 'annual') return renderAnnual(body);
     if (t === 'settings') return renderSettings(body);
   }
 
   // ======================= 首頁的打卡卡片 =======================
   // 卡片資料不是今天的（快取停在昨天）：先顯示今天的空卡片、按鈕暫停，等首頁抓到今天的資料再換上
-  // 多段打卡（加號）、地標（在辦公室打卡）兩個勾選（那一區沒開「使用辦公室打卡」就不顯示地標）：手動勾的先記著（背景更新畫面不會跑掉），打完卡就回到預設
+  // 多段打卡（加號）、地標（在辦公室打卡）兩個勾選（那一區有開「使用辦公室打卡」，那一區的人都有地標）：手動勾或取消的先記著（背景更新畫面不會跑掉），打完卡就回到預設
+  // 地標的預設＝「打卡設定 → 辦公室打卡預設開啟」（remind 的 wifiOn）；PICK.gps 沒有值＝照預設
   var PICK = {}, CARD = null;
+  function officeOn() { return PICK.gps === undefined ? !!(BM.store('remind') || {}).wifiOn : PICK.gps; }
+  // 預設改了、或剛從後端拿到：重畫卡片；reset＝本人剛改設定，之前手動勾的不算
+  function officeDef(reset) {
+    if (reset) delete PICK.gps;
+    if (punchRoot && punchRoot.isConnected && CARD && $('[data-punch]', punchRoot)) redrawCard(punchRoot, punchAfter);
+  }
   // 打卡送出中：首頁背景更新會重畫整張卡片，重畫後按鈕還是轉圈「送出中…」，也不能再按
   var SENDING = false;
   var WIFI = '<svg class="wf" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" role="img" aria-label="WiFi"><path d="M2 9a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 16.8a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg>';
@@ -85,6 +94,7 @@
   }
   // 在辦公室打卡沒通過的原因：定位、公司網路其中一個不對就不行
   var LOC_BAD = { net: '不是公司網路。', nonet: '查不到網路。', denied: '沒有允許定位。', vague: '定位不夠準。', unknown: '查不到位置。', far: '不在辦公室範圍。' };
+  function onPc() { return !!(window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches); }
   // 最後一段（第幾段、上下班）；整天還沒打卡＝第一段
   function lastSeg(d) { return ATT.segsOf(d).pop() || { seg: '1', inTime: '', outTime: '' }; }
   // 過了午夜還沒打下班（或過午夜才下班）：清晨 5:00 前卡片留著那一天的上下班時間，記錄也算那一天；畫面上的日期顯示今天
@@ -96,11 +106,11 @@
     CARD = { t: t, opts: opts };
     var d = t.day, today = BM.today(), carry = carryOver(d), old = d.date !== today && !carry;
     if (old) d = { date: today, inTime: '', outTime: '' };
-    if (PICK.date !== d.date) PICK = { date: d.date, gps: PICK.gps }; // 點過的地標留到打完卡
+    if (PICK.date !== d.date) PICK = { date: d.date, gps: PICK.date && !PICK.gps ? undefined : PICK.gps }; // 點過的地標留到打完卡；取消的只算那一天
     // 一段上下班打滿，加號才能按；按了就多一段（不限段數），前面打滿的縮成一行
     var segs = ATT.segsOf(d), x = lastSeg(d), n = ATT.segNo(x), can = !!x.outTime && !x.next && !old;
     if (can && PICK.plus) { x = { seg: String(++n), inTime: '', outTime: '' }; segs.push(x); }
-    var gps = !!t.locOn && !!PICK.gps;
+    var gps = !!t.locOn && officeOn();
     // 先上班再下班；下班打過就不能再打（打錯用補登改，還要上班就按加號）
     var next = x.inTime ? 'out' : 'in', over = !!x.outTime;
     var tile = function (label, v, w) {
@@ -145,6 +155,7 @@
     });
     var gf = $('[data-gofix]', root);
     if (gf) gf.onclick = function () { S.applyType = 'fix'; S.edit = null; BM.go('attendance/apply'); };
+    if (CARD.t.locOn && !BM.store('remind')) BM.remind.get().catch(function () { }); // 剛登入、還不知道預設：背景問，拿到就重畫
     if ($('[data-old]', root)) rollover(); // 暫存是舊的：馬上抓今天的，抓到就能打卡
   }
   // 卡片是舊的（暫存是昨天的，或頁面一直開著過了午夜）：在背景抓今天的資料換上；失敗就等下次計時（10 秒）再試
@@ -190,10 +201,12 @@
     if (last && (ATT.toMin(tpeNow()) - ATT.toMin(last) + 1440) % 1440 < 5 &&
       !await BM.ask('要打下班卡嗎？\n' + last + ' 剛打過上班卡', { ok: '打下班卡' })) return;
     var data = { kind: kind, date: date || '', seg: n };
+    var ask = $('[data-pick="gps"]', root) && PICK.gps === undefined && !BM.store('remind'); // 還不知道預設就按了：先問
     if (on('gps')) data.gps = true;
     // 點了地標才問位置和網路，而且是按下打卡才問；後端說不通過，就沒有打卡
     var send = function (d) {
       return BM.run(async function () {
+        if (ask) { try { await BM.remind.get(); } catch (e) { } if (officeOn()) d.gps = true; }
         if (!d.gps) return BM.api('attPunch', Object.assign({ token: token() }, d));
         var here = await office();
         return here.bad ? { blocked: here.bad } : BM.api('attPunch', Object.assign({ token: token() }, here, d));
@@ -201,7 +214,7 @@
     };
     var blocked = function (t) {
       PICK.gps = true; // 不自動取消，由本人自己取消
-      return BM.notice('打卡失敗', LOC_BAD[t.blocked] + '\n請取消勾選繼續。', { tone: 'warn' });
+      return BM.notice('打卡失敗', LOC_BAD[t.blocked] + (onPc() && !/net$/.test(t.blocked) ? '\n請改用手機打卡，或取消勾選繼續。' : '\n請取消勾選繼續。'), { tone: 'warn' });
     };
     var t = await sending(function () { return send(data); });
     if (t.blocked) return blocked(t);
@@ -617,7 +630,7 @@
       var pick = $('#lvPick', el);
       if (pick) pick.onchange = async function () {
         var list = Array.prototype.slice.call(pick.files, 0, 5 - files.length);
-        for (var i = 0; i < list.length; i++) files.push(BM.keepLocal(await uploadFile(list[i]), list[i]));
+        for (var i = 0; i < list.length; i++) { try { files.push(BM.keepLocal(await uploadFile(list[i]), list[i])); } catch (e) { } } // 原因已經跳出來；其他檔案照傳
         drawFiles();
       };
     };
@@ -651,10 +664,10 @@
       afterSave(await api('attSaveLeave', { id: S.edit ? S.edit.id : '', data: data }));
     };
   }
-  // 上傳一個附件（照片或 PDF）
-  function uploadFile(file) {
+  // 上傳一個附件（照片、PDF、Word、Excel）
+  async function uploadFile(file) {
+    await BM.checkFile(file, 'att');
     return new Promise(function (resolve, reject) {
-      if (file.size > 8 * 1024 * 1024) { BM.toast('檔案太大（上限 8 MB）', true); return reject(new Error('too big')); }
       var r = new FileReader();
       r.onload = function () {
         var b64 = String(r.result).split(',')[1];
@@ -886,6 +899,56 @@
     openReq(r, onDone);
   }
 
+  // ======================= 查詢工具 =======================
+  var TOOLS = [
+    ['現行法規', '#/attendance/law', 'rules'],
+    ['特休試算', '#/attendance/annual', 'calc']
+  ];
+  function renderTools(body) {
+    body.innerHTML = '<div class="tl-grid">' + TOOLS.map(function (x) {
+      return '<a class="card case-link" href="' + x[1] + '"><span class="cl-ic">' + (x[2] === 'calc' ? CALC : BM.icon(x[2])) + '</span><b>' + x[0] + '</b><span class="go">›</span></a>';
+    }).join('') + '</div>';
+  }
+  var CALC = '<svg class="nic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 7h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16.5h.01M12 16.5h.01M15.5 16.5h.01"/></svg>';
+
+  // ======================= 特休試算 =======================
+  function renderAnnual(body) {
+    var c = { hire: (BM.memCached('meInfo') || {}).hireDate || '', type: 'cal', year: Number(BM.today().slice(0, 4)) };
+    var opt = function () {
+      var y = Number(BM.today().slice(0, 4)), a = Math.max(2018, Number(c.hire.slice(0, 4)) || y), o = '';
+      if (c.year < a) c.year = a;
+      for (var i = a; i <= Math.max(y, a) + 5; i++) o += '<option' + (i === c.year ? ' selected' : '') + '>' + i + '</option>';
+      return o;
+    };
+    var sl = function (d) { return d.replace(/-/g, '/'); };
+    var num = function (x) { return String(Math.round(x * 10) / 10); };
+    var draw = function () {
+      $('#anYear', body).innerHTML = opt();
+      $$('[data-an]', body).forEach(function (b) { b.classList.toggle('on', b.dataset.an === c.type); });
+      var l = !c.hire ? [] : c.type === 'cal' ? ATT.annualPlan(c.hire, c.year) : ATT.annualYear(c.hire, c.year);
+      var sum = l.reduce(function (t, x) { return t + x.days; }, 0);
+      $('#anOut', body).innerHTML = !c.hire ? '' : '<div class="card an-out">' + (l.map(function (x) {
+        return '<div class="an-r"><span>' + (x.n ? '滿 ' + x.n + ' 年' : '滿 6 個月') + '<small>' + sl(x.from) + '–' + (c.type === 'cal' ? sl(x.to).slice(5) : sl(x.to)) + '</small></span><b>' + num(x.days) + ' 天<i>（' + num(x.days * 8) + ' hr）</i></b></div>';
+      }).join('') || '<div class="an-r"><span>還沒滿 6 個月</span><b>0 天</b></div>') + (c.type === 'cal' && l.length ? '<div class="an-r an-sum"><span>' + c.year + ' 年特休</span><b>' + num(sum) + ' 天<i>（' + num(sum * 8) + ' hr）</i></b></div>' : '') + '</div>';
+    };
+    body.innerHTML = '<div class="card"><div class="row2 an-in"><div><label class="f" for="anHire">到職日</label><input class="input" type="date" id="anHire" value="' + esc(c.hire) + '"></div>' +
+      '<div><label class="f" for="anYear">年度</label><select class="input" id="anYear"></select></div></div>' +
+      '<div class="att-seg an-seg"><button type="button" data-an="cal">曆年制</button><button type="button" data-an="ann">週年制</button></div></div><div id="anOut"></div>' +
+      '<a class="lw-src" href="https://calcr2.mol.gov.tw/RestDays" target="_blank" rel="noopener">勞動部特休試算 ›</a>';
+    $('#anHire', body).onchange = function () { c.hire = this.value; draw(); };
+    $('#anYear', body).onchange = function () { c.year = Number(this.value); draw(); };
+    $$('[data-an]', body).forEach(function (b) { b.onclick = function () { c.type = b.dataset.an; draw(); }; });
+    draw();
+    // 先帶入自己的到職日；還沒拿到就自己選了，不蓋掉
+    if (!BM.memCached('meInfo')) BM.run(function () { return BM.api('meInfo', { token: token() }); }, { silent: true }).then(function (d) {
+      var h = $('#anHire', body);
+      BM.memCache('meInfo', d);
+      if (!h || c.hire || !d.hireDate) return;
+      c.hire = h.value = d.hireDate;
+      draw();
+    }, function () {});
+  }
+
   // ======================= 現行法規 =======================
   // 每年 1/1、7/1 對一次全國法規資料庫和勞動部；有改就改這裡、確認日期，和 att-core.js 的假別天數
   // [假別, 法條, [[條件, 天數, 換算時數, 薪水, 補充]], 使用期限]
@@ -908,7 +971,7 @@
     ['歲時祭儀假', '紀念日及節日實施條例 第 6 條第 1 項', [['原住民同事，一年', '3 天', '24 hr', '全薪', '']], '當年公告的祭儀日期內']
   ];
   function renderLaw(body) {
-    body.innerHTML = '<div class="lw-at">' + LAW_AT + ' 確認</div><div class="lw-grid">' + LAWS.map(function (x) {
+    body.innerHTML = '<div class="lw-at">' + LAW_AT + ' 更新</div><div class="lw-grid">' + LAWS.map(function (x) {
       return '<div class="card lw"><h4>' + x[0] + '<small>' + x[1] + '</small></h4>' + x[2].map(function (r) {
         return '<div class="lw-r"><span>' + r[0] + '</span><b>' + r[1] + (r[2] ? '<i>（' + r[2] + '）</i>' : '') + '</b><em>' + r[3] + '</em>' + (r[4] ? '<small>' + r[4] + '</small>' : '') + '</div>';
       }).join('') + '<div class="lw-e"><span>使用期限</span><p>' + x[3] + '</p></div></div>';
@@ -935,14 +998,12 @@
   async function renderLoc(el) {
     if (!el.firstChild) el.innerHTML = BM.skel();
     var r = await BM.run(function () { return BM.api('attLocGet', { token: token() }); }, { silent: true, report: true });
-    S.lcHide = null;
     if (alive() && el.isConnected) drawLoc(el, r);
   }
   function drawLoc(el, r) {
     var both = r.cur === 'in' && r.net === 'in', add = !both && /^(in|out)$/.test(r.cur) && /^(in|out)$/.test(r.net);
     var st = r.curRegion || S.nwRegion || String(S.me.region || '').charAt(0);
     S.nwRegion = ATT.NET.regions.indexOf(st) >= 0 ? st : '北';
-    var hid = r.people.filter(function (p) { return !p.on; }).map(function (p) { return p.id; }), hide = S.lcHide || hid;
     var chip = function (icon, v, name, region) {
       return v === 'in' ? '<span class="net y">' + icon + esc(name || NW_REGION[region]) + '</span>'
         : '<span class="net">' + icon + ({ out: '還沒加入', denied: '沒有允許定位', vague: '不夠準，請再讀取' }[v] || '查不到') + '</span>';
@@ -960,19 +1021,12 @@
       }).join('') + '</div>' +
       (r.seen.length ? '<div class="card"><p class="nw-h">沒認出的網路</p>' + r.seen.map(function (x) {
         return '<div class="nw-row"><div class="grow">' + md(x.at.slice(0, 10)) + ' ' + esc(x.at.slice(11, 16)) + '<small>' + esc(x.who.join('、')) + '</small></div><button type="button" class="btn small" data-ns="' + esc(x.id) + '">加入</button></div>';
-      }).join('') + '</div>' : '') +
-      '<div class="card"><p class="nw-h">顯示圖示的人</p>' + ATT.NET.regions.map(function (g) {
-        var ps = inG(r.people, g);
-        return ps.length ? '<p class="lc-g">' + NW_REGION[g] + '</p><div class="lc-who">' + ps.map(function (p) {
-          var on = hide.indexOf(p.id) < 0;
-          return '<button type="button" data-lw="' + esc(p.id) + '" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '">' + esc(p.en) + '</button>';
-        }).join('') + '</div>' : '';
-      }).join('') + '<div class="btn-row sub-row"><button type="button" class="btn" id="lcSave" hidden>儲存</button></div></div>';
-    // 改了設定，「目前」要重新讀取才準，先收起來；只有開關和人名不影響
+      }).join('') + '</div>' : '');
+    // 改了設定，「目前」要重新讀取才準，先收起來；只有開關不影響
     var act = async function (action, data, ok) {
       var n = await BM.run(function () { return BM.api(action, Object.assign({ token: token() }, data)); });
       BM.toast(ok);
-      if (action === 'attLocOn' || action === 'attLocWho') ['cur', 'curName', 'curRegion', 'net', 'netName', 'netRegion'].forEach(function (k) { n[k] = r[k]; });
+      if (action === 'attLocOn') ['cur', 'curName', 'curRegion', 'net', 'netName', 'netRegion'].forEach(function (k) { n[k] = r[k]; });
       if (el.isConnected) drawLoc(el, n);
     };
     // 讀取、加入都用當下的位置和網路（不用上次讀到的，免得人已經到別的地方）
@@ -1022,18 +1076,6 @@
         $('#nsOk', m.el).onclick = async function () { await act('attNetAdd', { seen: b.dataset.ns, region: S.nwRegion, name: $('#nsName', m.el).value }, '已加入'); m.close(); };
       };
     });
-    // 點名字先記在畫面上，按「儲存」才送出
-    var save = $('#lcSave', el), same = function () { return hide.slice().sort().join() === hid.slice().sort().join(); };
-    save.hidden = same();
-    $$('[data-lw]', el).forEach(function (b) {
-      b.onclick = function () {
-        var id = b.dataset.lw, on = hide.indexOf(id) >= 0;
-        hide = S.lcHide = on ? hide.filter(function (x) { return x !== id; }) : hide.concat(id);
-        b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
-        save.hidden = same();
-      };
-    });
-    save.onclick = async function () { var h = hide; await act('attLocWho', { hide: h }, '已儲存'); };
   }
   // 假別額度：依人員（一個人的所有假）或依假別（一種假的所有人）
   function renderQuota(el) {
@@ -1043,10 +1085,12 @@
     return S.qMode === 'type' ? renderQuotaByType($('#qBody', el)) : renderQuotaByPerson($('#qBody', el));
   }
   var hrsOf = function (min) { return min ? String(Math.round(min / 6) / 10) : ''; };
+  // 額度的寫法和特休試算一樣：16.9 天（135.2 hr）
+  function daysHr(m) { return m ? Math.round(m / 4.8) / 100 + ' 天（' + Math.round(m / 0.6) / 100 + ' hr）' : '0'; }
   function quotaText(x) {
-    if (x.key === 'funeral') return '依親屬 8／6／3 天';
+    if (x.key === 'funeral') return '依親屬 8／6／3 天\n（64／48／24 hr）';
     if (x.total === null) return '—';
-    return (x.unit === 'month' ? '每月 ' : '') + ATT.fmtDays(x.total) + (x.key === 'family' ? '（併入事假）' : '') + (x.unit === 'event' ? '（每次）' : '');
+    return (x.unit === 'month' ? '每月 ' : x.unit === 'event' ? '每次 ' : '') + daysHr(x.total) + (x.key === 'family' ? '\n併入事假' : '');
   }
   // 手動調整：先改畫面上的額度和剩餘（實際數字等後端回來再更新）
   function bumpAdj(b, min) {
@@ -1082,9 +1126,9 @@
         var p = o.p, x = o.x;
         if (!x) return '<tr class="na"><td>' + esc(p.staff) + '</td><td>' + esc((p.hireDate || '').replace(/-/g, '/')) + '</td><td colspan="4">—</td></tr>';
         var input = '<input class="input q-in" type="number" step="0.5" data-sid="' + esc(p.staffId) + '" data-old="' + hrsOf(x.adjust) + '" value="' + hrsOf(x.adjust) + '">';
-        if (x.closed) return '<tr class="na"><td>' + esc(p.staff) + '</td><td>' + esc((p.hireDate || '').replace(/-/g, '/')) + '</td><td colspan="3">第一次申請時開啟（' + ATT.fmtDays(x.legal * 480) + '）</td><td>' + input + '</td></tr>';
-        return '<tr><td>' + esc(p.staff) + '</td><td>' + esc((p.hireDate || '').replace(/-/g, '/')) + '</td><td>' + esc(quotaText(x)) + '</td><td>' + (x.unit === 'month' ? '本月 ' : '') + esc(ATT.fmtDays(x.used)) + '</td>' +
-          '<td><b>' + (x.remaining === null ? '—' : esc(ATT.fmtDays(x.remaining))) + '</b></td><td>' + input + '</td></tr>';
+        if (x.closed) return '<tr class="na"><td>' + esc(p.staff) + '</td><td>' + esc((p.hireDate || '').replace(/-/g, '/')) + '</td><td colspan="3">第一次申請時開啟 ' + daysHr(x.legal * 480) + '</td><td>' + input + '</td></tr>';
+        return '<tr><td>' + esc(p.staff) + '</td><td>' + esc((p.hireDate || '').replace(/-/g, '/')) + '</td><td>' + esc(quotaText(x)) + '</td><td>' + (x.unit === 'month' ? '本月 ' : '') + esc(daysHr(x.used)) + '</td>' +
+          '<td><b>' + (x.remaining === null ? '—' : esc(daysHr(x.remaining))) + '</b></td><td>' + input + '</td></tr>';
       }).join('') + '</tbody></table></div><div class="btn-row" style="justify-content:flex-end"><button class="btn" id="qtSave">儲存</button></div>';
     $('#qtType', el).onchange = function () { S.qType = this.value; renderQuotaByType(el); };
     $('#qtYear', el).onchange = function () { S.qYear = this.value; renderQuotaByType(el); };
@@ -1131,15 +1175,15 @@
     $('#qInfo', el).textContent = [r.hireDate ? '到職 ' + r.hireDate.replace(/-/g, '/') : '', r.gender === 'F' ? '女' : r.gender === 'M' ? '男' : '', r.aboriginal ? '原住民' : ''].filter(Boolean).join('・');
     var hrs = function (min) { return min ? String(Math.round(min / 6) / 10) : ''; };
     var quota = function (x) {
-      if (x.key === 'funeral') return '依親屬 8／6／3 天';
+      if (x.key === 'funeral') return '依親屬 8／6／3 天\n（64／48／24 hr）';
       if (x.total === null) return '—';
-      return (x.unit === 'month' ? '每月 ' : '') + ATT.fmtDays(x.total) + (x.key === 'family' ? '（併入事假）' : '') + (x.unit === 'event' ? '（每次）' : '');
+      return (x.unit === 'month' ? '每月 ' : x.unit === 'event' ? '每次 ' : '') + daysHr(x.total) + (x.key === 'family' ? '\n併入事假' : '');
     };
     $('#qTable', el).innerHTML = '<div class="card" style="padding:0;overflow:auto"><table class="grid q-t"><thead><tr><th>假別</th><th>額度</th><th>已用</th><th>剩餘</th><th>手動調整（小時）</th></tr></thead><tbody>' +
       r.balances.map(function (x) {
-        if (x.closed) return '<tr class="na"><td>' + esc(x.name) + '</td><td colspan="3">第一次申請時開啟（' + ATT.fmtDays(x.legal * 480) + '）</td><td><input class="input q-in" type="number" step="0.5" data-adj="' + x.key + '"></td></tr>';
-        return '<tr><td>' + esc(x.name) + '</td><td>' + esc(quota(x)) + '</td><td>' + (x.unit === 'month' ? '本月 ' : '') + esc(ATT.fmtDays(x.used)) + '</td>' +
-          '<td><b>' + (x.remaining === null ? '—' : esc(ATT.fmtDays(x.remaining))) + '</b></td>' +
+        if (x.closed) return '<tr class="na"><td>' + esc(x.name) + '</td><td colspan="3">第一次申請時開啟 ' + daysHr(x.legal * 480) + '</td><td><input class="input q-in" type="number" step="0.5" data-adj="' + x.key + '"></td></tr>';
+        return '<tr><td>' + esc(x.name) + '</td><td>' + esc(quota(x)) + '</td><td>' + (x.unit === 'month' ? '本月 ' : '') + esc(daysHr(x.used)) + '</td>' +
+          '<td><b>' + (x.remaining === null ? '—' : esc(daysHr(x.remaining))) + '</b></td>' +
           '<td>' + (x.key === 'funeral' || x.key === 'injury' || x.key === 'official' ? '' : '<input class="input q-in" type="number" step="0.5" data-adj="' + x.key + '" value="' + hrs(x.adjust) + '">') + '</td></tr>';
       }).join('') + '</tbody></table></div><div class="btn-row" style="justify-content:flex-end"><button class="btn" id="qSave">儲存</button></div>';
     $('#qSave', el).onclick = function () {
@@ -1240,7 +1284,7 @@
 
   BM.modules = BM.modules || {};
   BM.modules.attendance = {
-    mount: mount, init: function (me) { S.me = me; }, tick: tick, todayCard: todayCard, punchButton: punchButton,
+    mount: mount, init: function (me) { S.me = me; }, tick: tick, todayCard: todayCard, officeDef: officeDef, punchButton: punchButton,
     doPunch: doPunch, bindPunch: bindPunch, reqCard: reqCard, historyHtml: historyHtml, openReqById: openReqById, openReq: openReq,
     // 預先載入：本月出勤明細、我的申請、假別餘額（登入後閒置時，由 shell.js 呼叫）
     warm: function (me) {

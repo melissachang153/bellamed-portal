@@ -456,8 +456,8 @@ var BM = (function () {
   }
 
   // ---- 版本與問題回報 ----
-  var VERSION = '2.34.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
-  var UPDATED = '2026/12/30';
+  var VERSION = '2.35.0'; // 與後端 gas/Code.gs 的 BACKEND_VERSION 一律相同
+  var UPDATED = '2026/12/31';
 
   function footer(pageName, whoFn) {
     var f = document.createElement('footer');
@@ -472,16 +472,16 @@ var BM = (function () {
         '<label class="f" for="rpType">問題類型</label><select class="input" id="rpType">' +
         ['畫面問題', '數據問題', '優化建議', '其他'].map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select>' +
         '<label class="f" for="rpMsg">內容</label><textarea class="input" id="rpMsg" maxlength="1000"></textarea>' +
-        '<label class="f">附件</label><div class="att-files" id="rpFile"><label class="file-add">＋ 截圖或照片<input type="file" id="rpPick" accept="image/*" hidden></label></div>' +
+        '<label class="f">附件</label><div class="att-files" id="rpFile"><label class="file-add">＋ 截圖或照片<input type="file" id="rpPick" accept="' + UploadCore.accept('feedback') + '" hidden></label></div>' +
         '<div class="btn-row"><button class="btn block" id="rpSend">送出</button></div>');
       var shot = null;
-      m.el.querySelector('#rpPick').onchange = function () {
+      m.el.querySelector('#rpPick').onchange = async function () {
         var file = this.files[0];
         if (!file) return;
-        if (file.size > 8 * 1024 * 1024) return toast('截圖太大（上限 8 MB）', true);
+        try { await checkFile(file, 'feedback'); } catch (e) { this.value = ''; return; }
         var r = new FileReader();
         r.onload = function () {
-          shot = { name: file.name, mime: file.type, base64: String(r.result).split(',')[1] };
+          shot = { name: file.name, mime: mimeOf(file), base64: String(r.result).split(',')[1] };
           m.el.querySelector('#rpFile').innerHTML = '<span class="file-chip"><button type="button" class="fc-name" id="rpPv">' + esc(file.name) + '</button><button type="button" id="rpRm" aria-label="移除">×</button></span>';
           m.el.querySelector('#rpPv').onclick = function () { previewFile(file); };
           m.el.querySelector('#rpRm').onclick = function () { shot = null; m.el.querySelector('#rpFile').innerHTML = '<span class="small muted">已移除</span>'; };
@@ -576,7 +576,20 @@ var BM = (function () {
 
   // ---------------- 附件（休假申請、公告、申請與通報共用） ----------------
   // 點附件都開全畫面閱讀（見下面 showFile），看完再決定要不要下載
-  var FILE_ACCEPT = 'image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx';
+  // 選檔時先檢查一次（規則在 upload-core.js，後端會再檢查）：不行就跳出原因並丟出 e.shown；place 是哪個上傳口
+  async function checkFile(file, place) {
+    var r = UploadCore.pre(place, file.name, file.size);
+    if (r.ok) {
+      var buf;
+      try { buf = await (UploadCore.headOnly(r.ext) ? file.slice(0, 4096) : file).arrayBuffer(); }
+      catch (e) { r = { ok: false, msg: '檔案讀不出來，請重新選一次' }; }
+      if (buf) r = UploadCore.check(place, file.name, file.size, new Uint8Array(buf));
+    }
+    if (r.ok) return r;
+    toast(r.msg, true);
+    var err = new Error(r.msg); err.shown = true; throw err;
+  }
+  var FILE_ACCEPT = UploadCore.accept('att');
   var EXT_MIME = {
     pdf: 'application/pdf', doc: 'application/msword', xls: 'application/vnd.ms-excel',
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -959,7 +972,7 @@ var BM = (function () {
 
   return {
     timeInput: timeInput, useWheel: useWheel,
-    steps: steps, FILE_ACCEPT: FILE_ACCEPT, mimeOf: mimeOf, fileKind: fileKind, fileThumb: fileThumb, openFile: openFile, previewFile: previewFile, viewer: viewer, split: split, ibtn: ibtn, txtDecode: txtDecode, keepLocal: keepLocal, fileChip: fileChip, bindChips: bindChips, b64Blob: b64Blob,
+    steps: steps, FILE_ACCEPT: FILE_ACCEPT, checkFile: checkFile, mimeOf: mimeOf, fileKind: fileKind, fileThumb: fileThumb, openFile: openFile, previewFile: previewFile, viewer: viewer, split: split, ibtn: ibtn, txtDecode: txtDecode, keepLocal: keepLocal, fileChip: fileChip, bindChips: bindChips, b64Blob: b64Blob,
     healthNext: healthNext, fmtPhone: fmtPhone, readStack: readStack,
     fileGet: fileGet, fileSrc: fileSrc, memCache: memSet, memCached: memGet, warm: warm, refresh: refresh,
     save: save, savingNow: function () { return saving > 0; }, quietApply: quietApply, skel: skel, tabs: tabs, userBusy: userBusy,

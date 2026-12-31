@@ -184,7 +184,7 @@
       $$('[data-rm]', el).forEach(function (x) { x.onclick = function () { files.splice(+x.dataset.rm, 1); drawFiles(); }; });
       $('#nePick', el) && ($('#nePick', el).onchange = async function () {
         var list = Array.prototype.slice.call(this.files, 0, 10 - files.length);
-        for (var i = 0; i < list.length; i++) files.push(BM.keepLocal(await upload(list[i]), list[i]));
+        for (var i = 0; i < list.length; i++) { try { files.push(BM.keepLocal(await upload(list[i]), list[i])); } catch (e) { } } // 原因已經跳出來；其他檔案照傳
         drawFiles();
       });
     };
@@ -226,9 +226,9 @@
     // 已發布的公告按「儲存」：只改內容；如果還沒推播又勾了推播，就照設定推播
     $('#neOk', el).onclick = function () { save(n.status === 'published' ? !!(($('#neL', el) && $('#neL', el).checked) || ($('#neM', el) && $('#neM', el).checked)) : true); };
   }
-  function upload(file, action) {
+  async function upload(file, action) {
+    await BM.checkFile(file, action === 'ruleUpload' ? 'rule' : 'news');
     return new Promise(function (resolve, reject) {
-      if (file.size > 15 * 1024 * 1024) { BM.toast('檔案太大（上限 15 MB）', true); return reject(new Error('too big')); }
       var r = new FileReader();
       r.onload = function () { api(action || 'newsUpload', { name: file.name, mimeType: BM.mimeOf(file), base64: String(r.result).split(',')[1] }).then(resolve, reject); };
       r.onerror = reject;
@@ -404,7 +404,7 @@
       $$('[data-rm]', el).forEach(function (x) { x.onclick = function () { files.splice(+x.dataset.rm, 1); drawFiles(); }; });
       if ($('#rePick', el)) $('#rePick', el).onchange = async function () {
         var list = Array.prototype.slice.call(this.files, 0, 10 - files.length);
-        for (var i = 0; i < list.length; i++) files.push(BM.keepLocal(await upload(list[i], 'ruleUpload'), list[i]));
+        for (var i = 0; i < list.length; i++) { try { files.push(BM.keepLocal(await upload(list[i], 'ruleUpload'), list[i])); } catch (e) { } }
         drawFiles();
       };
     };

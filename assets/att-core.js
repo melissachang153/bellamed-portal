@@ -343,21 +343,35 @@ var ATT = (function () {
   // 每一段先取到小數第 2 位、再進位到 0.1 天；一天＝8 小時
   function annualMinutes(hireDate, year) { return Math.round(annualDays(hireDate, Number(year)) * DAY); }
   function up1(x) { return Math.ceil(Math.floor(x * 100 + 1e-6) / 10 - 1e-9) / 10; }
-  function annualDays(hireDate, year) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(hireDate || '')) return 0;
+  function annualDays(hireDate, year) { return annualPlan(hireDate, year).reduce(function (t, x) { return up1(t + x.days); }, 0); }
+  // 曆年制每一段：{ n: 滿幾年（0＝滿半年）, from, to, days }
+  function annualPlan(hireDate, year) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(hireDate || '')) return [];
+    var hired = hireDate;
     if (hireDate.slice(5) === '02-29') hireDate = hireDate.slice(0, 4) + '-03-01';
     var p = hireDate.split('-').map(Number), n = year - p[0]; // n＝今年到職日滿幾年
-    if (n < 0) return 0;
+    if (n < 0) return [];
+    var day = year + hireDate.slice(4), half = halfOf(hired), first = year + '-01-01', last = year + '-12-31';
     var dim = function (y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
     // 1/1 到到職日之前有幾個月（剩下的天數除以那個月的天數）
     var days = p[2] > 1 ? dim(p[0], p[1]) : p[1] > 1 ? dim(p[0], p[1] - 1) : 31;
     var part = p[1] - 1 + (p[2] - 1) / days;
-    if (n === 0) return part >= 6 ? 0 : up1(3 - up1(3 * part / 6)); // 到職那年：滿半年到年底
-    if (part === 0) return annualTier(n);
+    if (n === 0) return part >= 6 ? [] : [{ n: 0, from: half, to: last, days: up1(3 - up1(3 * part / 6)) }]; // 到職那年：滿半年到年底
+    if (part === 0) return [{ n: n, from: first, to: last, days: annualTier(n) }];
     var prev = n > 1 ? annualTier(n - 1) : 3, next = annualTier(n);
     var a = n > 1 ? up1(prev * part / 12) : part >= 6 ? 3 : up1(3 * part / 6);
-    var b = up1(next - up1(next * part / 12)), sum = up1(a + b);
-    return Math.min(sum, next);
+    var b = up1(next - up1(next * part / 12));
+    if (up1(a + b) > next) b = up1(next - a);
+    return [{ n: n - 1, from: n === 1 && half > first ? half : first, to: addDays(day, -1), days: a }, { n: n, from: day, to: last, days: b }];
+  }
+  // 滿半年那天；那個月沒有那一天（8/31 到職）就是下個月 1 日，和勞動部一樣
+  function halfOf(d) { var h = shiftDate(d, 0, 6); return h.slice(8) === d.slice(8) ? h : h.slice(0, 8) + '01'; }
+  // 週年制，這一年給的特休：{ n, from, to, days }；第二年會有滿半年和滿 1 年兩段
+  function annualYear(hireDate, year) {
+    var n = year - Number(String(hireDate).slice(0, 4)), out = [];
+    if (n === 0 || n === 1) out.push({ n: 0, from: halfOf(hireDate), to: addDays(shiftDate(hireDate, 1, 0), -1), days: 3 });
+    if (n > 0) out.push({ n: n, from: shiftDate(hireDate, n, 0), to: addDays(shiftDate(hireDate, n + 1, 0), -1), days: annualTier(n) });
+    return out;
   }
   // 請假時數：只算工作日的 9:00–18:00，扣掉午休 12:30–13:30
   function leaveMinutes(fromDate, fromTime, toDate, toTime, isWorkday) {
@@ -957,7 +971,7 @@ var ATT = (function () {
       return both.map(function (g, i) { return saveReq(me, i ? '' : id, 'ot', g); }).reduce(function (a, b) { a.also = b; return a; });
     }
 
-    // 這個人能不能用辦公室打卡（地區有開，而且沒有被設成不顯示）
+    // 這個人能不能用辦公室打卡（地區有開就可以）
     function locOn(me) { return !!(env.loc && env.loc.on(me)); }
 
     return {
@@ -1256,18 +1270,18 @@ var ATT = (function () {
   };
 
   // ======================= 辦公室（位置＋公司網路） =======================
-  // st＝{ on, spots: [{ id, region, name, lat, lng, at, last }], hide: [員編] }；on＝{ 北: true, … }，hide＝不顯示地標圖示的人；那一區的位置和網路都加入了才能開（nets＝NET 的 st）
+  // st＝{ on, spots: [{ id, region, name, lat, lng, at, last }] }；on＝{ 北: true, … }，開著的區每個人都有地標（以前存的 hide 不看）；那一區的位置和網路都加入了才能開（nets＝NET 的 st）
   // 打卡時的位置只拿來比對，不存、不記錄；座標也不會送到網頁
   var LOC = {
     range: 200, vague: 300, max: 20, // 公尺：離辦公室多近算在；手機回報的誤差超過多少就不採用
     fix: function (st, nets) {
       st = st || {};
-      var o = { on: {}, spots: st.spots || [], hide: st.hide || [] };
+      var o = { on: {}, spots: st.spots || [] };
       NET.regions.forEach(function (g) { if (st.on && st.on[g] === true && LOC.has(o, g) && NET.has(nets, g)) o.on[g] = true; });
       return o;
     },
     has: function (st, region) { return st.spots.some(function (x) { return x.region === region; }); },
-    shown: function (st, me) { return st.on[me.region] === true && st.hide.indexOf(me.id) < 0; },
+    shown: function (st, me) { return st.on[me.region] === true; },
     turn: function (st, nets, region, on) {
       if (NET.regions.indexOf(region) < 0) throw new Error('請選擇地點');
       if (on && !(LOC.has(st, region) && NET.has(nets, region))) throw new Error('請先加入' + region + '區的' + (LOC.has(st, region) ? '網路' : '位置'));
@@ -1320,8 +1334,7 @@ var ATT = (function () {
         net: !p ? '' : !code ? 'unknown' : n && !miss ? 'in' : 'out', netRegion: n ? n.region : '', netName: n && n.name || '',
         spots: st.spots.map(row), nets: nets.nets.map(row),
         seen: nets.seen.map(function (y) { return { id: y.id, at: y.at.slice(0, 16), who: y.who.map(en).filter(Boolean) }; }),
-        people: people.filter(function (y) { return y.active !== false; }).map(function (y) { return { id: y.id, en: y.en, region: y.region, on: st.hide.indexOf(y.id) < 0 }; })
-          .sort(function (a, c) { return NET.regions.indexOf(a.region) - NET.regions.indexOf(c.region) || a.en.localeCompare(c.en); }) };
+        people: [] }; // 以前選人用的，還沒重新整理的舊網頁要有這一欄才不會壞
     }
   };
 
@@ -1329,7 +1342,7 @@ var ATT = (function () {
     RULE: RULE, FLOWS: FLOWS, KIND_LABEL: KIND_LABEL, TYPE_LABEL: TYPE_LABEL, STAGE_LABEL: STAGE_LABEL, LEAVE_TYPES: LEAVE_TYPES, FUNERAL: FUNERAL,
     toMin: toMin, fmtMin: fmtMin, fmtDur: fmtDur, fmtDays: fmtDays, addDays: addDays, weekday: weekday, monthDays: monthDays,
     segNo: segNo, segName: segName, segsOf: segsOf, rangesOf: rangesOf, lunchOf: lunchOf, otFree: otFree, otFit: otFit, fmtHr: fmtHr,
-    expectedOut: expectedOut, dayInfo: dayInfo, buildDay: buildDay, effective: effective, annualMinutes: annualMinutes, leaveMinutes: leaveMinutes, eventWindow: eventWindowOf,
+    expectedOut: expectedOut, dayInfo: dayInfo, buildDay: buildDay, effective: effective, annualMinutes: annualMinutes, annualDays: annualDays, annualPlan: annualPlan, annualYear: annualYear, leaveMinutes: leaveMinutes, eventWindow: eventWindowOf,
     service: service
   };
 })();
