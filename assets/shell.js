@@ -250,7 +250,15 @@
     logout: '<path d="M14 4.5H7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h7M10.5 12H20M16.5 8.5 20 12l-3.5 3.5"/>',
     contacts: '<rect x="5" y="3.5" width="14" height="17" rx="2.5"/><circle cx="12" cy="10" r="2.6"/><path d="M8 16.5a4 4 0 0 1 8 0M3 8h2M3 12h2M3 16h2"/>',
     alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.3"/>',
-    other: '<rect x="5" y="5" width="14" height="14" rx="3"/>'
+    other: '<rect x="5" y="5" width="14" height="14" rx="3"/>',
+    // 手機版用的
+    cal: '<rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5V7M15.5 3.5V7"/>',
+    m_events: '<rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5V7M15.5 3.5V7M12 12.3v5M9.5 14.8h5"/>',
+    m_repair: '<path transform="translate(12 12) scale(1.2) translate(-11.2 -12.3)" d="M14.7 6.3a4 4 0 0 0-5.2 5.2L4.5 16.5a1.8 1.8 0 0 0 2.5 2.5l5-5a4 4 0 0 0 5.2-5.2l-2.400 2.400-2.300-.5-.5-2.300z"/>',
+    m_news: '<path d="M8.5 9H6a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h2.5l8.5 4V5z"/><path d="m8.5 15 1.2 4.5h1.9M20 10.5v3"/>',
+    m_rules: '<path d="M12 6.700C10 5.200 7 4.700 4 5.100v13.300c3-.4 6 .1 8 1.600 2-1.500 5-2 8-1.600V5.100c-3-.4-6 .1-8 1.600zM12 6.700V20"/>',
+    m_contacts: '<circle cx="9" cy="8.5" r="3.3"/><path d="M3 19.5a6 6 0 0 1 12 0M15.5 5.5a3.2 3.2 0 0 1 0 6M17.5 14a6 6 0 0 1 3.5 5.5"/>',
+    m_settings: '<path d="M4 7.5h9M18.5 7.5H20M4 16.5h1.5M11 16.5h9"/><circle cx="15.8" cy="7.5" r="2.6"/><circle cx="8.2" cy="16.5" r="2.6"/>'
   };
   function icon(key) {
     return '<svg class="nic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -406,6 +414,92 @@
   }
 
 
+  // ---------------- 手機版外框：首頁左右兩頁（首頁｜全部功能），內頁左上角「返回」；沒有底部列 ----------------
+  var trail = [], tilesOn = false; // trail：走過的頁，返回用；tilesOn：停在「全部功能」那一頁
+  var backBtn = document.createElement('button');
+  backBtn.type = 'button'; backBtn.className = 'back-btn';
+  backBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg>返回';
+  $('.app-head').insertBefore(backBtn, $('.app-head .brand'));
+  backBtn.onclick = function () { BM.go(trail.length > 1 ? trail[trail.length - 2] : parentOf(currentRoute())); };
+  // 直接打開的內頁（點通知進來）沒有上一頁：回到它的上一層
+  function parentOf(r) {
+    var p = r.split('/'), subs = subsOf(p[0]), s = subs.filter(function (x) { return x[0] === p[1]; })[0], up = s && upOf(subs, s);
+    if (p[0] === 'news') return 'home'; // 單則公告是視窗，底下就是公告清單
+    return up && up !== s ? p[0] + '/' + up[0] : p.length > 1 && !s && moduleOf(p[0]) ? p[0] : 'home';
+  }
+  function track(r) {
+    var n = trail.length, back = trail[n - 2] === r;
+    if (trail[n - 1] !== r) {
+      if (back) trail.pop(); else trail.push(r);
+      if (r === 'home') { if (!back) tilesOn = false; trail = ['home']; }
+      if (trail.length > 30) trail.shift();
+    }
+    document.body.dataset.route = r.split('/')[0];
+  }
+  // 首頁的兩頁：第一次建好，之後只更新第一頁的內容（停在哪一頁、捲到哪裡都不變）
+  function homePages(box) {
+    var pg = $('.hp-pager', box);
+    if (!pg) {
+      box.innerHTML = '<div class="hp-pager"><section class="hp-pg"></section><section class="hp-pg" aria-label="全部功能"></section></div>' +
+        '<div class="hp-dots"><button type="button" aria-label="首頁"></button><button type="button" aria-label="全部功能"></button></div>';
+      pg = $('.hp-pager', box);
+      var t = 0;
+      pg.addEventListener('scroll', function () {
+        var on = pg.scrollLeft > pg.clientWidth / 2;
+        if (on !== tilesOn) { tilesOn = on; paintDots(); }
+        clearTimeout(t); t = setTimeout(settle, 150);
+      }, { passive: true });
+      $$('.hp-dots button', box).forEach(function (b, i) { b.onclick = function () { toTiles(!!i, true); }; });
+      toTiles(tilesOn);
+      settle();
+    }
+    $('.hp-pg + .hp-pg', pg).innerHTML = tilesHtml();
+    return $('.hp-pg', pg);
+  }
+  function toTiles(on, smooth) {
+    var pg = $('.hp-pager');
+    if (!pg) return;
+    pg.scrollTo({ left: on ? pg.clientWidth : 0, behavior: smooth ? 'smooth' : 'auto' });
+    if (!smooth) tilesOn = on;
+    paintDots();
+  }
+  function paintDots() { $$('.hp-dots button').forEach(function (b, i) { b.classList.toggle('on', i === +tilesOn); }); }
+  // 停下來後：看不到的那一頁不能用鍵盤點到；捲動位置回到最上面
+  var settled = null;
+  function settle() {
+    $$('.hp-pg').forEach(function (p, i) { p.inert = i !== +tilesOn; });
+    if (settled !== null && settled !== tilesOn) window.scrollTo({ top: 0, behavior: 'smooth' });
+    settled = tilesOn;
+  }
+  // 全部功能：有子選單的是大磚（子選單直接列在磚上），其他是小磚；排到比較短的那一欄
+  function tilesHtml() {
+    var big = [], small = [], h = P.home || {}, N = BM.modules.news;
+    var cnt = { attendance: (h.todos || []).filter(function (x) { return x.kind === 'abnormal' || x.kind === 'rejected'; }).length };
+    (h.news || []).forEach(function (n) { if (newsUnread(n, N)) { var k = n.kind === 'rule' ? 'rules' : 'news'; cnt[k] = (cnt[k] || 0) + 1; } });
+    var ic = function (k) { return icon(ICON_PATHS['m_' + k] ? 'm_' + k : k); };
+    var head = function (k, name, to) { return '<a class="mt-h" href="#/' + to + '">' + ic(k) + '<b>' + esc(name) + '</b>' + (cnt[k] ? '<i>' + cnt[k] + '</i>' : '') + '</a>'; };
+    var add = function (k, name, ready) {
+      var subs = ready ? subsOf(k).filter(function (s) { return !s[2]; }) : [];
+      if (!subs.length) return small.push([76, '<div class="mt' + (ready ? '' : ' off') + '">' + head(k, name, k) + (ready ? '' : '<small>即將推出</small>') + '</div>']);
+      big.push([54 + subs.length * 41, '<div class="mt big">' + head(k, name, k + '/' + subs[0][0]) + subs.map(function (s) { return '<a class="mt-s" href="#/' + k + '/' + s[0] + '">' + esc(s[1]) + '<span class="go"></span></a>'; }).join('') + '</div>']);
+    };
+    var l = [];
+    P.menu.forEach(function (g) { l = l.concat(g.items.filter(shown)); });
+    l.sort(function (a, b) { return (b.key === 'attendance') - (a.key === 'attendance'); }); // 出勤最常用，放第一塊
+    l.forEach(function (it) { add(it.key, modName(it), it.ready); });
+    add('me', '我的', true);
+    if (isAdmin()) add('settings', '後台設定', true);
+    var col = [[0, ''], [0, '']];
+    big.concat(small).forEach(function (x) { var c = col[0][0] <= col[1][0] ? col[0] : col[1]; c[0] += x[0] + 12; c[1] += x[1]; });
+    return '<div class="hello"><h2>全部功能</h2></div><div class="mts"><div>' + col[0][1] + '</div><div>' + col[1][1] + '</div></div>';
+  }
+  // 後端記的未讀，再扣掉這台裝置剛看過的（不用等重新整理）
+  function newsUnread(n, N) { return (n.unread !== undefined ? !!n.unread : n.kind === 'news') && !(N && N.isRead(n.id, n.kind === 'rule' ? 'rule' : 'news')); }
+  $('.app-head .brand').addEventListener('click', function () { if (mobile.matches && currentRoute() === 'home') toTiles(false, true); });
+  window.addEventListener('resize', function () { if ($('.hp-pager')) toTiles(tilesOn); });
+  // 平板轉向、視窗拉寬拉窄：首頁類的頁面換成另一種版面（填到一半的表單不動）
+  mobile.addEventListener('change', function () { if (P && /^(home|pending|todo|review|me|attendance\/detail)$/.test(currentRoute())) { $('#content').innerHTML = ''; route(); } });
+
   // ---------------- 網址切換 ----------------
   function currentRoute() { return (location.hash || '').replace(/^#\/?/, '') || 'home'; }
   function moduleOf(key) {
@@ -420,6 +514,7 @@
     var box = $('#content');
     closeNotices();
     if (parts[0] === 'n') return goNotice(parts[1], parts.slice(2).join('/')); // 點手機通知進來
+    track(r);
     // 換頁時關掉上一頁開著的視窗（不然會蓋在新頁面上）
     Array.prototype.forEach.call(document.querySelectorAll('.modal-wrap'), function (w) { w.remove(); });
     document.body.classList.remove('noscroll');
@@ -558,35 +653,35 @@
     }, false]);
     return t;
   }
-  // 手機首頁「待處理」：待辦、待我審核、我的申請合併成一張清單，前面用小標籤分；每種最多 3 筆，其他按「全部」（電腦版仍用上面的書籤）
-  var TODO_TAG = { abnormal: ['異常', 'bad'], rejected: ['退件', 'bad'], 'case': ['簽核', ''], repair: ['報修', ''], event: ['活動', ''] };
-  // 排序：類型（預設）／期限（日期早的在前，沒有期限的排後面；自己的申請一律最下面）。這台裝置記住上次選的
-  var SORT_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14M4.5 15.5 8 19l3.5-3.5M16 19V5M12.5 8.5 16 5l3.5 3.5"/></svg>';
-  function byDue() { return BM.store('pendSort') === 'due'; }
-  function sortBtn() { return '<button type="button" class="pend-sort" data-sort aria-label="排序方式：' + (byDue() ? '期限' : '類型') + '">' + SORT_ICON + (byDue() ? '期限' : '類型') + '</button>'; }
-  function dueOf(x) { return x.due || x.date || ''; }
-  function dueRows(t, max) {
-    var l = [];
-    t.forEach(function (x) { if (x[5]) x[2].forEach(function (y, i) { l.push([x[0], y, i, dueOf(y) || '9999', l.length]); }); });
-    l.sort(function (a, b) { return a[3] < b[3] ? -1 : a[3] > b[3] ? 1 : a[4] - b[4]; });
-    return l.slice(0, max || l.length).map(function (r) { return pendRow(r[0], r[1], r[2], true); }).join('');
+  // ---- 手機版「待處理」：待辦｜待我審核｜我的申請 三個分頁，一筆一列「日期 事件 人名」 ----
+  // 圖示只有四種：月曆（請假、活動）、時鐘（加班、補登、出勤異常＝紅色）、文件（簽核）、扳手（報修）
+  function rowIcon(x) {
+    var bad = x.kind === 'abnormal' || x.kind === 'rejected';
+    var k = x.kind === 'case' ? 'apply' : x.kind === 'repair' ? 'm_repair' : x.kind === 'event' || x.type === 'leave' ? 'cal' : 'attendance';
+    return '<i class="ri' + (bad ? ' bad' : '') + '">' + icon(k) + '</i>';
   }
-  function pendRow(k, x, i, due) {
-    var dt = due ? dueOf(x) : '';
-    var t = k === 'todo' ? TODO_TAG[x.kind] || ['待辦', ''] : k === 'rev' ? ['審核', ''] : ['申請', 'gray'];
-    return '<a href="#" class="hl-row" data-' + k + '="' + (k === 'mine' ? esc(x.id) : i) + '"><span class="tag ' + t[1] + '">' + t[0] + '</span><span class="grow">' + esc(x.title) + '</span>' +
-      (k === 'mine' ? chip(x) : '') + (dt ? '<span class="due">' + esc(+dt.slice(5, 7) + '/' + +dt.slice(8, 10)) + '</span>' : '') + '<span class="go">›</span></a>';
+  // 日期早的在前，沒有日期的排後面。i＝原本清單的第幾筆（點了要用）
+  function byDate(l) {
+    var d = function (x) { return x.due || x.date || '9999'; };
+    return l.map(function (x, i) { return [x, i]; }).sort(function (a, b) { return d(a[0]).localeCompare(d(b[0])) || a[1] - b[1]; });
   }
-  function pendList(h) {
-    var t = pendTabs(h), n = 0, rows = '';
-    t.forEach(function (x) {
-      if (x[5]) n += x[2].length;
-      if (x[5] && byDue()) return;
-      rows += x[2].slice(0, 3).map(function (y, i) { return pendRow(x[0], y, i); }).join('');
-    });
-    if (byDue()) rows = dueRows(t, 6) + rows;
-    return rows ? '<div class="card home-card home-list home-one"><div class="hc-title">' + icon('review') + '待處理' + (n ? '<span class="cnt">' + n + '</span>' : '') +
-      (n > 1 ? sortBtn() : '') + '<a class="small hc-all" href="#/pending">全部 ›</a></div>' + rows + '</div>' : '';
+  function pendRow(k, x, i) {
+    var dt = x.kind === 'case' && x.due ? x.due.slice(5).replace('-', '/') + ' ' : ''; // 申訴案件的處理期限
+    return '<a href="#" class="hl-row" data-' + k + '="' + (k === 'mine' ? esc(x.id) : i) + '">' + rowIcon(x) + '<span class="grow">' + esc(dt + (x.short || x.title.replace('：', ' '))) + '</span>' +
+      (k === 'mine' ? '<span class="due">' + (ST[x.status] || [x.status])[0] + '</span>' : '') + '<span class="go">›</span></a>';
+  }
+  function pendPhone(h, all) {
+    var t = pendTabs(h), cur = t.filter(function (x) { return x[0] === homeTab; })[0] || t.filter(function (x) { return x[2].length; })[0] || t[0];
+    var more = all && cur[0] !== 'todo' ? '<a class="m-more" href="' + cur[3] + '">' + (cur[0] === 'rev' ? '審核紀錄' : '所有申請') + '</a>' : '';
+    return '<div class="m-pend"><div class="bk-bar"><div class="bk-tabs">' + t.map(function (x) {
+      return '<button type="button" data-hp="' + x[0] + '" class="' + (x === cur ? 'on' : '') + '">' + x[1] + (x[5] && x[2].length ? '<span class="hp-n">' + x[2].length + '</span>' : '') + '</button>';
+    }).join('') + '</div>' + (all ? '' : '<a class="m-all" href="#/pending">全部</a>') + '</div>' +
+      '<div class="card">' + (cur[2].length ? byDate(cur[2]).slice(0, all ? 99 : 5).map(function (r) { return pendRow(cur[0], r[0], r[1]); }).join('') : '<div class="hl-empty">—</div>') + '</div>' + more + '</div>';
+  }
+  function bindPendPhone(box, h, all) {
+    var p = $('.m-pend', box);
+    bindPendRows(p, h);
+    $$('[data-hp]', p).forEach(function (b) { b.onclick = function () { homeTab = b.dataset.hp; p.outerHTML = pendPhone(h, all); bindPendPhone(box, h, all); }; });
   }
   function pendCard(h) {
     var t = pendTabs(h);
@@ -612,10 +707,16 @@
     var hr = new Date().getHours();
     var hi = hr < 11 ? '早安' : hr < 18 ? '午安' : '晚安';
     var A = BM.modules.attendance;
-    var html = '<div class="hello"><h2>' + hi + '，' + esc(me.name) + '</h2></div><div class="home-grid">';
+    var ph = mobile.matches, now = new Date();
+    var html = '<div class="hello">' + (ph ? '<p>' + (now.getMonth() + 1) + '月' + now.getDate() + '日 星期' + '日一二三四五六'.charAt(now.getDay()) + '</p>' : '') + '<h2>' + hi + '，' + esc(me.name) + '</h2></div><div class="home-grid">';
     if (moduleOf('attendance') && h.att && A) html += '<div class="card home-card home-att">' + A.todayCard(h.att) + '</div>';
-    html += pendCard(h) + pendList(h);
-    if (moduleOf('news') && h.news) {
+    html += ph ? pendPhone(h) : pendCard(h);
+    if (ph && moduleOf('news') && h.news) {
+      html += '<div class="m-news"><div class="m-sec"><h3>最新公告</h3><a class="m-all" href="#/news">全部</a></div><div class="card">' + (h.news.length ? h.news.map(function (n) {
+        return '<a class="ann-row' + (newsUnread(n, BM.modules.news) ? ' unread' : '') + '" href="#/' + (n.kind === 'rule' ? 'rules/' : 'news/') + esc(n.id) + '"><i class="ri">' + icon(n.kind === 'rule' ? 'm_rules' : 'm_news') + '</i><span class="grow">' + esc(n.title) + '</span>' +
+          (n.pinned ? '<span class="tag pin">置頂</span>' : '') + '<span class="d">' + esc(n.date.slice(5).replace('-', '/')) + '</span><span class="go">›</span></a>';
+      }).join('') : '<div class="hl-empty">—</div>') + '</div></div>';
+    } else if (moduleOf('news') && h.news) {
       var N = BM.modules.news;
       // 後端記的未讀，再扣掉這台裝置剛看過的（不用等重新整理）
       var isUnread = function (n) { return (n.unread !== undefined ? !!n.unread : n.kind === 'news') && !(N && N.isRead(n.id, n.kind === 'rule' ? 'rule' : 'news')); };
@@ -629,7 +730,7 @@
         }).join('') : '<div class="hl-empty">—</div>') + '</div>';
     }
     html += '</div>';
-    if (h.events) {
+    if (h.events && !ph) {
       // 手機版不顯示（電腦版保留）
       html += '<div class="card home-evs"><div class="he-title">即將舉行的醫學會</div>' + (h.events.length ? h.events.map(function (e) {
         return '<a class="list-item home-ev" href="#/events" data-ev="' + e.id + '"><div class="grow"><b>' + esc(e.name) + '</b>' +
@@ -637,10 +738,11 @@
           (e.mine ? '<span class="badge">已報名</span>' : '') + '</a>';
       }).join('') : '<div class="hl-empty">—</div>') + '</div>';
     }
+    if (ph) box = homePages(box);
     box.innerHTML = html;
     if ($('.home-att [data-punch]', box)) {
       A.init(me); A.tick();
-      A.bindPunch($('.home-att', box), function (t) { P.home.att = t; BM.cache('portal', P); if (currentRoute() === 'home') renderHome(box); refreshHome(); });
+      A.bindPunch($('.home-att', box), function (t) { P.home.att = t; BM.cache('portal', P); repaintHome(); refreshHome(); });
     }
     if (A) A.init(me);
     var bindRows = function (el) { bindPendRows(el, h); };
@@ -653,13 +755,12 @@
       });
     };
     bindPend();
-    if ($('.home-one', box)) bindRows($('.home-one', box));
+    if (ph) bindPendPhone(box, h);
     $$('[data-ev]', box).forEach(function (a) {
       a.onclick = function () { setTimeout(function () { BM.modules.events.openEvent(a.dataset.ev); }, 400); };
     });
   }
   function bindPendRows(el, h) {
-    $$('[data-sort]', el).forEach(function (b) { b.onclick = function () { BM.store('pendSort', byDue() ? null : 'due'); repaintHome(); }; });
     var A = BM.modules.attendance, todos = h.todos || [], review = h.review || [];
     $$('[data-todo]', el).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); todoAction(todos[+a.dataset.todo]); }; });
     $$('[data-rev]', el).forEach(function (a) {
@@ -692,28 +793,19 @@
 
   // ---------------- 待處理（全部，手機首頁按「全部」進來） ----------------
   function renderPending(box) {
-    var h = P.home || {}, t = pendTabs(h), n = 0;
-    t.forEach(function (x) { if (x[5]) n += x[2].length; });
-    var one = n > 1 && byDue();
-    box.innerHTML = '<div class="page-head pend-head"><h2>待處理</h2>' + (n > 1 ? sortBtn() : '') + '</div>' +
-      (one ? '<div class="card home-list pend-all"><div class="hc-title">' + t.filter(function (x) { return x[5]; }).map(function (x) { return x[1]; }).join('、') + '<span class="cnt">' + n + '</span>' +
-        (isApprover() ? '<a class="small hc-all" href="#/review">審核紀錄 ›</a>' : '') + '</div>' + dueRows(t) + '</div>' : '') + t.map(function (x) {
-      if (one && x[5]) return '';
-      return '<div class="card home-list pend-all"><div class="hc-title">' + x[1] + (x[5] && x[2].length ? '<span class="cnt">' + x[2].length + '</span>' : '') +
-        (x[0] === 'todo' ? '' : '<a class="small hc-all" href="' + x[3] + '">' + (x[0] === 'rev' ? '審核紀錄' : '所有申請') + ' ›</a>') + '</div>' +
-        (x[2].length ? x[2].map(function (y, i) { return pendRow(x[0], y, i); }).join('') : '<div class="hl-empty">—</div>') + '</div>';
-    }).join('');
+    var h = P.home || {};
+    box.innerHTML = '<div class="page-head"><h2>待處理</h2></div>' + pendPhone(h, true);
     if (BM.modules.attendance) BM.modules.attendance.init(P.me);
-    bindPendRows(box, h);
+    bindPendPhone(box, h, true);
   }
 
   // ---------------- 待辦事項（全部） ----------------
   function renderTodo(box) {
     var todos = (P.home && P.home.todos) || [];
     box.innerHTML = '<div class="page-head"><h2>待辦事項</h2></div>' +
-      (todos.length ? '<div class="card">' + todos.map(function (t, i) {
+      (todos.length ? '<div class="card">' + (mobile.matches ? byDate(todos).map(function (r) { return pendRow('todo', r[0], r[1]); }) : todos.map(function (t, i) {
         return '<a href="#" class="hl-row" data-todo="' + i + '"><span class="dot ' + (t.kind === 'event' ? 'y' : '') + '"></span><span class="grow">' + esc(t.title) + '</span><span class="go">›</span></a>';
-      }).join('') + '</div>' : '<div class="card empty">—</div>');
+      })).join('') + '</div>' : '<div class="card empty">—</div>');
     if (BM.modules.attendance) BM.modules.attendance.init(P.me);
     $$('[data-todo]', box).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); todoAction(todos[+a.dataset.todo]); }; });
   }
@@ -727,7 +819,8 @@
     var draw = function (r) {
       var root = $('#revRoot');
       if (!root) return;
-      var row = function (x) { return '<a href="#" class="hl-row" data-r="' + esc(x.id) + '"><span class="grow">' + esc(x.staff + '・' + (x.head || x.title)) + '</span>' + chip(x) + '<span class="go">›</span></a>'; };
+      var ph = mobile.matches;
+      var row = function (x) { return '<a href="#" class="hl-row" data-r="' + esc(x.id) + '">' + (ph ? rowIcon(x) : '') + '<span class="grow">' + esc(ph && x.short ? x.short + ' ' + x.staff : x.staff + '・' + (x.head || x.title)) + '</span>' + chip(x) + '<span class="go">›</span></a>'; };
       root.innerHTML =
         (r.todo.length ? '<div class="card">' + r.todo.map(row).join('') + '</div>' : '<div class="card empty">—</div>') +
         (r.done.length ? '<div class="section-title">最近審核過的</div><div class="card">' + r.done.map(row).join('') + '</div>' : '');
@@ -768,6 +861,11 @@
       '<div class="me-kv-r"><span class="k">狀態</span><span class="v">' + (d.healthStatus === 'abnormal' ? '<span class="badge bad">異常</span>' : d.healthStatus === 'normal' ? '<span class="badge">正常</span>' : DASH) + '</span></div>' +
       kv('上次健檢', ymdSlash(d.healthLast)) + kv('下次建議', ymdSlash(next)) :
       '<div class="me-kv-r"><span class="k">狀態</span><span class="v">' + DASH + '</span></div>' + kv('上次健檢', '尚無紀錄');
+    if (mobile.matches && d.healthLast) { // 手機版：只列下次建議，點了看全部
+      var hv = h.innerHTML;
+      h.innerHTML = '<button type="button" class="me-kv-r"><span class="k">下次建議</span><span class="v">' + (d.healthStatus === 'abnormal' ? '<span class="badge bad">異常</span>' : '') + (ymdSlash(next) || DASH) + '<span class="go"></span></span></button>';
+      $('button', h).onclick = function () { BM.modal('<h2>健檢紀錄</h2><div class="me-kv">' + hv + '</div>'); };
+    }
     $$('[data-ed]', a).forEach(function (b) { b.onclick = function () { openContact(box, b.dataset.ed, d); }; });
     var sg = $('#meSigSum', box);
     if (sg) sg.textContent = d.hasSig ? '已建立' : '未建立';
@@ -814,7 +912,7 @@
     var canRemind = moduleOf('attendance') && BM.remind;
     box.innerHTML = '<div class="page-head"><h2>我的</h2></div>' +
       '<div class="card me-card"><button type="button" class="me-ava" id="meAva" aria-label="換頭像">' + meAvatar(me, 64) + '<span class="pen">' + PEN + '</span></button>' +
-      '<div class="me-name"><b>' + esc(me.cname || me.name) + '</b>' + (me.cname && me.cname !== me.name ? '<span class="en">' + esc(me.name) + '</span>' : '') +
+      '<div class="me-name"><b>' + esc(mobile.matches ? me.name : me.cname || me.name) + '</b>' + (!mobile.matches && me.cname && me.cname !== me.name ? '<span class="en">' + esc(me.name) + '</span>' : '') +
       '<span class="badge gray">' + roleLabel(me) + '</span></div></div>' +
       '<div class="me-sec">基本資訊</div><div class="card me-kv" id="meBasic">' + BM.skel(2) + '</div>' +
       '<div class="me-sec">健檢紀錄</div><div class="card me-kv" id="meHealth"></div>' +

@@ -55,6 +55,9 @@
   // 'OK'＝確認過是公司網路；true＝以前自己勾的（灰色）
   var PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>';
   var FIXI = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 10A9 9 0 1 0 10 20.8"/><path d="M12 7v5l2 1.5"/><path d="M14 21l.6-2.8 5-5a1.5 1.5 0 0 1 2.1 2.1l-5 5z"/></svg>';
+  var CALI = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5V7M15.5 3.5V7"/></svg>';
+  // 手機版（寬度 959 以下）：外觀和電腦版不同，兩邊各走各的
+  function phone() { return window.matchMedia('(max-width: 959px)').matches; }
   // 'GPS'＝定位和公司網路都確認過，人在辦公室（地圖地標）
   var PIN = '<svg class="wf pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" role="img" aria-label="辦公室"><path d="M12 22.2C8.6 18.2 4.6 14 4.6 9.4a7.4 7.4 0 0 1 14.8 0c0 4.6-4 8.8-7.4 12.8z"/><circle cx="12" cy="9.4" r="2.7"/></svg>';
   function wfIcon(w) { return w === 'GPS' ? PIN : w === 'OK' ? WIFI : w ? WIFI_OLD : ''; }
@@ -123,11 +126,11 @@
     // 畫面上的日期一律是今天；data-date 是記錄算哪一天（送到後端、防誤打用），data-old＝資料是舊的，正在抓今天的
     return '<div class="hc-title">' + BM.icon('attendance') + '今日出勤<small class="pc-date">' + md(today) + '<i>（' + wd(today) + '）</i></small>' +
       '<span class="pc-picks">' + pick('plus', '多段打卡', PLUS, can && !!PICK.plus, !can) + (t.locOn ? pick('gps', '辦公室', PIN, gps, old) : '') +
-      '<button type="button" data-gofix title="補登打卡" aria-label="補登打卡">' + FIXI + '</button></span>' + '</div>' +
+      '<button type="button" class="d-only" data-gofix title="補登打卡" aria-label="補登打卡">' + FIXI + '</button><button type="button" class="m-only" data-godetail title="出勤明細" aria-label="出勤明細">' + CALI + '</button></span>' + '</div>' +
       segs.slice(0, -1).map(function (y) { return '<div class="pc-line"><span>' + ATT.segName(ATT.segNo(y)) + '</span><b>' + (y.inTime || '--:--') + (y.inTime ? wfIcon(y.inWifi) : '') + '</b><i>–</i><b>' + (y.outTime || '--:--') + (y.outTime ? wfIcon(y.outWifi) : '') + '</b></div>'; }).join('') +
       (n > 1 ? '<div class="pc-seg">' + ATT.segName(n) + '</div>' : '') + tiles(x) +
       '<button type="button" class="pc-btn' + (SENDING ? ' is-busy" data-sending="1" aria-busy="true' : '') + '" data-punch="' + next + '" data-date="' + esc(d.date) + '" data-seg="' + (n > 1 ? n : '') + '"' + (carry ? ' data-carry="1"' : '') + (old ? ' data-old="1"' : '') + ((old || over) && !SENDING ? ' disabled' : '') + '>' +
-      (SENDING ? '<span class="btn-spin"></span>送出中…' : '打卡' + (over ? '' : '<small>' + tpeNow() + '</small>')) + '</button>';
+      (SENDING ? '<span class="btn-spin"></span>送出中…' : (over && !old ? '<span class="d-only">打卡</span><span class="m-only">已下班</span>' : '打卡') + (over ? '' : '<small>' + tpeNow() + '</small>')) + '</button>';
   }
   function punchButton() { return ''; }
   var punchAfter = null, punchRoot = null;
@@ -155,6 +158,8 @@
     });
     var gf = $('[data-gofix]', root);
     if (gf) gf.onclick = function () { S.applyType = 'fix'; S.edit = null; BM.go('attendance/apply'); };
+    var gd = $('[data-godetail]', root);
+    if (gd) gd.onclick = function () { S.who = ''; S.ym = ''; BM.go('attendance/detail'); };
     if (CARD.t.locOn && !BM.store('remind')) BM.remind.get().catch(function () { }); // 剛登入、還不知道預設：背景問，拿到就重畫
     if ($('[data-old]', root)) rollover(); // 暫存是舊的：馬上抓今天的，抓到就能打卡
   }
@@ -254,6 +259,7 @@
           people.map(function (p) { return '<option value="' + esc(p.id) + '"' + ((S.who || myId(people)) === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>' : '') +
         '<span class="grow"></span>' +
         (m.canExport || people.length ? '<button class="btn small" id="mXlsx">匯出</button>' : '') + '</div>';
+      if (phone()) return phoneDetail(body, m, people, mineView, draw);
       if (S.who === 'all') body.innerHTML = bar + allTable(m);
       else {
         var mine = !S.who || S.who === myId(people);
@@ -277,6 +283,76 @@
     };
     if (!BM.cached(k)) body.innerHTML = BM.skel();
     BM.swr(k, function () { return BM.api('attMonth', { token: token(), ym: S.ym, staffId: S.who }); }, draw);
+  }
+  // ---- 手機版出勤明細：月曆，點一天看那天的上下班；「全部」仍是表格 ----
+  var CH = function (d) { return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>'; };
+  function dayDot(d) {
+    var l = [d].concat(d.more || []), any = function (k) { return l.some(function (x) { return x[k]; }); };
+    if (d.status === 'before') return '';
+    if (any('pendingFix') || d.pendingLeave) return 'wait';
+    if (l.some(function (x) { return x.status === 'abnormal'; })) return 'bad';
+    return d.leaveDone ? 'lv' : d.inTime ? 'ok' : '';
+  }
+  function dayCard(d, mine) {
+    if (!d) return '';
+    var st = d.pendingFix || d.pendingLeave ? ['審核中', 'wait'] : d.status === 'abnormal' ? [(d.reasons || []).join('、') || '異常', 'bad'] : d.leaveDone ? ['請假', 'lv'] :
+      !d.workday ? [d.holiday || '休假日', ''] : d.status === 'before' ? ['', ''] : [d.inFix || d.outFix ? '已補登' : (ST_LABEL[d.status] || [''])[0], ''];
+    var seg = function (x, pre) {
+      var bad = mine && x.status === 'abnormal' && !x.pendingFix && !d.pendingLeave;
+      var btn = bad ? '<button type="button" class="cal-fix" data-fix="' + esc(JSON.stringify(x === d ? fixPrefill(d) : segPrefill(d.date, x))) + '">補登</button>' : '';
+      var line = function (l, t, w, b) { return '<div class="cal-r"><span>' + pre + l + '</span><b>' + (t ? esc(t) + wfIcon(w) : b ? '' : '—') + '</b>' + b + '</div>'; };
+      var onIn = bad && !x.inTime && !!x.outTime;
+      return line('上班', x.inTime, x.inWifi, onIn ? btn : '') + line('下班', x.outTime, x.outWifi, onIn ? '' : btn);
+    };
+    return '<div class="card cal-day"><div class="cal-r"><b>' + md(d.date) + '（' + wd(d.date) + '）</b><em class="' + st[1] + '">' + esc(st[0]) + '</em></div>' +
+      (!d.workday && !d.inTime && !d.outTime ? '' : seg(d, '')) + (d.more || []).map(function (x) { return seg(x, ATT.segName(ATT.segNo(x)) + ' '); }).join('') + '</div>';
+  }
+  function phoneDetail(body, m, people, mine, draw) {
+    var all = S.who === 'all', now = BM.today(), map = {}, gear = $('.page-head .ph-ic:not(.back)');
+    m.days && m.days.forEach(function (d) { map[d.date] = d; });
+    var html = '<div class="cal-hd"><button type="button" class="cal-ym" id="mYm" aria-label="選年月">' + ymText(S.ym).replace(/ /g, '') + CH('M7 10l5 5 5-5') + '</button>' +
+      '<button type="button" class="cal-ar" data-mv="-1" aria-label="上個月">' + CH('M14.5 6l-6 6 6 6') + '</button><button type="button" class="cal-ar" data-mv="1" aria-label="下個月"' + (S.ym >= now.slice(0, 7) ? ' disabled' : '') + '>' + CH('M9.5 6l6 6-6 6') + '</button></div>';
+    var tools = (people.length ? '<label class="cal-who"><select id="mWho" aria-label="人員"><option value="all"' + (all ? ' selected' : '') + '>全部</option>' +
+      people.map(function (p) { return '<option value="' + esc(p.id) + '"' + ((S.who || myId(people)) === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>' + CH('M8 9.5l4-4 4 4M8 14.500l4 4 4-4') + '</label>' : '') + '<span class="grow"></span>' +
+      (gear ? '<a class="cal-ic" href="' + gear.getAttribute('href') + '" title="設定" aria-label="設定">' + gear.innerHTML + '</a>' : '') +
+      (m.canExport || people.length ? '<button type="button" class="cal-ic" id="mXlsx" title="匯出" aria-label="匯出">' + CH('M12 15V4M8 7.500L12 3.500l4 4M6 11.500h-.5A1.500 1.500 0 0 0 4 13v5.500A1.500 1.500 0 0 0 5.500 20h13a1.500 1.500 0 0 0 1.500-1.500V13a1.500 1.500 0 0 0-1.500-1.500H18') + '</button>' : '');
+    if (tools) tools = '<div class="cal-tools">' + tools + '</div>';
+    if (all) html += tools + allTable(m);
+    else {
+      if (!S.day || S.day.slice(0, 7) !== S.ym) { // 預設：這個月＝今天；以前的月份＝最近的異常，沒有就最後一天
+        var ks = Object.keys(map).sort(), bad = ks.filter(function (k) { return dayDot(map[k]) === 'bad'; });
+        S.day = map[now] ? now : bad.pop() || ks.pop() || '';
+      }
+      var p = S.ym.split('-'), n = new Date(+p[0], +p[1], 0).getDate(), cells = '', seen = {};
+      for (var i = ATT.weekday(S.ym + '-01'); i > 0; i--) cells += '<span></span>';
+      for (i = 1; i <= n; i++) {
+        var dt = S.ym + '-' + ('0' + i).slice(-2), d = map[dt], k = d ? dayDot(d) : '', w = ATT.weekday(dt);
+        if (k) seen[k] = 1;
+        cells += '<button type="button" data-day="' + dt + '" class="' + ((d ? !d.workday : w === 0 || w === 6) ? 'off' : '') + (dt === S.day ? ' sel' : '') + (dt === now ? ' now' : '') + '"' + (d ? '' : ' disabled') + ' aria-label="' + md(dt) + '"><b>' + i + '</b><i class="' + k + '"></i></button>';
+      }
+      html += '<div class="card cal-m"><div class="cal-g">' + '日一二三四五六'.split('').map(function (x) { return '<u>' + x + '</u>'; }).join('') + cells + '</div>' +
+        '<div class="cal-lg">' + [['ok', '正常'], ['bad', '異常'], ['lv', '請假']].concat(seen.wait ? [['wait', '審核中']] : []).map(function (x) { return '<span><i class="' + x[0] + '"></i>' + x[1] + '</span>'; }).join('') + '</div></div>' + tools +
+        '<div id="calDay">' + dayCard(map[S.day], mine) + '</div>';
+    }
+    body.innerHTML = html;
+    var go = function (ym) { S.ym = ym; renderDetail(body); };
+    $('#mYm', body).onclick = function () { openYm(S.ym, go); };
+    $$('[data-mv]', body).forEach(function (b) { b.onclick = function () { go(shiftYm(S.ym, +b.dataset.mv)); }; });
+    if ($('#mWho', body)) $('#mWho', body).onchange = function () { S.who = this.value === myId(people) ? '' : this.value; renderDetail(body); };
+    if ($('#mXlsx', body)) $('#mXlsx', body).onclick = function () { openExport(m); };
+    var bindFix = function () { $$('[data-fix]', body).forEach(function (b) { b.onclick = function () { openFix(JSON.parse(b.dataset.fix), null, function () { renderDetail(body); }); }; }); };
+    $$('[data-day]', body).forEach(function (b) {
+      b.onclick = function () {
+        S.day = b.dataset.day;
+        $$('[data-day]', body).forEach(function (x) { x.classList.toggle('sel', x === b); });
+        $('#calDay', body).innerHTML = dayCard(map[S.day], mine);
+        bindFix();
+      };
+    });
+    bindFix();
+    $$('[data-sort]', body).forEach(function (th) {
+      th.onclick = function () { var kk = th.dataset.sort; S.sort = S.sort.key === kk ? { key: kk, dir: -S.sort.dir } : { key: kk, dir: kk === 'date' ? -1 : 1 }; draw(m); };
+    });
   }
   function myId(people) { var m = people.filter(function (p) { return p.name.split(' ').pop() === S.me.name; })[0]; return m ? m.id : ''; }
   function sumCell(label, n, warn) { return '<div class="' + (warn ? 'warn' : '') + '"><b>' + n + '</b><span>' + label + '</span></div>'; }
@@ -567,7 +643,7 @@
   }
   function renderApply(body) {
     var types = [['leave', '請假'], ['ot', '加班'], ['fix', '補登打卡']];
-    body.innerHTML = BM.tabs(types, S.applyType, 'type') + '<div class="bk-panel att-form"><div id="attForm"></div></div>' +
+    body.innerHTML = BM.tabs(types, S.applyType, 'type') + '<div class="bk-panel att-form at-' + S.applyType + '"><div id="attForm"></div></div>' +
       '<div class="section-title">' + ({ fix: '補登紀錄', leave: '請假紀錄', ot: '加班紀錄' }[S.applyType]) + '</div><div id="attMine">' + BM.skel() + '</div>';
     $$('[data-type]', body).forEach(function (b) {
       b.onclick = function () { S.applyType = b.dataset.type; S.edit = null; S.prefill = null; renderApply(body); };
@@ -616,11 +692,11 @@
       '<div id="lvRelWrap" hidden><label class="f" for="lvRel">親屬</label><select class="input" id="lvRel"><option value="">請選擇</option>' + b.types.funeral.map(function (f) {
         return '<option value="' + f.key + '"' + (f.key === d.relation ? ' selected' : '') + '>' + esc(f.name) + '（' + f.days + ' 天）</option>';
       }).join('') + '</select></div></div>' +
-      '<div class="lv-when"><div><label class="f" for="lvFromD">開始</label><div class="att-dt"><input class="input" type="date" id="lvFromD" value="' + esc(d.fromDate) + '">' + leaveTime('lvFromT', d.fromTime) + '</div></div>' +
+      '<div class="fg"><div class="lv-when"><div><label class="f" for="lvFromD">開始</label><div class="att-dt"><input class="input" type="date" id="lvFromD" value="' + esc(d.fromDate) + '">' + leaveTime('lvFromT', d.fromTime) + '</div></div>' +
       '<div><label class="f" for="lvToD">結束</label><div class="att-dt"><input class="input" type="date" id="lvToD" value="' + esc(d.toDate) + '">' + leaveTime('lvToT', d.toTime) + '</div></div></div>' +
-      '<label class="f">共</label><div class="att-total" id="lvTotal"></div>' +
-      '<label class="f" for="lvReason">原因</label><input class="input" id="lvReason" maxlength="200" value="' + esc(d.reason || '') + '">' +
-      '<label class="f">附件</label><div class="att-files" id="lvFiles"></div>' +
+      '<div class="fr"><label class="f">共</label><div class="att-total" id="lvTotal"></div></div></div>' +
+      '<div class="fg"><div class="fr"><label class="f" for="lvReason">原因</label><input class="input" id="lvReason" maxlength="200" value="' + esc(d.reason || '') + '"></div>' +
+      '<div class="fr"><label class="f">附件</label><div class="att-files" id="lvFiles"></div></div></div>' +
       '<div class="btn-row sub-row"><button class="btn" id="lvOk">送出</button></div>';
     bindEditCancel(el);
     var drawFiles = function () {
@@ -810,7 +886,8 @@
     var canEdit = r.mine && r.status !== 'cancelled' && r.mode !== 'cancel';
     var canCancel = r.mine && ['pending', 'approved', 'rejected'].indexOf(r.status) >= 0 && r.mode !== 'cancel';
     var chk = r.canDecide && r.check;
-    var m = BM.modal('<h2>' + esc((r.mine ? '' : r.staff + '・') + r.title) + ' ' + statusChip(r) + '</h2>' +
+    var m = BM.modal('<div class="rq-h m-only"><i>' + esc(String(r.staff || '').charAt(0)) + '</i><div><b>' + esc(String(r.short || '').replace(/^\d\d\/\d\d /, '') || r.title) + '</b><span>' + esc(r.staff || '') + '</span></div>' + statusChip(r) + '</div>' +
+      '<h2 class="d-only">' + esc((r.mine ? '' : r.staff + '・') + r.title) + ' ' + statusChip(r) + '</h2>' +
       (chk ? checkHtml(r.check) : '<div class="att-req-main">' + esc(r.summary) + '</div>') +
       ((r.pendingData || r.data || {}).reason ? '<div class="' + (chk ? 'aq-why' : 'small muted') + '">' + esc((r.pendingData || r.data).reason) + '</div>' : '') +
       (((r.pendingData || r.data || {}).files || []).length ? '<label class="f">附件</label><div class="att-thumbs" id="rqFiles">' + (r.pendingData || r.data).files.map(function (f) { return BM.fileThumb(f, 'data-fid="' + esc(f.id) + '"'); }).join('') + '</div>' : '') +

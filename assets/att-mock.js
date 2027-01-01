@@ -162,9 +162,9 @@ var ATT_MOCK = function (opts) {
       var rv = svc.review(m).todo;
       return {
         att: svc.today(m), pendingAtt: rv.length,
-        review: rv.map(function (r) { var d = r.pendingData || r.data || {}; return { kind: 'att', id: r.id, title: r.staff + '・' + (r.head || r.title), due: String((r.type === 'leave' ? d.fromDate : d.date) || '').slice(0, 10) }; }),
+        review: rv.map(function (r) { var d = r.pendingData || r.data || {}; return { kind: 'att', id: r.id, title: r.staff + '・' + (r.head || r.title), type: r.type, short: r.short + ' ' + r.staff, due: String((r.type === 'leave' ? d.fromDate : d.date) || '').slice(0, 10) }; }),
         todos: svc.todos(m),
-        mine: svc.myRequests(m).slice(0, 5).map(function (r) { return { id: r.id, title: r.label || r.title, status: r.status, mode: r.mode }; })
+        mine: svc.myRequests(m).slice(0, 5).map(function (r) { var d = r.pendingData || r.data || {}; return { id: r.id, title: r.label || r.title, type: r.type, short: r.short, due: String((r.type === 'leave' ? d.fromDate : d.date) || '').slice(0, 10), status: r.status, mode: r.mode }; })
       };
     }
   };

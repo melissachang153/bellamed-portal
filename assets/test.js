@@ -838,8 +838,8 @@
         var r = caseRole(c, s), pi = r === 'party' && CaseCore.partyInfo(c, { id: s.en }, CASE_GM);
         // 受理人的案件放「待我審核」；被通知的人（簽收、核定）放「待辦事項」
         if (r === 'receiver' && ['submitted', 'accepted', 'appealed', 'received'].indexOf(c.status) >= 0) review.push({ kind: 'case', id: c.id, title: caseTitle(c), due: c.kind !== 'complaint' ? '' : c.status === 'accepted' ? CaseCore.decideDue(c) : c.status === 'submitted' ? new Date(Date.parse(c.createdAt.slice(0, 10)) + 14 * 86400000).toISOString().slice(0, 10) : '' });
-        else if (pi && pi.pending) todos.push({ kind: 'case', id: c.id, title: pi.title + ' ' + pi.label });
-        else if (r === 'applicant' && c.kind === 'complaint' && CaseCore.applicantPending(c)) todos.push({ kind: 'case', id: c.id, title: caseTitle(c) + ' 待簽收' });
+        else if (pi && pi.pending) todos.push({ kind: 'case', id: c.id, title: pi.title + ' ' + pi.label, short: pi.label + ' ' + pi.title });
+        else if (r === 'applicant' && c.kind === 'complaint' && CaseCore.applicantPending(c)) todos.push({ kind: 'case', id: c.id, title: caseTitle(c) + ' 待簽收', short: '待簽收 ' + caseTitle(c) });
       });
       todos = todos.concat(rpTodo(s), ah.todos);
       return { me: me, menu: menu, home: { events: evs, att: ah.att, pendingAtt: ah.pendingAtt, pending: ah.pendingAtt, todos: todos, review: review, mine: ah.mine, news: news }, notices: noticeOf(s) };

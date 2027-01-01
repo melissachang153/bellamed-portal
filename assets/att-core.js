@@ -672,6 +672,14 @@ var ATT = (function () {
       if (r.type === 'ot') return md(d.date) + ' ' + title(r) + ' ' + fmtHr(d.minutes);
       return title(r);
     }
+    // 手機清單用的短主旨「日期 事件」：01/05 特休1天、12/28 加班2小時、12/27 補登上班
+    function shortHead(r) {
+      var d = dataOf(r);
+      if (r.type === 'leave') return md(d.fromDate) + ' ' + title(r) + shortDur(d.minutes);
+      if (r.type === 'ot') return md(d.date) + ' 加班' + shortDur(d.minutes, true);
+      if (r.type === 'fix') { var f = fixParts(d); return md(d.date) + ' 補登' + segText(d).trim() + [f.inTime ? '上班' : '', f.outTime ? '下班' : ''].filter(Boolean).join('、'); }
+      return title(r);
+    }
     // 流程圖：每一關「日期＋人名＋動作」，例如 11/27 Justine申請 → Melissa簽核 → Andy簽核
     function stepsOf(r, p) {
       var hist = r.history || [], start = 0;
@@ -704,7 +712,7 @@ var ATT = (function () {
         mine: !!(viewer && viewer.id === r.staffId), data: r.data, pendingData: r.pendingData || null, mode: r.mode || '',
         status: r.status, hrOk: !!r.hrOk, stageLabel: r.status === 'pending' ? STAGE_LABEL[r.stages[r.stage]] : '',
         waitingFor: who ? en(who) : '', canDecide: !!(viewer && who && who === viewer.id), history: r.history || [],
-        createdAt: r.createdAt, summary: summary(r), head: head(r), label: head(r), auto: isAuto(r)
+        createdAt: r.createdAt, summary: summary(r), head: head(r), label: head(r), short: shortHead(r), auto: isAuto(r)
       };
     }
 
