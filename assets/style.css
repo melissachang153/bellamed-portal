@@ -1667,9 +1667,11 @@ textarea.aq-note { height: auto; min-height: 0; line-height: 1.5; resize: none; 
   .m-pend .bk-tabs button { flex: 1 1 0; padding: 0 2px; font-size: 14px; }
   .bk-tabs button .hp-n, .bk-tabs button:not(.on) .hp-n { all: unset; margin-left: 5px; color: #7c8287; font-weight: 400; }
   .m-all, .m-more { flex: none; color: var(--brand); font-size: 15px; text-decoration: none; padding: 8px 0; }
+  /* 「全部」的字對齊下面卡片裡的內容（內縮 18），右邊的留白也可以按 */
+  .m-all { padding: 8px 18px 8px 12px; margin-left: -12px; }
   .m-more { display: block; text-align: center; margin-top: 10px; }
-  .m-sec { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; margin-bottom: 4px; }
-  .m-sec h3 { margin: 0; font-size: 20px; font-weight: 600; }
+  .m-sec { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .m-sec h3 { margin: 0 0 0 18px; font-size: 20px; font-weight: 600; }
   /* 首頁 */
   .home-grid { display: flex; flex-direction: column; gap: 18px; }
   .home-grid > * { min-width: 0; }
