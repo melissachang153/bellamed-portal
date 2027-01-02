@@ -807,9 +807,6 @@ table.q-t .q-in { width: 80px; height: 32px; min-height: 0; padding: 2px 6px; ma
 .frm textarea.input { min-height: 110px; }
 .frm .notice-txt { font-size: 13px; line-height: 1.6; color: #33404a; }
 /* 申請與通報首頁：申請／通報書籤 */
-.ap-tabs { max-width: 760px; }
-.ap-tabs .bk-bar { border-bottom: 1px solid var(--line); margin-bottom: 14px; }
-.ap-tabs .bk-tabs button.on { background: var(--bg); }
 .case-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 760px; }
 .case-hist { font-size: 13px; color: var(--muted); border-left: 2px solid var(--line); margin: 12px 0 0 6px; padding-left: 14px; }
 .case-hist div { margin: 6px 0; white-space: pre-wrap; }
@@ -1042,6 +1039,7 @@ input.tp:disabled { cursor: default; }
 .tp-wrap { position: fixed; inset: 0; z-index: 90; background: rgba(15,23,42,.35); display: flex; align-items: flex-end; justify-content: center; }
 .tp-sheet { width: 100%; max-width: 420px; background: #fff; border-radius: 18px 18px 0 0; padding: 14px 16px calc(18px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 30px rgba(0,0,0,.15); }
 @media (min-width: 760px) { .tp-wrap { align-items: center; } .tp-sheet { border-radius: 18px; } }
+.tp-wrap.mid { align-items: center; padding: 20px; } .mid .tp-sheet { max-width: 340px; border-radius: 18px; padding-bottom: 16px; } .mid .tp-col { width: 60px; } .mid .tp-it { font-size: 26px; } .mid .tp-it.on { font-size: 34px; } /* 選年月：放畫面中間 */
 .tp-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .tp-head b { flex: 1; font-size: 15px; }
 .tp-body { position: relative; display: flex; justify-content: center; align-items: center; gap: 36px; background: #f3f4f4; border-radius: 14px; padding: 4px 0; }
@@ -1610,7 +1608,9 @@ textarea.aq-note { height: auto; min-height: 0; line-height: 1.5; resize: none; 
   body { font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Segoe UI Variable Display", "Noto Sans TC", "Microsoft JhengHei UI", sans-serif; -webkit-font-smoothing: antialiased; }
   .nic { stroke-width: 1.5; }
   .content { padding: 4px 20px calc(28px + env(safe-area-inset-bottom)); max-width: 620px; }
-  .main-col { padding-bottom: 0; }
+  /* 每頁剛好一個畫面高：放得下就不能往下捲；不認得 dvh 的舊手機不補高度 */
+  .main-col { padding-bottom: 0; min-height: calc(100dvh - 56px - var(--tbar, 0px)); }
+  @supports not (height: 100dvh) { .main-col { min-height: 0; } }
   /* 頁首：首頁放標誌，內頁放「返回」 */
   .app-head { height: 56px; padding: 0 20px; gap: 16px; border: 0; background: rgba(245, 247, 247, .86); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
   .brand { min-height: 44px; }
@@ -1699,9 +1699,9 @@ textarea.aq-note { height: auto; min-height: 0; line-height: 1.5; resize: none; 
   .pc-btn:disabled { background: var(--fill); color: var(--muted); }
   /* 首頁左右兩頁 */
   body[data-route="home"] .content { max-width: none; padding-bottom: 0; }
-  .hp-pager { display: flex; margin: 0 -20px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; min-height: calc(100vh - 60px); min-height: calc(100dvh - 60px); }
+  .hp-pager { display: flex; align-items: flex-start; margin: 0 -20px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; min-height: calc(100dvh - 60px - var(--tbar, 0px)); }
   .hp-pager::-webkit-scrollbar { display: none; }
-  .hp-pg { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; padding: 0 max(20px, calc(50% - 290px)) calc(64px + env(safe-area-inset-bottom)); }
+  .hp-pg { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; padding: 0 max(20px, calc(50% - 290px)) calc(48px + max(0px, calc(env(safe-area-inset-bottom) - 12px))); }
   /* 圓點貼在最底，墊底色，內容捲過去不會疊在一起 */
   .hp-dots { position: fixed; z-index: 15; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; padding: 12px 0 max(0px, calc(env(safe-area-inset-bottom) - 12px)); background: linear-gradient(rgba(245, 247, 247, 0), var(--bg) 12px); pointer-events: none; }
   .hp-dots button { width: 22px; height: 30px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; }
@@ -1725,11 +1725,12 @@ textarea.aq-note { height: auto; min-height: 0; line-height: 1.5; resize: none; 
   /* 出勤明細：月曆 */
   .page-head:has(+ #modRoot .cal-hd) { display: none; }
   .mod-body:has(> .cal-hd) { padding-top: 0; }
-  .cal-hd { display: flex; align-items: center; gap: 4px; margin: 10px -10px 10px 0; }
+  .cal-hd { display: flex; align-items: center; margin: 10px -10px 10px -12px; }
   .cal-hd button { border: 0; background: none; padding: 0; color: var(--brand); cursor: pointer; display: flex; align-items: center; justify-content: center; height: 44px; }
-  .cal-ym { margin-right: auto; gap: 4px; font-size: 28px; font-weight: 600; }
-  .cal-hd .cal-ym { color: var(--ink); } .cal-ym svg { color: var(--brand); }
-  .cal-ar { width: 44px; } .cal-hd .cal-ar:disabled { color: #c9d1d1; cursor: default; }
+  .cal-ym { min-width: 150px; font-size: 28px; font-weight: 600; white-space: nowrap; } /* 固定寬度：換月份時箭頭不會跑 */
+  .cal-hd .cal-ym { color: var(--ink); }
+  .cal-hd .cal-td { margin-left: auto; padding: 0 10px; font-size: 17px; white-space: nowrap; } .cal-hd .cal-td[hidden] { display: none; }
+  .cal-ar { width: 44px; flex: none; } .cal-hd .cal-ar:disabled { color: #c9d1d1; cursor: default; }
   .cal-m { padding: 14px 10px 12px; margin-bottom: 8px; }
   .cal-g { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
   .cal-g u { text-decoration: none; font-size: 13px; color: var(--muted); padding-bottom: 4px; }
@@ -1780,7 +1781,6 @@ textarea.aq-note { height: auto; min-height: 0; line-height: 1.5; resize: none; 
   .at-leave .att-files { justify-content: flex-end; padding: 8px 0; }
   .at-leave .sub-row .btn { flex: 1; }
   /* 各功能的清單、小地方 */
-  .ap-tabs .bk-bar { border: 0; } .ap-tabs .bk-tabs button.on { background: #fff; }
   .ann-row .ri + .tag:not(.pin), .ann-row .ri ~ .new { display: none; }
   .rec-items li, .grp-item, .adm-row, .who-row, .doc-row, .req-row, .rm-row { border-top-style: solid; }
   .att-row, .att-req-row, .rp-mt td, .st-fb { border-bottom-style: solid; }

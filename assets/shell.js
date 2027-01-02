@@ -15,6 +15,8 @@
     var S = {
       events: [['events', '活動報名'], ['records', '參加紀錄'], ['history', '歷年活動']].concat(isAdmin() ? [['settings', '設定', 'gear']] : []),
       attendance: [['detail', '出勤明細'], ['apply', '出勤申請'], ['tools', '查詢工具'], ['law', '現行法規', 'in', 'tools'], ['annual', '特休試算', 'in', 'tools']].concat(isHR() ? [['settings', '出勤設定', 'gear']] : []),
+      // 申請與通報：表單、案件頁（#/apply/編號）屬於哪一個，由 mod-apply.js 的 subOf 回答
+      apply: [['request', '申請'], ['report', '通報']],
       // 設備維修：美敦力維修發票給主管和管理員，設定只給管理員（角色在設備維修的設定頁設定）
       repair: [['apply', '申請報修'], ['status', '進度查詢']].concat(rpRole() === 'admin' || rpRole() === 'manager' ? [['mdt', '美敦力維修發票']] : []).concat(rpRole() === 'admin' ? [['settings', '設定', 'gear']] : []),
       settings: [['staff', '人事卡'], ['perm', '選單與權限'], ['line', 'LINE 與推播'], ['fb', '問題回報']]
@@ -23,6 +25,11 @@
   }
   function rpRole() { return (P && P.me && P.me.repairRole) || (isAdmin() ? 'admin' : ''); }
   BM.subsOf = subsOf;
+  // 網址第二段不是子分頁時（申請與通報的表單、案件），問模組它屬於哪個子分頁；還不知道就回空白
+  function subKey(key, p) {
+    var m = BM.modules && BM.modules[key];
+    return p && m && m.subOf && !subsOf(key).some(function (s) { return s[0] === p; }) ? m.subOf(p, P.me) : p;
+  }
   function isGear(s) { return s[2] === 'gear'; }
   // 不放選單的頁，要回到（選單也亮）哪個子分頁
   function upOf(subs, s) { return isGear(s) ? subs[0] : s[2] === 'in' ? subs.filter(function (x) { return x[0] === s[3]; })[0] : null; }
@@ -388,8 +395,9 @@
   }
   function paintNav() {
     var parts = currentRoute().split('/'), r = parts[0];
+    parts[1] = subKey(r, parts[1]);
     var rs = subsOf(r), cur = rs.filter(function (s) { return s[0] === parts[1]; })[0], up = cur && upOf(rs, cur); // 不放選單的頁：選單亮它的上一頁
-    var full = r + '/' + ((up ? up[0] : parts[1]) || (rs[0] || [''])[0]);
+    var full = r + '/' + ((up ? up[0] : parts[1]) || (parts[1] === '' ? '' : (rs[0] || [''])[0]));
     var open = BM.store('navOpen') || {};
     $$('#sideNav a.nav-item').forEach(function (a) { a.classList.toggle('on', a.dataset.r === r || a.dataset.r === full); });
     $$('#sideNav .nav-mod').forEach(function (b) {
@@ -404,6 +412,7 @@
     $$('#sideNav .nav-sec').forEach(function (s) { s.classList.toggle('has-on', !!s.querySelector('.nav-item.on')); });
     paintBottom();
   }
+  BM.paintNav = paintNav;
   function paintBottom() {
     var r = currentRoute().split('/')[0], open = document.body.classList.contains('side-open');
     var hit = $$('#bottomNav a[data-r]').some(function (a) { return a.dataset.r === r; });
@@ -429,6 +438,8 @@
   function parentOf(r) {
     var p = r.split('/'), subs = subsOf(p[0]), s = subs.filter(function (x) { return x[0] === p[1]; })[0], up = s && upOf(subs, s);
     if (p[0] === 'news') return 'home'; // 單則公告是視窗，底下就是公告清單
+    var own = !s && p[1] && subKey(p[0], p[1]);
+    if (own && own !== p[1]) return p[0] + '/' + own; // 申請與通報的表單、案件：回「申請」或「通報」
     return up && up !== s ? p[0] + '/' + up[0] : p.length > 1 && !s && moduleOf(p[0]) ? p[0] : 'home';
   }
   function track(r) {
@@ -454,6 +465,8 @@
         clearTimeout(t); t = setTimeout(settle, 150);
       }, { passive: true });
       $$('.hp-dots button', box).forEach(function (b, i) { b.onclick = function () { toTiles(!!i, true); }; });
+      // 換分頁、資料載入、轉方向：內容高度一變就重算
+      if (window.ResizeObserver) { var ro = new ResizeObserver(fitPage); $$('.hp-pg', pg).forEach(function (x) { ro.observe(x); }); }
       toTiles(tilesOn);
       settle();
     }
@@ -467,13 +480,25 @@
     if (!smooth) tilesOn = on;
     paintDots();
   }
+  // 高度只跟著停住的這一頁：放得下就不能上下捲，不會被另一頁撐出空白（不到一個畫面高時，由樣式補滿）
+  // 左右滑的途中不改高度，停下來（settle）才改，不然會干擾滑一點點彈回來
+  var fitAt = 0;
+  function fitPage() {
+    var pg = $('.hp-pager');
+    if (pg && Date.now() >= fitAt) pg.style.height = $$('.hp-pg', pg)[+(settled === null ? tilesOn : settled)].offsetHeight + 'px';
+  }
   function paintDots() { $$('.hp-dots button').forEach(function (b, i) { b.classList.toggle('on', i === +tilesOn); }); }
   // 停下來後：看不到的那一頁不能用鍵盤點到；捲動位置回到最上面
   var settled = null;
   function settle() {
     $$('.hp-pg').forEach(function (p, i) { p.inert = i !== +tilesOn; });
-    if (settled !== null && settled !== tilesOn) window.scrollTo({ top: 0, behavior: 'smooth' });
+    var back = settled !== null && settled !== tilesOn && window.scrollY > 0;
     settled = tilesOn;
+    if (back) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      fitAt = Date.now() + 450; // 先捲回最上面再縮高度，畫面才不會跳
+      setTimeout(fitPage, 460);
+    } else fitPage();
   }
   // 全部功能：有子選單的是大磚（子選單直接列在磚上），其他是小磚；排到比較短的那一欄
   function tilesHtml() {
@@ -495,7 +520,7 @@
     if (isAdmin()) add('settings', '後台設定', true);
     var col = [[0, ''], [0, '']];
     big.concat(small).forEach(function (x) { var c = col[0][0] <= col[1][0] ? col[0] : col[1]; c[0] += x[0] + 12; c[1] += x[1]; });
-    return '<div class="hello"><h2>全部功能</h2></div><div class="mts"><div>' + col[0][1] + '</div><div>' + col[1][1] + '</div></div>';
+    return '<div class="mts"><div>' + col[0][1] + '</div><div>' + col[1][1] + '</div></div>';
   }
   // 後端記的未讀，再扣掉這台裝置剛看過的（不用等重新整理）
   function newsUnread(n, N) { return (n.unread !== undefined ? !!n.unread : n.kind === 'news') && !(N && N.isRead(n.id, n.kind === 'rule' ? 'rule' : 'news')); }
@@ -535,9 +560,10 @@
     if (!mod) return BM.go('home');
     if (mod.ready && BM.modules[mod.key]) {
       var subs = subsOf(mod.key), alias = mod.key === 'attendance' ? { punch: 'detail', records: 'detail', team: 'detail', fix: 'apply', leave: 'apply', ot: 'apply', calendar: 'settings' } : {};
-      var sub = subs.filter(function (s) { return s[0] === (alias[parts[1]] || parts[1]); })[0] || subs[0];
+      var own = subKey(mod.key, parts[1]), deep = own !== parts[1]; // deep：申請與通報的表單、案件頁
+      var sub = subs.filter(function (s) { return s[0] === (alias[parts[1]] || own); })[0] || (deep ? null : subs[0]);
       box.innerHTML = '<div class="page-head"><h2>' + (sub ? subHead(mod.key, subs, sub) : esc(modName(mod))) + '</h2></div><div id="modRoot"></div>';
-      var done = BM.modules[mod.key].mount($('#modRoot'), P.me, sub && !alias[parts[1]] ? sub[0] : parts[1]);
+      var done = BM.modules[mod.key].mount($('#modRoot'), P.me, sub && !deep && !alias[parts[1]] ? sub[0] : parts[1]);
       if (wantReq) openWant();
       return done;
     }
@@ -1529,6 +1555,9 @@
   $('#pwCancel').onclick = function () { pwTicket = null; showLogin(); };
   // 頁首右上角頭像：直接到「我的」（登出、測試模式在「我的」頁）
   $('#userBtn').onclick = function () { if (P) BM.go('me'); };
+  // 測試模式上方那條橫條的高度要扣掉，不然每一頁都會多捲出一段空白
+  var testBar = $('.test-bar');
+  if (testBar && window.ResizeObserver) new ResizeObserver(function () { document.documentElement.style.setProperty('--tbar', testBar.offsetHeight + 'px'); }).observe(testBar);
   BM.footer(TEST ? '測試模式' : '入口網站', function () { return P ? P.me.name : ''; });
   startApp();
 })();

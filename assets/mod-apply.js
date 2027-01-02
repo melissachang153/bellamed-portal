@@ -22,7 +22,7 @@
 
   function mount(root, me, sub) {
     A.me = me;
-    // 首頁分兩個子分頁：#/apply＝申請（在職證明）、#/apply/report＝通報（申訴、知悉通報、訪談等通知）
+    // 兩個子選單：#/apply/request＝申請（在職證明）、#/apply/report＝通報（申訴、知悉通報、訪談等通知）
     A.tab = sub === 'report' ? 'report' : 'request';
     if (sub === 'report' || sub === 'request') sub = '';
     A.view = sub || 'home';
@@ -34,15 +34,22 @@
     renderHome();
   }
 
-  // ======================= 首頁：申請／通報兩個子分頁，各有入口＋待我處理＋我的案件 =======================
+  // ======================= 首頁：申請／通報兩頁（左側子選單），各有入口＋待我處理＋我的案件 =======================
   // 清單先顯示上次的（存在這台裝置，登出時清除），背景更新
   function listKey(me) { return 'case_' + String((me || A.me).name).toLowerCase(); }
   function tabOf(kind) { return kind === 'cert' ? 'request' : 'report'; }
-  function homeOf(t) { return t === 'report' ? 'apply/report' : 'apply'; }
+  function homeOf(t) { return t === 'report' ? 'apply/report' : 'apply/request'; }
+  // 表單、案件頁屬於哪個子選單（shell.js 用來亮選單、決定返回哪裡）；還沒讀到案件時回空白
+  function subOf(p, me) {
+    if (p === 'cert') return 'request';
+    if (/^(import-)?(complaint|notice)$/.test(p)) return 'report';
+    var l = A.list || BM.cache(listKey(me)) || {}, c = (l.todo || []).concat(l.mine || []).filter(function (x) { return x.id === p; })[0];
+    var kind = (A.kinds || {})[p] || (c && c.kind);
+    return kind ? tabOf(kind) : '';
+  }
   // 頁首的返回連結：回到這張表單／案件所屬的子分頁
-  function crumb(kind) { return '<a class="crumb" href="#/' + homeOf(tabOf(kind)) + '">申請與通報 ›</a>'; }
+  function crumb(kind) { return '<a class="crumb" href="#/' + homeOf(tabOf(kind)) + '">' + (tabOf(kind) === 'report' ? '通報' : '申請') + ' ›</a>'; }
   function renderHome() {
-    title('申請與通報');
     return BM.swr(listKey(), function () { return BM.api('caseList', { token: token() }); }, drawHome);
   }
   function drawHome(r) {
@@ -58,19 +65,12 @@
     };
     var rep = A.tab === 'report';
     var of = function (list, t) { return list.filter(function (c) { return tabOf(c.kind) === t; }); };
-    // 書籤上的數字：待我處理裡還沒處理完的件數（已開立、不受理、已結案不算）
-    var tab = function (t, name) {
-      var n = of(r.todo, t).filter(function (c) { return c.role === 'party' ? c.pending : c.status !== 'closed' && c.status !== 'rejected'; }).length;
-      return '<button type="button" data-aptab="' + t + '" class="' + (A.tab === t ? 'on' : '') + '">' + name + (n ? '<span class="hp-n">' + n + '</span>' : '') + '</button>';
-    };
     var todo = of(r.todo, A.tab), mine = of(r.mine, A.tab);
-    box.innerHTML = '<div class="ap-tabs"><div class="bk-bar"><div class="bk-tabs">' + tab('request', '申請') + tab('report', '通報') + '</div></div></div>' +
-      '<div class="case-cards">' + (rep ? card('職場霸凌／性騷擾申訴', '#/apply/complaint', 'alert') + (r.canNotice ? card('職場霸凌知悉通報單', '#/apply/notice', 'news') : '') :
+    box.innerHTML = '<div class="case-cards">' + (rep ? card('職場霸凌／性騷擾申訴', '#/apply/complaint', 'alert') + (r.canNotice ? card('職場霸凌知悉通報單', '#/apply/notice', 'news') : '') :
         card('在職證明', '#/apply/cert', 'apply')) + '</div>' +
       (todo.length ? '<div class="section-title">待我處理</div><div class="card" style="max-width:760px">' + todo.map(row).join('') + '</div>' : '') +
       '<div class="section-title">' + (rep ? '我的通報' : '我的申請') + '</div>' +
       (mine.length ? '<div class="card" style="max-width:760px">' + mine.map(row).join('') + '</div>' : '<div class="card empty" style="max-width:760px">—</div>');
-    $$('[data-aptab]', box).forEach(function (b) { b.onclick = function () { BM.go(homeOf(b.dataset.aptab)); }; });
   }
 
   // ======================= 在職證明申請 =======================
@@ -115,7 +115,7 @@
       A.list = await api('caseSubmit', { kind: 'cert', to: 'hr', data: data });
       BM.cache(listKey(), A.list);
       BM.toast('已送出');
-      BM.go('apply');
+      BM.go('apply/request');
     };
   }
 
@@ -932,6 +932,7 @@
     }, { mem: true });
   }
   function drawCase(c) {
+    (A.kinds = A.kinds || {})[c.id] = c.kind; BM.paintNav(); // 從通知直接打開時，讀到案件才知道要亮「申請」還是「通報」
     if (c.kind === 'cert') return renderCert(c);
     title(crumb(c.kind) + esc(c.no));
     if (c.role === 'party') return renderParty(c);
@@ -1448,6 +1449,7 @@
 
   BM.modules = BM.modules || {};
   BM.modules.apply = {
+    subOf: subOf,
     mount: mount,
     // 預先載入（登入後閒置時，由 shell.js 呼叫）
     warm: function (me) { BM.warm(listKey(me), function () { return BM.api('caseList', { token: token() }); }); }

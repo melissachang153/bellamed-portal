@@ -324,8 +324,8 @@
   function phoneDetail(body, m, people, mine, draw) {
     var all = S.who === 'all', now = BM.today(), map = {}, gear = $('.page-head .ph-ic:not(.back)');
     m.days && m.days.forEach(function (d) { map[d.date] = d; });
-    var html = '<div class="cal-hd"><button type="button" class="cal-ym" id="mYm" aria-label="選年月">' + ymText(S.ym).replace(/ /g, '') + CH('M7 10l5 5 5-5') + '</button>' +
-      '<button type="button" class="cal-ar" data-mv="-1" aria-label="上個月">' + CH('M14.5 6l-6 6 6 6') + '</button><button type="button" class="cal-ar" data-mv="1" aria-label="下個月"' + (S.ym >= now.slice(0, 7) ? ' disabled' : '') + '>' + CH('M9.5 6l6 6-6 6') + '</button></div>';
+    var html = '<div class="cal-hd"><button type="button" class="cal-ar" data-mv="-1" aria-label="上個月">' + CH('M14.5 6l-6 6 6 6') + '</button><button type="button" class="cal-ym" id="mYm" aria-label="選年月">' + ymText(S.ym).replace(/ /g, '') + '</button>' +
+      '<button type="button" class="cal-ar" data-mv="1" aria-label="下個月"' + (S.ym >= now.slice(0, 7) ? ' disabled' : '') + '>' + CH('M9.5 6l6 6-6 6') + '</button><button type="button" class="cal-td" id="mToday">今天</button></div>';
     var tools = (people.length ? '<label class="cal-who"><select id="mWho" aria-label="人員"><option value="all"' + (all ? ' selected' : '') + '>全部</option>' +
       people.map(function (p) { return '<option value="' + esc(p.id) + '"' + ((S.who || myId(people)) === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>' + CH('M8 9.5l4-4 4 4M8 14.500l4 4 4-4') + '</label>' : '') + '<span class="grow"></span>' +
       (gear ? '<a class="cal-ic" href="' + gear.getAttribute('href') + '" title="設定" aria-label="設定">' + gear.innerHTML + '</a>' : '') +
@@ -350,6 +350,10 @@
     }
     body.innerHTML = html;
     var go = function (ym) { S.ym = ym; renderDetail(body); };
+    // 「今天」：已經在今天就不顯示
+    var td = $('#mToday', body), tdShow = function () { td.hidden = S.ym === now.slice(0, 7) && (all || S.day === now || !map[now]); };
+    td.onclick = function () { S.day = now; go(now.slice(0, 7)); };
+    tdShow();
     $('#mYm', body).onclick = function () { openYm(S.ym, go); };
     $$('[data-mv]', body).forEach(function (b) { b.onclick = function () { go(shiftYm(S.ym, +b.dataset.mv)); }; });
     if ($('#mWho', body)) $('#mWho', body).onchange = function () { S.who = this.value === myId(people) ? '' : this.value; renderDetail(body); };
@@ -361,6 +365,7 @@
         $$('[data-day]', body).forEach(function (x) { x.classList.toggle('sel', x === b); });
         $('#calDay', body).innerHTML = dayCard(map[S.day], mine);
         bindFix();
+        tdShow();
       };
     });
     bindFix();
@@ -440,9 +445,9 @@
     var lists = { y: [y0 - 2, y0 - 1, y0], m: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] };
     var val = { y: Number(ym.slice(0, 4)), m: Number(ym.slice(5, 7)) };
     var wrap = document.createElement('div');
-    wrap.className = 'tp-wrap';
+    wrap.className = 'tp-wrap mid';
     wrap.innerHTML = '<div class="tp-sheet" role="dialog" aria-modal="true"><div class="tp-head"><b>年月</b><button type="button" class="btn small" data-ok>確定</button></div>' +
-      '<div class="tp-body" style="gap:10px"><div class="tp-line"></div><div class="tp-col" data-c="y" style="width:120px"></div><span class="tp-colon" style="font-size:20px;margin-right:18px">年</span>' +
+      '<div class="tp-body" style="gap:8px"><div class="tp-line"></div><div class="tp-col" data-c="y" style="width:92px"></div><span class="tp-colon" style="font-size:20px;margin-right:10px">年</span>' +
       '<div class="tp-col" data-c="m"></div><span class="tp-colon" style="font-size:20px">月</span></div></div>';
     document.body.appendChild(wrap);
     var sheet = wrap.firstChild, cols = {};
