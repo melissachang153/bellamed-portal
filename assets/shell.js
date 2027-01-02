@@ -181,7 +181,7 @@
     var first = true;
     // 這台裝置還沒有首頁資料（剛登入）：先出首頁骨架，不停在載入畫面
     if (!BM.cached('portal') && $('#content')) {
-      $('#content').innerHTML = '<div class="hello"><h2>' + esc(saved.name || '') + '</h2></div>' + BM.skel(3);
+      $('#content').innerHTML = '<div class="hello d-only"><h2>' + esc(saved.name || '') + '</h2></div>' + BM.skel(3);
       hideSplash();
     }
     await BM.swr('portal', function () { return BM.api('portal', { token: token() }); }, function (p) {
@@ -420,6 +420,10 @@
   backBtn.type = 'button'; backBtn.className = 'back-btn';
   backBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg>返回';
   $('.app-head').insertBefore(backBtn, $('.app-head .brand'));
+  // 手機版首頁的問候語放在標誌右邊（電腦版在內容最上面）
+  var hiEl = document.createElement('b');
+  hiEl.className = 'hi m-only';
+  $('.app-head .brand').appendChild(hiEl);
   backBtn.onclick = function () { BM.go(trail.length > 1 ? trail[trail.length - 2] : parentOf(currentRoute())); };
   // 直接打開的內頁（點通知進來）沒有上一頁：回到它的上一層
   function parentOf(r) {
@@ -702,13 +706,77 @@
     if (t.kind === 'event') { BM.go('events'); setTimeout(function () { BM.modules.events.openEvent(t.id); }, 500); return; }
     BM.go('attendance/detail');
   }
+  // 手機版的問候語：依節日、週末、時段隨機挑一句；每次打開換一句，隔 30 分鐘以上回到首頁也會換。N＝英文名
+  var GREET = {
+    night: ['夜貓子，你好', '還沒睡嗎，N？', '夜深了，N'],
+    morning: ['早安，N', '咖啡時間到了', '準備好了嗎，N？', '今天從哪裡開始？'],
+    noon: ['午安，N', '中午想吃什麼？', '先休息一下吧，N'],
+    afternoon: ['午安，N', '下午茶時間？', '來杯咖啡吧，N', '進度如何，N？'],
+    evening: ['晚安，N', '今天過得如何，N？', '還在忙嗎，N？', '收工了嗎，N？'],
+    any: ['又見面了，N', '歡迎回來，N', 'N 回來了！', '今天想先做什麼？'],
+    mon: ['新的一週，N', '週一，慢慢來'], fri: ['週五快樂，N', '快週末了，N'],
+    sat: ['週末愉快，N', '週六愉快，N', '週末也在忙，N？', '放鬆一下吧，N', '睡飽了嗎，N？'],
+    sun: ['週末愉快，N', '週日愉快，N', '週末也在忙，N？', '好好充電，N', '今天慢慢來，N']
+  };
+  // 節日當天只出節日的句子。照常上班的節日（工作日曆裡沒有）列在這裡：月日；母親節是五月第二個星期日；元宵、七夕看 LUNAR
+  var FEST = {
+    '0808': ['父親節快樂'], '1031': ['萬聖節快樂，N', '不給糖就搗蛋'],
+    '1224': ['平安夜快樂，N'], '1225': ['聖誕快樂，N'], '1231': ['跨年快樂，N', '準備倒數了嗎，N？'],
+    mom: ['母親節快樂'], lantern: ['元宵節快樂，N', '吃湯圓了嗎，N？'], qixi: ['七夕快樂，N']
+  };
+  // 每年的元宵、七夕（月日）；2036 年以後要再補
+  var LUNAR = {
+    2027: '0220 0808', 2028: '0209 0826', 2029: '0227 0816', 2030: '0217 0805', 2031: '0206 0824',
+    2032: '0225 0812', 2033: '0214 0801', 2034: '0305 0820', 2035: '0222 0810', 2036: '0211 0828'
+  };
+  // 放假日：用工作日曆的假日名稱對（由上往下，第一個對到的算）
+  var DAYOFF = [
+    [/颱風|停班/, ['注意安全，N']],
+    [/除夕/, ['除夕快樂，N', '圍爐了嗎，N？']],
+    [/春節/, ['新年快樂，N', '恭喜發財，N', '大吉大利，N']],
+    [/和平|清明/, ['好好休息，N']],
+    [/補假|彈性/, ['放假愉快，N', '連假愉快，N', '好好休息，N']],
+    [/元旦/, ['新年快樂，N', '新的一年，N']],
+    [/兒童節/, ['兒童節快樂，N', '今天當個小孩吧']],
+    [/勞動節/, ['勞動節快樂，N', '今天好好休息，N']],
+    [/端午/, ['端午安康，N', '吃粽子了嗎，N？']],
+    [/中秋/, ['中秋快樂，N', '記得抬頭看月亮']],
+    [/國慶/, ['國慶快樂，N']],
+    [/./, ['放假愉快，N', '好好休息，N']]
+  ];
+  function festOf(d, day) {
+    var m = d.getMonth(), n = d.getDate(), L = (LUNAR[d.getFullYear()] || '').split(' ');
+    var k = ('0' + (m + 1)).slice(-2) + ('0' + n).slice(-2);
+    var out = (FEST[k] || []).concat(m === 4 && d.getDay() === 0 && n > 7 && n < 15 ? FEST.mom : [], k === L[0] ? FEST.lantern : k === L[1] ? FEST.qixi : []);
+    if (!day || day.workday || !day.holiday) return out;
+    var off = DAYOFF.filter(function (x) { return x[0].test(day.holiday); })[0];
+    if (!out.length) out = off[1];
+    return off === DAYOFF[0] ? out : out.concat('今天也上班嗎，N？'); // 放假日都加這句，颱風、停班除外
+  }
+  // day＝今天的出勤（workday、holiday 來自工作日曆）；沒有就只看星期
+  var greetSeed = 0, greetAt = 0;
+  function greetList(d, day) {
+    var h = d.getHours(), w = d.getDay(), fest = festOf(d, day);
+    if (fest.length) return fest;
+    if (h >= 5 && w % 6 === 0 && !(day && day.workday)) return GREET[w ? 'sat' : 'sun']; // 補班的週六算上班日
+    return GREET[h < 5 ? 'night' : h < 11 ? 'morning' : h < 14 ? 'noon' : h < 18 ? 'afternoon' : 'evening']
+      .concat(h < 5 ? [] : GREET.any, h < 5 ? [] : w === 1 ? GREET.mon : w === 5 ? GREET.fri : []);
+  }
+  function greet(name, d, day) {
+    if (d - greetAt > 30 * 60000) greetSeed = Math.random();
+    greetAt = +d;
+    var list = greetList(d, day);
+    return list[Math.floor(greetSeed * list.length)].replace('N', function () { return name; });
+  }
   function renderHome(box) {
     var me = P.me, h = P.home || {};
     var hr = new Date().getHours();
     var hi = hr < 11 ? '早安' : hr < 18 ? '午安' : '晚安';
     var A = BM.modules.attendance;
-    var ph = mobile.matches, now = new Date();
-    var html = '<div class="hello">' + (ph ? '<p>' + (now.getMonth() + 1) + '月' + now.getDate() + '日 星期' + '日一二三四五六'.charAt(now.getDay()) + '</p>' : '') + '<h2>' + hi + '，' + esc(me.name) + '</h2></div><div class="home-grid">';
+    var ph = mobile.matches;
+    hiEl.textContent = greet(me.name, new Date(), h.att && h.att.day && h.att.day.date === BM.today() ? h.att.day : null);
+    if (hiEl.scrollWidth > hiEl.clientWidth) hiEl.textContent = hiEl.textContent.split('，')[0]; // 放不下就不帶名字
+    var html = '<div class="hello d-only"><h2>' + hi + '，' + esc(me.name) + '</h2></div><div class="home-grid">';
     if (moduleOf('attendance') && h.att && A) html += '<div class="card home-card home-att">' + A.todayCard(h.att) + '</div>';
     html += ph ? pendPhone(h) : pendCard(h);
     if (ph && moduleOf('news') && h.news) {

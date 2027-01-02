@@ -74,25 +74,31 @@
     } catch (e) { return ''; } finally { clearTimeout(timer); }
   }
   // 問手機現在的位置：{ lat, lng, acc }；沒允許＝'denied'、查不到＝'unknown'。第一次的位置常常不準，還不夠準就再等幾秒
+  // first＝第一個能用的位置（誤差在容許範圍內），打卡先送這個；best＝等到夠準的；stop＝不用再等了
   function where() {
-    if (BM.where) return BM.where(); // 測試模式
-    var geo = navigator.geolocation;
-    if (!geo) return Promise.resolve('unknown');
-    return new Promise(function (done) {
-      var best = null, id, more, cap;
-      var end = function (r) { clearTimeout(more); clearTimeout(cap); if (id !== undefined) geo.clearWatch(id); done(r); };
+    if (BM.where) { var p = BM.where(); return { first: p, best: p, stop: function () { } }; } // 測試模式
+    var geo = navigator.geolocation, no = Promise.resolve('unknown');
+    if (!geo) return { first: no, best: no, stop: function () { } };
+    var w = {}, early;
+    w.first = new Promise(function (ok) { early = ok; });
+    w.best = new Promise(function (done) {
+      var best = null, id, more, cap, over = false;
+      var end = w.stop = function (r) { over = true; clearTimeout(more); clearTimeout(cap); if (id !== undefined) geo.clearWatch(id); early(r); done(r); };
       cap = setTimeout(function () { end(best || 'unknown'); }, 40000); // 一直沒回答要不要允許
       id = geo.watchPosition(function (p) {
         var c = p.coords;
         if (!best || c.accuracy < best.acc) best = { lat: c.latitude, lng: c.longitude, acc: c.accuracy };
         if (best.acc <= 60) return end(best);
+        if (best.acc <= ATT.LOC.vague) early(best);
         if (!more) more = setTimeout(function () { end(best); }, 6000);
       }, function (e) { end(e.code === 1 ? 'denied' : best || 'unknown'); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+      if (over) geo.clearWatch(id);
     });
+    return w;
   }
   // 現在的位置和網路一起問：{ loc, net }；位置問不到＝{ bad }
   async function office() {
-    var r = await Promise.all([where(), netToken()]);
+    var r = await Promise.all([where().best, netToken()]);
     return typeof r[0] === 'string' ? { bad: r[0] } : { loc: r[0], net: r[1] };
   }
   // 在辦公室打卡沒通過的原因：定位、公司網路其中一個不對就不行
@@ -213,8 +219,16 @@
       return BM.run(async function () {
         if (ask) { try { await BM.remind.get(); } catch (e) { } if (officeOn()) d.gps = true; }
         if (!d.gps) return BM.api('attPunch', Object.assign({ token: token() }, d));
-        var here = await office();
-        return here.bad ? { blocked: here.bad } : BM.api('attPunch', Object.assign({ token: token() }, here, d));
+        // 有能用的位置就先送，同時繼續定位；被判定不在範圍或不夠準，才用更準的位置再送一次
+        var w = where(), net = netToken(), go = async function (loc) {
+          return typeof loc === 'string' ? { blocked: loc } : BM.api('attPunch', Object.assign({ token: token() }, { loc: loc, net: await net }, d));
+        };
+        try {
+          var a = await w.first, r = await go(a);
+          if (r.blocked !== 'far' && r.blocked !== 'vague') return r;
+          var b = await w.best;
+          return b === a ? r : await go(b);
+        } finally { w.stop(); }
       });
     };
     var blocked = function (t) {
